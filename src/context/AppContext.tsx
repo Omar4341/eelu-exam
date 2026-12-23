@@ -14,6 +14,7 @@ import {
   SEED_VERSIONS,
 } from '../data/seedData';
 import {
+  autoGradeQuestionRaw,
   gradeAttempt,
   isWithinSubmissionWindow,
   mergeAnswersBySeq,
@@ -29,6 +30,7 @@ import type {
   Folder,
   FolderResource,
   GradeRevision,
+  InstantCheckFeedback,
   QuestionKey,
   StudentQuestion,
   Ticket,
@@ -124,6 +126,12 @@ interface AppContextValue {
     attemptId: string,
     incoming: Record<string, { payload: AnswerPayload; clientSeq: number }>
   ) => { ok: boolean; error?: string; serverNow: string };
+  lockAndCheckAnswer: (
+    attemptId: string,
+    questionId: string,
+    payload: AnswerPayload,
+    clientSeq: number
+  ) => { ok: boolean; locked?: boolean; feedback?: InstantCheckFeedback; error?: string };
   submitAttempt: (
     attemptId: string,
     finalAnswers?: Record<string, { payload: AnswerPayload; clientSeq: number }>
@@ -444,18 +452,106 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       commitState((prev) => ({
         ...prev,
+        attempts: prev.attempts.map((a) => {
+          if (a.id !== attemptId) return a;
+          // Never overwrite answers that were already locked by instant check!
+          const filteredIncoming: Record<string, { payload: AnswerPayload; clientSeq: number }> = {};
+          for (const [qId, item] of Object.entries(incoming)) {
+            if (!a.answers[qId]?.locked) {
+              filteredIncoming[qId] = item;
+            }
+          }
+          return {
+            ...a,
+            answers: mergeAnswersBySeq(a.answers, filteredIncoming, serverNow),
+            lastSyncedAt: serverNow,
+          };
+        }),
+      }));
+
+      return { ok: true, serverNow };
+    },
+    [commitState]
+  );
+
+  /**
+   * Server-side instant check & permanent answer lock for a single question.
+   * Once checked, the question CANNOT be modified again and its score is counted immediately.
+   */
+  const lockAndCheckAnswer = useCallback(
+    (
+      attemptId: string,
+      questionId: string,
+      payload: AnswerPayload,
+      clientSeq: number
+    ): { ok: boolean; locked?: boolean; feedback?: InstantCheckFeedback; error?: string } => {
+      const serverNow = new Date().toISOString();
+      const snap = stateRef.current;
+      const actor = snap.users.find((u) => u.userId === snap.currentUserId);
+      const target = snap.attempts.find((a) => a.id === attemptId);
+
+      if (!target || target.userId !== actor?.userId) {
+        return { ok: false, error: 'المحاولة غير موجودة.' };
+      }
+      if (target.status !== 'in_progress') {
+        return { ok: false, error: 'تم إغلاق هذه المحاولة بالفعل.' };
+      }
+
+      // STRICT LOCK GUARD: If already locked, refuse any modification and return existing feedback!
+      const existingAns = target.answers[questionId];
+      if (existingAns?.locked) {
+        return {
+          ok: true,
+          locked: true,
+          feedback: existingAns.instantFeedback,
+        };
+      }
+
+      const question = snap.questions.find((q) => q.id === questionId);
+      const key = snap.questionKeys[questionId];
+      if (!question) {
+        return { ok: false, error: 'السؤال غير موجود.' };
+      }
+      if (question.questionType === 'essay') {
+        return { ok: false, error: 'السؤال المقالي يصححه المدرّس بعد التسليم.' };
+      }
+
+      const tempAnswer = {
+        questionId,
+        payload,
+        clientSeq,
+        updatedAt: serverNow,
+      };
+      const rawEarned = autoGradeQuestionRaw(question, key, tempAnswer) ?? 0;
+      const isCorrect = rawEarned >= question.rawPoints;
+      const feedback: InstantCheckFeedback = {
+        isCorrect,
+        correctAnswer: key?.correctAnswer ?? null,
+        explanation: key?.explanation,
+      };
+
+      commitState((prev) => ({
+        ...prev,
         attempts: prev.attempts.map((a) =>
           a.id === attemptId
             ? {
                 ...a,
-                answers: mergeAnswersBySeq(a.answers, incoming, serverNow),
                 lastSyncedAt: serverNow,
+                answers: {
+                  ...a.answers,
+                  [questionId]: {
+                    ...tempAnswer,
+                    locked: true,
+                    autoRawScore: rawEarned,
+                    instantFeedback: feedback,
+                  },
+                },
               }
             : a
         ),
       }));
 
-      return { ok: true, serverNow };
+      return { ok: true, locked: true, feedback };
     },
     [commitState]
   );
@@ -1037,6 +1133,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toggleFavoriteFolder,
     startOrResumeAttempt,
     saveAttemptAnswers,
+    lockAndCheckAnswer,
     submitAttempt,
     createFolder,
     updateFolderCover,

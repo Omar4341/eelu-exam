@@ -130,10 +130,18 @@ export type AnswerPayload =
   | { type: 'matching'; pairs: Record<string, string> }
   | { type: 'essay'; text: string; attachmentDataUrl?: string; attachmentName?: string };
 
+export interface InstantCheckFeedback {
+  isCorrect: boolean;
+  correctAnswer: QuestionKey['correctAnswer'];
+  explanation?: string;
+}
+
 export interface AttemptAnswer {
   questionId: string;
   payload: AnswerPayload;
   clientSeq: number;
+  locked?: boolean;
+  instantFeedback?: InstantCheckFeedback;
   autoRawScore?: number | null;
   manualRawScore?: number | null;
   weightedScore?: number | null;

@@ -9,20 +9,27 @@ import {
   ChevronRight,
   Clock,
   CloudOff,
+  FileText,
   Flag,
+  Languages,
   Layers,
   LayoutGrid,
+  Lock,
   Save,
   Upload,
   WifiOff,
   X,
+  XCircle,
 } from 'lucide-react';
 import { MathBlock } from '../components/MathBlock';
 import { useApp } from '../context/AppContext';
 import { defaultEmptyPayload, isAllowedImageUpload } from '../lib/grading';
+import { translateText } from '../lib/translate';
 import type { AnswerPayload, Attempt, QuestionType } from '../types/domain';
 
 type SyncState = 'saved' | 'syncing' | 'offline_local' | 'error';
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 const QUESTION_TYPE_AR: Record<QuestionType, string> = {
   single_choice: 'اختيار من متعدد',
@@ -61,6 +68,7 @@ export const ExamSessionPage: React.FC = () => {
     getQuestionsForExam,
     startOrResumeAttempt,
     saveAttemptAnswers,
+    lockAndCheckAnswer,
     submitAttempt,
   } = useApp();
 
@@ -73,7 +81,11 @@ export const ExamSessionPage: React.FC = () => {
   >({});
   const [syncState, setSyncState] = useState<SyncState>('saved');
   const [lastSavedTime, setLastSavedTime] = useState<string>(() =>
-    new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    new Date().toLocaleTimeString('ar-EG', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
   );
   const [justSavedFeedback, setJustSavedFeedback] = useState(false);
   const [simulateOffline, setSimulateOffline] = useState(false);
@@ -82,6 +94,11 @@ export const ExamSessionPage: React.FC = () => {
   const [questionMapOpen, setQuestionMapOpen] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Translation state for question prompt & instant explanation
+  const [translatedPrompts, setTranslatedPrompts] = useState<Record<string, string>>({});
+  const [translatedExplanations, setTranslatedExplanations] = useState<Record<string, string>>({});
+  const [translatingTarget, setTranslatingTarget] = useState<string | null>(null);
 
   const seqRef = useRef<number>(1);
   const dirtyRef = useRef<boolean>(false);
@@ -120,6 +137,8 @@ export const ExamSessionPage: React.FC = () => {
             { payload: AnswerPayload; clientSeq: number }
           >;
           for (const [qId, item] of Object.entries(parsed)) {
+            // Respect locked answers from server attempt first!
+            if (res.attempt.answers[qId]?.locked) continue;
             if (!hydrated[qId] || item.clientSeq > hydrated[qId].clientSeq) {
               hydrated[qId] = item;
               seqRef.current = Math.max(seqRef.current, item.clientSeq + 1);
@@ -161,7 +180,6 @@ export const ExamSessionPage: React.FC = () => {
 
   const currentQuestion = orderedQuestions[currentIndex];
 
-  // Sync function (only marks "تم الحفظ" after server confirmation)
   const syncNow = useCallback(
     (force = false) => {
       if (!attemptId) return;
@@ -242,7 +260,14 @@ export const ExamSessionPage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [activeAttempt?.endsAt, activeAttempt?.status, handleSubmit]);
 
-  const updateAnswer = (questionId: string, payload: AnswerPayload) => {
+  const isQuestionLocked = (questionId: string): boolean => {
+    return Boolean(activeAttempt?.answers[questionId]?.locked);
+  };
+
+  const updateAnswer = (questionId: string, payload: AnswerPayload, instantLock = false) => {
+    // STRICT LOCK ENFORCEMENT: Once a question is answered & locked, NEVER allow changing it!
+    if (isQuestionLocked(questionId)) return;
+
     const nextSeq = seqRef.current++;
     setUploadError(null);
     const next = { ...latestAnswersRef.current, [questionId]: { payload, clientSeq: nextSeq } };
@@ -256,8 +281,43 @@ export const ExamSessionPage: React.FC = () => {
         // Ignore quota error
       }
     }
+
+    if (instantLock && attemptId) {
+      const res = lockAndCheckAnswer(attemptId, questionId, payload, nextSeq);
+      if (res.ok) {
+        dirtyRef.current = false;
+        setSyncState('saved');
+        setLastSavedTime(
+          new Date().toLocaleTimeString('ar-EG', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+        );
+      }
+      return;
+    }
+
     dirtyRef.current = true;
     setSyncState(simulateOffline || !navigator.onLine ? 'offline_local' : 'syncing');
+  };
+
+  const handleConfirmAndLock = (questionId: string) => {
+    if (!attemptId || isQuestionLocked(questionId)) return;
+    const item = latestAnswersRef.current[questionId];
+    if (!item || !isQuestionAnswered(item.payload)) return;
+    const res = lockAndCheckAnswer(attemptId, questionId, item.payload, item.clientSeq);
+    if (res.ok) {
+      dirtyRef.current = false;
+      setSyncState('saved');
+      setLastSavedTime(
+        new Date().toLocaleTimeString('ar-EG', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+      );
+    }
   };
 
   const goToQuestion = (idx: number) => {
@@ -277,9 +337,7 @@ export const ExamSessionPage: React.FC = () => {
     setSelectedUnit(unit);
     if (unit === 'ALL') return;
     const firstMatchIdx = orderedQuestions.findIndex((q) => q.unitTag === unit);
-    if (firstMatchIdx >= 0) {
-      goToQuestion(firstMatchIdx);
-    }
+    if (firstMatchIdx >= 0) goToQuestion(firstMatchIdx);
   };
 
   const handleManualSave = () => {
@@ -306,6 +364,36 @@ export const ExamSessionPage: React.FC = () => {
       }
     }
     navigate('/');
+  };
+
+  const handleTranslatePrompt = async (qId: string, text: string) => {
+    if (translatedPrompts[qId]) {
+      setTranslatedPrompts((prev) => {
+        const next = { ...prev };
+        delete next[qId];
+        return next;
+      });
+      return;
+    }
+    setTranslatingTarget(`prompt_${qId}`);
+    const translated = await translateText(text);
+    setTranslatedPrompts((prev) => ({ ...prev, [qId]: translated }));
+    setTranslatingTarget(null);
+  };
+
+  const handleTranslateExplanation = async (qId: string, text: string) => {
+    if (translatedExplanations[qId]) {
+      setTranslatedExplanations((prev) => {
+        const next = { ...prev };
+        delete next[qId];
+        return next;
+      });
+      return;
+    }
+    setTranslatingTarget(`exp_${qId}`);
+    const translated = await translateText(text);
+    setTranslatedExplanations((prev) => ({ ...prev, [qId]: translated }));
+    setTranslatingTarget(null);
   };
 
   const handleEssayImageUpload = (questionId: string, file: File) => {
@@ -352,6 +440,9 @@ export const ExamSessionPage: React.FC = () => {
 
   const currentPayload =
     localAnswers[currentQuestion.id]?.payload ?? defaultEmptyPayload(currentQuestion.questionType);
+  const currentServerAnswer = activeAttempt?.answers[currentQuestion.id];
+  const isLocked = Boolean(currentServerAnswer?.locked);
+  const feedback = currentServerAnswer?.instantFeedback;
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -364,15 +455,39 @@ export const ExamSessionPage: React.FC = () => {
   ).length;
   const progressPct =
     orderedQuestions.length > 0 ? Math.round((answeredCount / orderedQuestions.length) * 100) : 0;
-  const optionLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+  const correctAnswerDisplay = (() => {
+    if (!feedback || feedback.correctAnswer === null || feedback.correctAnswer === undefined) {
+      return null;
+    }
+    if (currentQuestion.questionType === 'single_choice') {
+      const idx = currentQuestion.options?.findIndex((o) => o.id === feedback.correctAnswer) ?? -1;
+      const opt = currentQuestion.options?.[idx];
+      return idx >= 0 ? `${OPTION_LETTERS[idx]} — ${opt?.text}` : String(feedback.correctAnswer);
+    }
+    if (currentQuestion.questionType === 'multiple_choice' && Array.isArray(feedback.correctAnswer)) {
+      return feedback.correctAnswer
+        .map((id) => {
+          const idx = currentQuestion.options?.findIndex((o) => o.id === id) ?? -1;
+          return idx >= 0 ? OPTION_LETTERS[idx] : id;
+        })
+        .join('، ');
+    }
+    if (currentQuestion.questionType === 'true_false') {
+      return feedback.correctAnswer ? 'صح ✓' : 'خطأ ✗';
+    }
+    if (currentQuestion.questionType === 'fill_blank') {
+      return String(feedback.correctAnswer);
+    }
+    return null;
+  })();
 
   return (
     <div className="min-h-screen bg-[#F7F9FC] pb-16 dark:bg-[#0B111E]">
-      {/* Clean Distraction-Free Top Bar (Matches Reference Screenshot 3!) */}
+      {/* Clean Distraction-Free Top Bar */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto max-w-5xl px-4 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Right: Subtle Back Button + Exam Title & Student Name */}
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -393,7 +508,6 @@ export const ExamSessionPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Left: Save Progress, Question Grid Counter, Timer, Offline Toggle, Finish */}
             <div className="flex flex-wrap items-center gap-2">
               {remainingSeconds !== null && (
                 <span
@@ -468,7 +582,7 @@ export const ExamSessionPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Slim Full-Width Progress Bar + Sync Timestamp */}
+          {/* Slim Progress Bar + Last Saved Time */}
           <div className="mt-3 flex items-center gap-3">
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
               <div
@@ -496,7 +610,7 @@ export const ExamSessionPage: React.FC = () => {
 
       {/* Centered Single-Column Exam Workspace */}
       <div className="mx-auto mt-6 max-w-3xl space-y-5 px-4">
-        {/* Unit Filter Pills (Matches Reference Screenshot 3!) */}
+        {/* Unit Filter Pills */}
         {unitTags.length > 0 && (
           <div className="flex flex-wrap items-center justify-center gap-2">
             <Layers className="h-4 w-4 text-slate-400" />
@@ -530,7 +644,7 @@ export const ExamSessionPage: React.FC = () => {
 
         {/* Main Centered Question Card */}
         <div className="app-card rounded-3xl p-6 sm:p-8">
-          {/* Card Header: Circular Number Badge + Question X of Y + Type + Unit Pill */}
+          {/* Card Header */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#10B981] font-mono text-base font-black text-white shadow-xs">
@@ -547,22 +661,40 @@ export const ExamSessionPage: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2">
+              {isLocked && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-extrabold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  <Lock className="h-3 w-3" />
+                  تم تثبيت الإجابة
+                </span>
+              )}
               {currentQuestion.unitTag && (
                 <span className="rounded-full bg-slate-100 px-3.5 py-1 text-xs font-extrabold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                   {currentQuestion.unitTag}
                 </span>
               )}
-              <span className="rounded-full bg-[#EAF4FF] px-3 py-1 text-xs font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300">
-                {currentQuestion.rawPoints} درجات خام
-              </span>
             </div>
           </div>
 
-          {/* Soft Tinted Inner Prompt Box */}
+          {/* Soft Tinted Inner Prompt Box + "ترجمة السؤال" Button */}
           <div className="mt-6 rounded-2xl bg-slate-50/90 p-5 sm:p-6 dark:bg-slate-800/50">
             <h2 className="font-heading text-lg font-extrabold leading-relaxed text-slate-900 sm:text-xl dark:text-white">
-              {currentQuestion.prompt}
+              {translatedPrompts[currentQuestion.id] ?? currentQuestion.prompt}
             </h2>
+
+            <button
+              type="button"
+              onClick={() => handleTranslatePrompt(currentQuestion.id, currentQuestion.prompt)}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3.5 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
+            >
+              <Languages className="h-3.5 w-3.5" />
+              <span>
+                {translatingTarget === `prompt_${currentQuestion.id}`
+                  ? 'جاري الترجمة...'
+                  : translatedPrompts[currentQuestion.id]
+                    ? 'عرض السؤال الأصلي'
+                    : 'ترجمة السؤال'}
+              </span>
+            </button>
 
             {currentQuestion.imageUrl && (
               <img
@@ -581,39 +713,56 @@ export const ExamSessionPage: React.FC = () => {
             )}
           </div>
 
-          {/* Answer Input Area */}
+          {/* Answer Input Area (Single-Column Stacked Options + Permanent Lock on Check) */}
           <div className="mt-6">
             {currentQuestion.questionType === 'single_choice' && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-3">
                 {currentQuestion.options?.map((opt, idx) => {
                   const selected =
                     currentPayload.type === 'single_choice' && currentPayload.optionId === opt.id;
+                  const isCorrectOpt = isLocked && feedback?.correctAnswer === opt.id;
+                  const isWrongSelected = isLocked && selected && !isCorrectOpt;
+
+                  const cardCls = isCorrectOpt
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-950 dark:border-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-100'
+                    : isWrongSelected
+                      ? 'border-rose-400 bg-rose-50 text-rose-950 dark:border-rose-600 dark:bg-rose-950/40 dark:text-rose-100'
+                      : selected
+                        ? 'border-[#0080FF] bg-blue-50 text-[#0080FF] dark:bg-blue-950/50 dark:text-blue-200'
+                        : 'border-slate-200 bg-white hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900';
+
+                  const badgeCls = isCorrectOpt
+                    ? 'bg-[#10B981] text-white'
+                    : isWrongSelected
+                      ? 'bg-rose-500 text-white'
+                      : selected
+                        ? 'bg-[#0080FF] text-white'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+
                   return (
                     <button
                       key={opt.id}
                       type="button"
+                      disabled={isLocked}
                       onClick={() =>
-                        updateAnswer(currentQuestion.id, {
-                          type: 'single_choice',
-                          optionId: opt.id,
-                        })
+                        updateAnswer(
+                          currentQuestion.id,
+                          { type: 'single_choice', optionId: opt.id },
+                          true // Instant check & permanent lock!
+                        )
                       }
-                      className={`touch-target flex w-full items-center gap-3 rounded-2xl border-2 p-4 text-right text-sm font-bold transition ${
-                        selected
-                          ? 'border-[#0080FF] bg-blue-50 text-[#0080FF] dark:bg-blue-950/50 dark:text-blue-200'
-                          : 'border-slate-200 bg-white hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900'
-                      }`}
+                      className={`touch-target flex w-full items-center justify-between gap-3 rounded-2xl border-2 p-4 text-right text-sm font-bold transition disabled:cursor-default ${cardCls}`}
                     >
-                      <span
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-black ${
-                          selected
-                            ? 'bg-[#0080FF] text-white'
-                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                        }`}
-                      >
-                        {optionLetters[idx] ?? idx + 1}
-                      </span>
-                      <span>{opt.text}</span>
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-black ${badgeCls}`}
+                        >
+                          {OPTION_LETTERS[idx] ?? idx + 1}
+                        </span>
+                        <span>{opt.text}</span>
+                      </div>
+                      {isCorrectOpt && <Check className="h-5 w-5 shrink-0 text-emerald-600" />}
+                      {isWrongSelected && <X className="h-5 w-5 shrink-0 text-rose-500" />}
                     </button>
                   );
                 })}
@@ -621,15 +770,29 @@ export const ExamSessionPage: React.FC = () => {
             )}
 
             {currentQuestion.questionType === 'multiple_choice' && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-3">
                 {currentQuestion.options?.map((opt, idx) => {
                   const selectedIds =
                     currentPayload.type === 'multiple_choice' ? currentPayload.optionIds : [];
                   const checked = selectedIds.includes(opt.id);
+                  const isCorrectOpt =
+                    isLocked &&
+                    Array.isArray(feedback?.correctAnswer) &&
+                    feedback.correctAnswer.includes(opt.id);
+
+                  const cardCls = isCorrectOpt
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-950 dark:border-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-100'
+                    : isLocked && checked && !isCorrectOpt
+                      ? 'border-rose-400 bg-rose-50 text-rose-950 dark:border-rose-600 dark:bg-rose-950/40 dark:text-rose-100'
+                      : checked
+                        ? 'border-[#0080FF] bg-blue-50 text-[#0080FF] dark:bg-blue-950/50 dark:text-blue-200'
+                        : 'border-slate-200 bg-white hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900';
+
                   return (
                     <button
                       key={opt.id}
                       type="button"
+                      disabled={isLocked}
                       onClick={() => {
                         const nextIds = checked
                           ? selectedIds.filter((id) => id !== opt.id)
@@ -639,29 +802,39 @@ export const ExamSessionPage: React.FC = () => {
                           optionIds: nextIds,
                         });
                       }}
-                      className={`touch-target flex w-full items-center gap-3 rounded-2xl border-2 p-4 text-right text-sm font-bold transition ${
-                        checked
-                          ? 'border-[#0080FF] bg-blue-50 text-[#0080FF] dark:bg-blue-950/50 dark:text-blue-200'
-                          : 'border-slate-200 bg-white hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900'
-                      }`}
+                      className={`touch-target flex w-full items-center justify-between gap-3 rounded-2xl border-2 p-4 text-right text-sm font-bold transition disabled:cursor-default ${cardCls}`}
                     >
-                      <span
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-black ${
-                          checked
-                            ? 'bg-[#0080FF] text-white'
-                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                        }`}
-                      >
-                        {checked ? '✓' : optionLetters[idx] ?? idx + 1}
-                      </span>
-                      <span>{opt.text}</span>
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-black ${
+                            checked
+                              ? 'bg-[#0080FF] text-white'
+                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {checked ? '✓' : OPTION_LETTERS[idx] ?? idx + 1}
+                        </span>
+                        <span>{opt.text}</span>
+                      </div>
+                      {isCorrectOpt && <Check className="h-5 w-5 shrink-0 text-emerald-600" />}
                     </button>
                   );
                 })}
+
+                {!isLocked && (
+                  <button
+                    type="button"
+                    disabled={!isQuestionAnswered(currentPayload)}
+                    onClick={() => handleConfirmAndLock(currentQuestion.id)}
+                    className="touch-target mt-2 w-full rounded-2xl bg-[#0080FF] py-3 font-heading text-sm font-extrabold text-white transition hover:bg-[#0861C5] disabled:opacity-40"
+                  >
+                    تأكيد الإجابة والتحقق الفوري
+                  </button>
+                )}
               </div>
             )}
 
-            {/* True / False: Two Large Side-by-Side Cards with ✓ and ✗ (Matches Screenshot 3!) */}
+            {/* True / False: Instant Lock & Check on Click! */}
             {currentQuestion.questionType === 'true_false' && (
               <div className="grid grid-cols-2 gap-4">
                 {[
@@ -671,21 +844,30 @@ export const ExamSessionPage: React.FC = () => {
                   const Icon = item.icon;
                   const selected =
                     currentPayload.type === 'true_false' && currentPayload.value === item.value;
+                  const isCorrectOpt = isLocked && feedback?.correctAnswer === item.value;
+                  const isWrongSelected = isLocked && selected && !isCorrectOpt;
+
+                  const cls = isCorrectOpt
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+                    : isWrongSelected
+                      ? 'border-rose-400 bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200'
+                      : selected
+                        ? 'border-[#0080FF] bg-blue-50 text-[#0080FF]'
+                        : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
+
                   return (
                     <button
                       key={String(item.value)}
                       type="button"
+                      disabled={isLocked}
                       onClick={() =>
-                        updateAnswer(currentQuestion.id, {
-                          type: 'true_false',
-                          value: item.value,
-                        })
+                        updateAnswer(
+                          currentQuestion.id,
+                          { type: 'true_false', value: item.value },
+                          true // Instant check & permanent lock!
+                        )
                       }
-                      className={`touch-target flex items-center justify-center gap-2 rounded-2xl border-2 py-5 font-heading text-lg font-black transition ${
-                        selected
-                          ? 'border-[#10B981] bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
-                          : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'
-                      }`}
+                      className={`touch-target flex items-center justify-center gap-2 rounded-2xl border-2 py-5 font-heading text-lg font-black transition disabled:cursor-default ${cls}`}
                     >
                       <span>{item.label}</span>
                       <Icon className="h-5 w-5" />
@@ -696,18 +878,31 @@ export const ExamSessionPage: React.FC = () => {
             )}
 
             {currentQuestion.questionType === 'fill_blank' && (
-              <input
-                type="text"
-                value={currentPayload.type === 'fill_blank' ? currentPayload.text : ''}
-                onChange={(e) =>
-                  updateAnswer(currentQuestion.id, {
-                    type: 'fill_blank',
-                    text: e.target.value,
-                  })
-                }
-                placeholder="اكتب إجابتك هنا..."
-                className="touch-target w-full rounded-2xl border-2 border-slate-200 bg-white px-4 py-3.5 text-base font-bold focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-              />
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  disabled={isLocked}
+                  value={currentPayload.type === 'fill_blank' ? currentPayload.text : ''}
+                  onChange={(e) =>
+                    updateAnswer(currentQuestion.id, {
+                      type: 'fill_blank',
+                      text: e.target.value,
+                    })
+                  }
+                  placeholder="اكتب إجابتك هنا..."
+                  className="touch-target w-full rounded-2xl border-2 border-slate-200 bg-white px-4 py-3.5 text-base font-bold focus:border-[#0080FF] focus:outline-none disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-900"
+                />
+                {!isLocked && (
+                  <button
+                    type="button"
+                    disabled={!isQuestionAnswered(currentPayload)}
+                    onClick={() => handleConfirmAndLock(currentQuestion.id)}
+                    className="touch-target w-full rounded-2xl bg-[#0080FF] py-3 font-heading text-sm font-extrabold text-white transition hover:bg-[#0861C5] disabled:opacity-40"
+                  >
+                    تأكيد الإجابة والتحقق الفوري
+                  </button>
+                )}
+              </div>
             )}
 
             {currentQuestion.questionType === 'matching' &&
@@ -725,6 +920,7 @@ export const ExamSessionPage: React.FC = () => {
                           {left.text}
                         </span>
                         <select
+                          disabled={isLocked}
                           value={pairs[left.id] ?? ''}
                           onChange={(e) =>
                             updateAnswer(currentQuestion.id, {
@@ -732,7 +928,7 @@ export const ExamSessionPage: React.FC = () => {
                               pairs: { ...pairs, [left.id]: e.target.value },
                             })
                           }
-                          className="touch-target rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900"
+                          className="touch-target rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-70 dark:border-slate-600 dark:bg-slate-900"
                         >
                           <option value="">— اختر الوصف المناسب —</option>
                           {currentQuestion.matchingRight!.map((r) => (
@@ -744,6 +940,16 @@ export const ExamSessionPage: React.FC = () => {
                       </div>
                     );
                   })}
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      disabled={!isQuestionAnswered(currentPayload)}
+                      onClick={() => handleConfirmAndLock(currentQuestion.id)}
+                      className="touch-target w-full rounded-2xl bg-[#0080FF] py-3 font-heading text-sm font-extrabold text-white transition hover:bg-[#0861C5] disabled:opacity-40"
+                    >
+                      تأكيد التوصيل والتحقق الفوري
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -764,7 +970,7 @@ export const ExamSessionPage: React.FC = () => {
                         currentPayload.type === 'essay' ? currentPayload.attachmentName : undefined,
                     })
                   }
-                  placeholder="اكتب إجابتك المقالية هنا بوضوح..."
+                  placeholder="اكتب إجابتك المقالية هنا بوضوح (يصححها المدرّس بعد التسليم)..."
                   className="w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-sm leading-relaxed focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-slate-300 p-3 dark:border-slate-700">
@@ -802,6 +1008,76 @@ export const ExamSessionPage: React.FC = () => {
             )}
           </div>
 
+          {/* Helper Line Before Answering */}
+          {!isLocked && currentQuestion.questionType !== 'essay' && (
+            <p className="mt-5 text-xs font-bold text-slate-400">
+              اختر إجابة وهنقولك صح ولا غلط على طول (لا يمكن تعديل الإجابة بعد اختيارها)
+            </p>
+          )}
+
+          {/* Instant Feedback Block (Matches Reference Screenshot 6!) */}
+          {isLocked && feedback && (
+            <div className="mt-6 space-y-3">
+              {/* Green Correct / Red Wrong Banner */}
+              <div
+                className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm font-extrabold ${
+                  feedback.isCorrect
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
+                    : 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200'
+                }`}
+              >
+                {feedback.isCorrect ? (
+                  <>
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                    <span>إجابة صحيحة! أحسنت</span>
+                  </>
+                ) : (
+                  <>
+                    <XCircle className="h-5 w-5 text-rose-500" />
+                    <span>إجابة خاطئة</span>
+                  </>
+                )}
+              </div>
+
+              {/* Warm Amber "تصحيح السؤال" Card with "ترجمة التصحيح" */}
+              {feedback.explanation && (
+                <div className="overflow-hidden rounded-2xl border border-amber-300/80 bg-amber-50/80 dark:border-amber-800/70 dark:bg-amber-950/25">
+                  <div className="flex items-center gap-2 border-b border-amber-200/80 bg-amber-100/60 px-4 py-2.5 text-xs font-black text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
+                    <FileText className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                    <span>تصحيح السؤال</span>
+                  </div>
+                  <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
+                    <p>{translatedExplanations[currentQuestion.id] ?? feedback.explanation}</p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleTranslateExplanation(currentQuestion.id, feedback.explanation!)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3.5 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
+                    >
+                      <Languages className="h-3.5 w-3.5" />
+                      <span>
+                        {translatingTarget === `exp_${currentQuestion.id}`
+                          ? 'جاري الترجمة...'
+                          : translatedExplanations[currentQuestion.id]
+                            ? 'عرض النص الأصلي'
+                            : 'ترجمة التصحيح'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Correct Answer Pill (when wrong) */}
+              {!feedback.isCorrect && correctAnswerDisplay && (
+                <div className="flex items-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-extrabold text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
+                  <CheckCircle2 className="h-5 w-5 text-[#0080FF]" />
+                  <span>الإجابة الصحيحة: {correctAnswerDisplay}</span>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Bottom Navigation inside Centered Card */}
           <div className="mt-8 flex items-center justify-between border-t border-slate-100 pt-5 dark:border-slate-800">
             <button
@@ -818,7 +1094,7 @@ export const ExamSessionPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => goToQuestion(currentIndex + 1)}
-                className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-6 py-2.5 text-sm font-extrabold text-white hover:bg-[#0861C5]"
+                className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-6 py-2.5 text-sm font-extrabold text-white hover:bg-[#059669]"
               >
                 التالي
                 <ChevronLeft className="h-4 w-4" />
@@ -839,7 +1115,7 @@ export const ExamSessionPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Question Navigator Modal (Triggered by `3/6` Button in Header) */}
+      {/* Question Navigator Modal */}
       {questionMapOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <div className="app-card w-full max-w-md rounded-3xl p-6">
@@ -856,19 +1132,26 @@ export const ExamSessionPage: React.FC = () => {
             <div className="mt-4 grid grid-cols-5 gap-2.5">
               {orderedQuestions.map((q, idx) => {
                 const isCurrent = idx === currentIndex;
+                const ansObj = activeAttempt?.answers[q.id];
+                const fb = ansObj?.instantFeedback;
                 const hasAns = isQuestionAnswered(localAnswers[q.id]?.payload);
+
+                const btnCls = isCurrent
+                  ? 'bg-[#0080FF] text-white ring-2 ring-blue-300'
+                  : fb
+                    ? fb.isCorrect
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                    : hasAns
+                      ? 'bg-[#CBEFD0] text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300';
+
                 return (
                   <button
                     key={q.id}
                     type="button"
                     onClick={() => goToQuestion(idx)}
-                    className={`touch-target flex items-center justify-center rounded-xl font-mono text-sm font-extrabold transition ${
-                      isCurrent
-                        ? 'bg-[#0080FF] text-white ring-2 ring-blue-300'
-                        : hasAns
-                          ? 'bg-[#CBEFD0] text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
-                    }`}
+                    className={`touch-target flex items-center justify-center rounded-xl font-mono text-sm font-extrabold transition ${btnCls}`}
                   >
                     {idx + 1}
                   </button>

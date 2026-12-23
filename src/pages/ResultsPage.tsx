@@ -1,21 +1,29 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   FileCheck2,
+  FileText,
   Home,
   Hourglass,
+  Languages,
   MessageSquare,
   RotateCcw,
   Target,
   Trophy,
+  X,
   XCircle,
 } from 'lucide-react';
 import { MathBlock } from '../components/MathBlock';
 import { useApp } from '../context/AppContext';
+import { translateText } from '../lib/translate';
+import type { AttemptAnswer, QuestionKey, StudentQuestion } from '../types/domain';
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 function formatDurationArabic(startedAt: string, submittedAt: string | null): string {
   if (!submittedAt) return '—';
@@ -29,15 +37,84 @@ function formatDurationArabic(startedAt: string, submittedAt: string | null): st
   return `${mins} د ${secs} ث`;
 }
 
+function getShortStudentAnswerLabel(q: StudentQuestion, ans: AttemptAnswer | undefined): string {
+  if (!ans) return 'لم تُجب';
+  const p = ans.payload;
+  switch (p.type) {
+    case 'single_choice': {
+      if (!p.optionId) return 'لم تُجب';
+      const idx = q.options?.findIndex((o) => o.id === p.optionId) ?? -1;
+      return idx >= 0 ? OPTION_LETTERS[idx] : p.optionId;
+    }
+    case 'multiple_choice': {
+      if (p.optionIds.length === 0) return 'لم تُجب';
+      return p.optionIds
+        .map((id) => {
+          const idx = q.options?.findIndex((o) => o.id === id) ?? -1;
+          return idx >= 0 ? OPTION_LETTERS[idx] : id;
+        })
+        .join('، ');
+    }
+    case 'true_false':
+      return p.value === true ? 'صح' : p.value === false ? 'خطأ' : 'لم تُجب';
+    case 'fill_blank':
+      return p.text.trim() || 'لم تُجب';
+    case 'matching':
+      return Object.keys(p.pairs).length > 0 ? 'تم التوصيل' : 'لم تُجب';
+    case 'essay':
+      return p.text.trim() || p.attachmentDataUrl ? 'تمت الإجابة' : 'لم تُجب';
+  }
+}
+
+function getShortCorrectAnswerLabel(q: StudentQuestion, key: QuestionKey | null): string | null {
+  if (!key || key.correctAnswer === null || key.correctAnswer === undefined) return null;
+  if (q.questionType === 'single_choice') {
+    const idx = q.options?.findIndex((o) => o.id === key.correctAnswer) ?? -1;
+    return idx >= 0 ? OPTION_LETTERS[idx] : String(key.correctAnswer);
+  }
+  if (q.questionType === 'multiple_choice' && Array.isArray(key.correctAnswer)) {
+    return key.correctAnswer
+      .map((id) => {
+        const idx = q.options?.findIndex((o) => o.id === id) ?? -1;
+        return idx >= 0 ? OPTION_LETTERS[idx] : id;
+      })
+      .join('، ');
+  }
+  if (q.questionType === 'true_false') {
+    return key.correctAnswer ? 'صح' : 'خطأ';
+  }
+  if (q.questionType === 'fill_blank') {
+    return String(key.correctAnswer);
+  }
+  return null;
+}
+
 export const ResultsPage: React.FC = () => {
   const { attemptId } = useParams<{ attemptId?: string }>();
   const navigate = useNavigate();
   const { currentUser, attempts, exams, getQuestionsForExam, getReviewKeyForAttempt } = useApp();
   const [reviewFilter, setReviewFilter] = useState<'all' | 'correct' | 'wrong' | 'pending'>('all');
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  const [translatedExplanations, setTranslatedExplanations] = useState<Record<string, string>>({});
+  const [translatingKey, setTranslatingKey] = useState<string | null>(null);
+
+  const handleTranslateExplanation = async (qId: string, originalText: string) => {
+    if (translatedExplanations[qId]) {
+      setTranslatedExplanations((prev) => {
+        const next = { ...prev };
+        delete next[qId];
+        return next;
+      });
+      return;
+    }
+    setTranslatingKey(qId);
+    const result = await translateText(originalText);
+    setTranslatedExplanations((prev) => ({ ...prev, [qId]: result }));
+    setTranslatingKey(null);
+  };
 
   // =========================================================================
-  // 1. Detail Result & Collapsible Question Review View (Matches Reference!)
+  // 1. Detail Result & Collapsible Question Review View
   // =========================================================================
   if (attemptId) {
     const attempt = attempts.find((a) => a.id === attemptId);
@@ -97,7 +174,9 @@ export const ResultsPage: React.FC = () => {
       const isEssay = q.questionType === 'essay';
       const isPending =
         isEssay && (ans?.manualRawScore === null || ans?.manualRawScore === undefined);
-      const isCorrect = !isPending && (ans?.weightedScore ?? 0) > 0 &&
+      const isCorrect =
+        !isPending &&
+        (ans?.weightedScore ?? 0) > 0 &&
         (isEssay
           ? (ans?.manualRawScore ?? 0) >= q.rawPoints * 0.5
           : (ans?.autoRawScore ?? 0) >= q.rawPoints);
@@ -149,14 +228,12 @@ export const ResultsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Ultra-Modern Gradient Hero Score Card with SVG Circular Progress Ring */}
+        {/* Modern Gradient Hero Score Card with SVG Circular Gauge */}
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-l from-[#0E335D] via-[#0952A8] to-[#0080FF] p-6 text-white shadow-[0_24px_50px_-16px_rgba(0,100,210,0.45)] sm:p-9">
-          {/* Subtle Modern Background Orbs */}
           <div className="pointer-events-none absolute -top-20 -left-20 h-64 w-64 rounded-full bg-[#4BF7A1]/15 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-24 right-10 h-64 w-64 rounded-full bg-sky-300/15 blur-3xl" />
 
           <div className="relative z-10 flex flex-col items-center gap-8 md:flex-row md:justify-between">
-            {/* Circular SVG Score Ring Gauge */}
             <div className="relative flex h-44 w-44 shrink-0 items-center justify-center">
               <svg viewBox="0 0 156 156" className="h-full w-full -rotate-90">
                 <circle
@@ -190,7 +267,6 @@ export const ResultsPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Right Info + 3 Frosted-Glass Stat Tiles */}
             <div className="flex-1 space-y-5 text-center md:text-right">
               <div className="space-y-2">
                 <span
@@ -215,7 +291,6 @@ export const ResultsPage: React.FC = () => {
                 <p className="text-sm font-medium text-blue-100/95">{statusMessage}</p>
               </div>
 
-              {/* 3 Frosted-Glass Stat Cards */}
               <div className="grid grid-cols-3 gap-3">
                 <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
                   <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-blue-100 md:justify-start">
@@ -285,21 +360,23 @@ export const ResultsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Collapsible Question Review Cards (Matches Reference Screenshot 2!) */}
+        {/* Collapsible Question Review Cards (Clean "إجابتك / الصحيحة" Header + Translation) */}
         <div className="space-y-4">
           {filteredReview.map(({ q, idx, ans, key, isPending, isCorrect }) => {
             const isCollapsed = Boolean(collapsedIds[q.id]);
-            const optionLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
+            const shortYourAnswer = getShortStudentAnswerLabel(q, ans);
+            const shortCorrectAnswer = getShortCorrectAnswerLabel(q, key);
+            const translatedExp = translatedExplanations[q.id];
 
             return (
               <div key={q.id} className="app-card overflow-hidden rounded-3xl">
-                {/* Accordion Header */}
+                {/* Accordion Header: "إجابتك: ... | الصحيحة: ..." (No confusing weighted label) */}
                 <button
                   type="button"
                   onClick={() => toggleCollapse(q.id)}
                   className="flex w-full items-center justify-between gap-3 p-5 text-right transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
                 >
-                  <div className="flex items-start gap-3.5 min-w-0">
+                  <div className="flex min-w-0 items-start gap-3.5">
                     <span
                       className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
                         isPending
@@ -322,16 +399,34 @@ export const ResultsPage: React.FC = () => {
                       <div className="font-heading text-base font-extrabold text-slate-900 dark:text-white">
                         {idx + 1}. {q.prompt}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500">
-                        <span>
-                          {isPending
-                            ? 'بانتظار تصحيح المدرّس'
-                            : `الدرجة الموزونة: ${ans?.weightedScore ?? 0}`}
-                        </span>
-                        {q.unitTag && (
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] dark:bg-slate-800">
-                            {q.unitTag}
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-bold">
+                        {isPending ? (
+                          <span className="text-amber-600 dark:text-amber-400">
+                            بانتظار تصحيح المدرّس
                           </span>
+                        ) : (
+                          <>
+                            <span className="text-slate-500">
+                              إجابتك:{' '}
+                              <span
+                                className={
+                                  isCorrect
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }
+                              >
+                                {shortYourAnswer}
+                              </span>
+                            </span>
+                            {!isCorrect && shortCorrectAnswer && (
+                              <span className="text-slate-500">
+                                الإجابة الصحيحة:{' '}
+                                <span className="text-emerald-600 dark:text-emerald-400">
+                                  {shortCorrectAnswer}
+                                </span>
+                              </span>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -361,12 +456,12 @@ export const ResultsPage: React.FC = () => {
                       </pre>
                     )}
 
-                    {/* 2x2 Option Grid with A/B/C/D Circular Badges for Single/Multiple Choice */}
+                    {/* Single / Multiple Choice 2x2 Option Grid */}
                     {(q.questionType === 'single_choice' || q.questionType === 'multiple_choice') &&
                       q.options && (
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           {q.options.map((opt, optIdx) => {
-                            const letter = optionLetters[optIdx] ?? String(optIdx + 1);
+                            const letter = OPTION_LETTERS[optIdx] ?? String(optIdx + 1);
                             const studentPicked =
                               ans?.payload.type === 'single_choice'
                                 ? ans.payload.optionId === opt.id
@@ -385,7 +480,7 @@ export const ResultsPage: React.FC = () => {
                                 ? 'border-rose-400 bg-rose-50/80 text-rose-950 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200'
                                 : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300';
 
-                            const badgeCls = isRightOption
+                            const badgeStyle = isRightOption
                               ? 'bg-[#10B981] text-white'
                               : studentPicked && !isRightOption
                                 ? 'bg-rose-500 text-white'
@@ -398,7 +493,7 @@ export const ResultsPage: React.FC = () => {
                               >
                                 <div className="flex items-center gap-3">
                                   <span
-                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-black ${badgeCls}`}
+                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-black ${badgeStyle}`}
                                   >
                                     {letter}
                                   </span>
@@ -416,53 +511,108 @@ export const ResultsPage: React.FC = () => {
                         </div>
                       )}
 
-                    {/* Other Question Types Summary Box */}
-                    {q.questionType !== 'single_choice' && q.questionType !== 'multiple_choice' && (
-                      <div className="rounded-2xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60">
-                        <div className="text-xs font-bold text-slate-500">إجابتك:</div>
-                        <div className="mt-1 font-bold text-slate-900 dark:text-white">
-                          {(() => {
-                            if (!ans) return 'لم تُجب';
-                            const p = ans.payload;
-                            if (p.type === 'true_false')
-                              return p.value === true ? 'صح ✓' : p.value === false ? 'خطأ ✗' : '—';
-                            if (p.type === 'fill_blank') return p.text || '—';
-                            if (p.type === 'matching')
-                              return (
-                                Object.entries(p.pairs)
-                                  .map(
-                                    ([l, r]) =>
-                                      `${q.matchingLeft?.find((x) => x.id === l)?.text} ← ${
-                                        q.matchingRight?.find((x) => x.id === r)?.text
-                                      }`
-                                  )
-                                  .join(' | ') || '—'
-                              );
-                            if (p.type === 'essay') return p.text || '—';
-                            return '—';
-                          })()}
-                        </div>
-                        {ans?.payload.type === 'essay' && ans.payload.attachmentDataUrl && (
-                          <img
-                            src={ans.payload.attachmentDataUrl}
-                            alt={ans.payload.attachmentName ?? 'مرفق المقالي'}
-                            className="mt-3 max-h-48 rounded-xl object-contain"
-                          />
-                        )}
+                    {/* True / False Side-by-Side Cards */}
+                    {q.questionType === 'true_false' && (
+                      <div className="grid grid-cols-2 gap-3">
+                        {[
+                          { value: true, label: 'صح', icon: Check },
+                          { value: false, label: 'خطأ', icon: X },
+                        ].map((item) => {
+                          const Icon = item.icon;
+                          const studentPicked =
+                            ans?.payload.type === 'true_false' && ans.payload.value === item.value;
+                          const isRight = key?.correctAnswer === item.value;
+
+                          const cls = isRight
+                            ? 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
+                            : studentPicked && !isRight
+                              ? 'border-rose-400 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200'
+                              : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300';
+
+                          return (
+                            <div
+                              key={String(item.value)}
+                              className={`flex items-center justify-center gap-2 rounded-2xl border-2 py-4 font-heading text-base font-black ${cls}`}
+                            >
+                              <span>{item.label}</span>
+                              <Icon className="h-4 w-4" />
+                              {isRight && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
+                              {studentPicked && !isRight && (
+                                <XCircle className="h-4 w-4 text-rose-500" />
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
 
+                    {/* Other Question Types (Fill Blank, Matching, Essay) */}
+                    {q.questionType !== 'single_choice' &&
+                      q.questionType !== 'multiple_choice' &&
+                      q.questionType !== 'true_false' && (
+                        <div className="rounded-2xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60">
+                          <div className="text-xs font-bold text-slate-500">إجابتك:</div>
+                          <div className="mt-1 font-bold text-slate-900 dark:text-white">
+                            {(() => {
+                              if (!ans) return 'لم تُجب';
+                              const p = ans.payload;
+                              if (p.type === 'fill_blank') return p.text || '—';
+                              if (p.type === 'matching')
+                                return (
+                                  Object.entries(p.pairs)
+                                    .map(
+                                      ([l, r]) =>
+                                        `${q.matchingLeft?.find((x) => x.id === l)?.text} ← ${
+                                          q.matchingRight?.find((x) => x.id === r)?.text
+                                        }`
+                                    )
+                                    .join(' | ') || '—'
+                                );
+                              if (p.type === 'essay') return p.text || '—';
+                              return '—';
+                            })()}
+                          </div>
+                          {ans?.payload.type === 'essay' && ans.payload.attachmentDataUrl && (
+                            <img
+                              src={ans.payload.attachmentDataUrl}
+                              alt={ans.payload.attachmentName ?? 'مرفق المقالي'}
+                              className="mt-3 max-h-48 rounded-xl object-contain"
+                            />
+                          )}
+                        </div>
+                      )}
+
                     {ans?.graderFeedback && (
-                      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                      <div className="rounded-2xl border border-blue-200 bg-blue-50 p-3.5 text-xs text-blue-950 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
                         <span className="font-extrabold">ملاحظة المدرّس: </span>
                         {ans.graderFeedback}
                       </div>
                     )}
 
+                    {/* Warm Amber "تصحيح السؤال" Card with "ترجمة التصحيح" Button */}
                     {key?.explanation && (
-                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
-                        <span className="font-extrabold">الشرح: </span>
-                        {key.explanation}
+                      <div className="overflow-hidden rounded-2xl border border-amber-300/80 bg-amber-50/75 dark:border-amber-800/70 dark:bg-amber-950/25">
+                        <div className="flex items-center gap-2 border-b border-amber-200/80 bg-amber-100/60 px-4 py-2.5 text-xs font-black text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
+                          <FileText className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                          <span>تصحيح السؤال</span>
+                        </div>
+                        <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
+                          <p>{translatedExp ?? key.explanation}</p>
+                          <button
+                            type="button"
+                            onClick={() => handleTranslateExplanation(q.id, key.explanation!)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3.5 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
+                          >
+                            <Languages className="h-3.5 w-3.5" />
+                            <span>
+                              {translatingKey === q.id
+                                ? 'جاري الترجمة...'
+                                : translatedExp
+                                  ? 'عرض النص الأصلي'
+                                  : 'ترجمة التصحيح'}
+                            </span>
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
