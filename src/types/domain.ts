@@ -110,6 +110,7 @@ export interface Exam {
   folderId: string;
   title: string;
   description: string;
+  coverImageUrl?: string;
   durationMinutes: number | null; // null = open/untimed exam
   totalPoints: number;
   equalWeight: boolean;

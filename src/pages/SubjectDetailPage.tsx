@@ -1,26 +1,36 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowRight,
+  ArrowLeft,
+  ChevronLeft,
+  ClipboardList,
   Clock,
   ExternalLink,
   FileText,
   Home,
   Image as ImageIcon,
+  LayoutGrid,
   Link2,
+  List,
   PlayCircle,
+  RotateCcw,
   Sparkles,
+  Trophy,
   Video,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+
+type ResourceFilterTab = 'all' | 'exam' | 'pdf' | 'video' | 'image' | 'link';
 
 export const SubjectDetailPage: React.FC = () => {
   const { folderId } = useParams<{ folderId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { currentUser, folders, resources, exams, attempts } = useApp();
-  const initialTab = (searchParams.get('type') as 'all' | 'exam' | 'pdf' | 'video' | 'image' | 'link') || 'all';
-  const [tab, setTab] = useState<'all' | 'exam' | 'pdf' | 'video' | 'image' | 'link'>(initialTab);
+  const { currentUser, folders, resources, exams, attempts, getQuestionsForExam } = useApp();
+
+  const initialTab = (searchParams.get('type') as ResourceFilterTab) || 'all';
+  const [tab, setTab] = useState<ResourceFilterTab>(initialTab);
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [activeVideoUrl, setActiveVideoUrl] = useState<string | null>(null);
 
   const folder = folders.find((f) => f.id === folderId);
@@ -62,148 +72,272 @@ export const SubjectDetailPage: React.FC = () => {
         ? folderResources
         : folderResources.filter((r) => r.resourceType === tab);
 
+  const filterTabs: Array<{
+    id: ResourceFilterTab;
+    label: string;
+    icon?: React.FC<{ className?: string }>;
+  }> = [
+    { id: 'all', label: 'الكل' },
+    { id: 'exam', label: `امتحانات (${folderExams.length})`, icon: ClipboardList },
+    { id: 'pdf', label: 'PDF', icon: FileText },
+    { id: 'video', label: 'فيديوهات', icon: Video },
+    { id: 'image', label: 'صور', icon: ImageIcon },
+    { id: 'link', label: 'روابط', icon: Link2 },
+  ];
+
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 pt-8 sm:px-6">
-      {/* Folder Header Banner with Breadcrumb & Optional Cover Image */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-l from-[#0080FF] to-[#0D549B] p-6 text-white shadow-lg sm:p-8">
-        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-white transition hover:bg-white/25"
-          >
-            <Home className="h-3.5 w-3.5" />
-            <span>الرئيسية</span>
-          </Link>
-          <span className="text-blue-200">/</span>
-          <span className="rounded-full bg-white/10 px-3 py-1.5 text-blue-50">{folder.title}</span>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <span className="inline-block rounded-lg bg-[#4BF7A1] px-3 py-1 text-xs font-black text-[#0E335D]">
-              {folder.code}
+    <div className="mx-auto max-w-6xl space-y-8 px-4 pt-6 sm:px-6">
+      {/* Top Folder Explorer Toolbar Card (Breadcrumb + Grid/List Toggle + Icon Filters) */}
+      <div className="app-card space-y-5 rounded-3xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          {/* Breadcrumb + Optional Mini Cover */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to="/"
+              className="touch-target inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-bold text-slate-600 transition hover:bg-slate-100 hover:text-[#0080FF] dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <Home className="h-4 w-4" />
+              <span>الرئيسية</span>
+            </Link>
+            <ChevronLeft className="h-4 w-4 text-slate-400" />
+            <span className="inline-flex items-center gap-2 rounded-2xl bg-[#EAF4FF] px-4 py-2 font-heading text-sm font-black text-[#0080FF] dark:bg-blue-950/60 dark:text-[#83E2FF]">
+              <span>{folder.title}</span>
+              <span className="rounded-md bg-white/80 px-2 py-0.5 font-mono text-[11px] text-[#0D549B] dark:bg-slate-900 dark:text-blue-300">
+                {folder.code}
+              </span>
             </span>
-            <h1 className="mt-3 font-heading text-2xl font-black sm:text-4xl">{folder.title}</h1>
-            <p className="mt-2 max-w-2xl text-sm text-blue-100 sm:text-base">
-              {folder.description}
-            </p>
           </div>
-          {folder.coverImageUrl && (
-            <img
-              src={folder.coverImageUrl}
-              alt={folder.title}
-              className="h-24 w-36 rounded-2xl border-2 border-white/30 object-cover shadow-md"
-            />
-          )}
-        </div>
 
-        {/* Resource Filter Tabs */}
-        <div className="mt-6 flex flex-wrap gap-2">
-          {[
-            { id: 'all', label: 'الكل' },
-            { id: 'exam', label: `امتحانات (${folderExams.length})` },
-            { id: 'pdf', label: 'ملفات PDF' },
-            { id: 'video', label: 'فيديوهات' },
-            { id: 'image', label: 'صور' },
-            { id: 'link', label: 'روابط' },
-          ].map((item) => (
+          {/* Grid / List View Switcher */}
+          <div className="inline-flex items-center gap-1 rounded-2xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-900">
             <button
-              key={item.id}
               type="button"
-              onClick={() => setTab(item.id as typeof tab)}
-              className={`touch-target rounded-full px-4 py-1.5 text-xs font-extrabold transition sm:text-sm ${
-                tab === item.id
-                  ? 'bg-white text-[#0080FF] shadow-sm'
-                  : 'bg-white/15 text-white hover:bg-white/25'
+              onClick={() => setViewMode('grid')}
+              aria-label="عرض شبكي"
+              className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                viewMode === 'grid'
+                  ? 'bg-[#0E335D] text-white shadow-xs dark:bg-[#0080FF]'
+                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
               }`}
             >
-              {item.label}
+              <LayoutGrid className="h-4 w-4" />
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              aria-label="عرض قائمة"
+              className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                viewMode === 'list'
+                  ? 'bg-[#0E335D] text-white shadow-xs dark:bg-[#0080FF]'
+                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+              }`}
+            >
+              <List className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Filter Pills */}
+        <div className="flex flex-wrap items-center gap-2">
+          {filterTabs.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`touch-target inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
+                  active
+                    ? 'border-[#0E335D] bg-[#0E335D] text-white shadow-sm dark:border-[#0080FF] dark:bg-[#0080FF]'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                }`}
+              >
+                {Icon && <Icon className="h-4 w-4" />}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Exams List */}
+      {/* 1. Exams Section */}
       {showExams && (
         <section className="space-y-4">
-          <h2 className="font-heading text-xl font-black text-slate-900 dark:text-white">
-            الامتحانات المتاحة
-          </h2>
+          <div className="flex items-center gap-2">
+            <ClipboardList className="h-5 w-5 text-[#0080FF]" />
+            <h2 className="font-heading text-xl font-black text-slate-900 dark:text-white">
+              الامتحانات والكويزات
+            </h2>
+          </div>
+
           {folderExams.length === 0 ? (
-            <div className="app-card rounded-2xl p-6 text-center text-sm text-slate-500">
-              لا توجد امتحانات منشورة في هذه المادة حالياً.
+            <div className="app-card rounded-3xl p-8 text-center text-sm text-slate-500">
+              لا توجد امتحانات منشورة في هذا المجلد حالياً.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <div
+              className={
+                viewMode === 'grid'
+                  ? 'grid grid-cols-1 gap-5 md:grid-cols-2'
+                  : 'flex flex-col gap-5'
+              }
+            >
               {folderExams.map((exam) => {
+                const examQuestions = getQuestionsForExam(exam.id);
                 const userAttempts = attempts.filter(
                   (a) => a.examId === exam.id && a.userId === currentUser?.userId
                 );
                 const active = userAttempts.find((a) => a.status === 'in_progress');
-                const lastCompleted = userAttempts.find(
+                const completedList = userAttempts.filter(
                   (a) => a.status === 'graded' || a.status === 'submitted'
                 );
+                const lastCompleted = completedList[0];
                 const canStartNew =
                   userAttempts.length < exam.maxAttempts || currentUser?.role === 'admin';
+
+                const activeAnswered = active ? Object.keys(active.answers).length : 0;
+                const activeTotal = active ? active.questionOrder.length : examQuestions.length;
+                const activePct =
+                  activeTotal > 0 ? Math.round((activeAnswered / activeTotal) * 100) : 0;
+
+                const lastPct =
+                  lastCompleted && lastCompleted.score !== null && lastCompleted.maxScore > 0
+                    ? Math.round((lastCompleted.score / lastCompleted.maxScore) * 100)
+                    : null;
 
                 return (
                   <div
                     key={exam.id}
-                    className="app-card app-card-hover flex flex-col justify-between rounded-2xl p-6"
+                    className="app-card app-card-hover flex flex-col justify-between overflow-hidden rounded-3xl"
                   >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 rounded-md border border-cyan-400/50 bg-cyan-50 px-2.5 py-1 text-xs font-extrabold text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-200">
-                          <Clock className="h-3.5 w-3.5" />
-                          {exam.durationMinutes ? `${exam.durationMinutes} دقيقة` : 'وقت مفتوح'}
-                        </span>
-                        <span className="text-xs font-bold text-slate-500">
-                          {exam.totalPoints} درجات •{' '}
-                          {exam.equalWeight ? 'توزيع متساوٍ' : 'حسب النقاط'}
-                        </span>
+                    {/* Optional Cover Image Header */}
+                    {exam.coverImageUrl && (
+                      <div className="relative h-40 w-full overflow-hidden">
+                        <img
+                          src={exam.coverImageUrl}
+                          alt={exam.title}
+                          className="h-full w-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent" />
+                        <div className="absolute top-3 right-3 flex flex-wrap gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-white/95 px-2.5 py-1 text-xs font-extrabold text-slate-800 shadow-xs">
+                            <FileText className="h-3.5 w-3.5 text-[#0080FF]" />
+                            {examQuestions.length} سؤال
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-white/95 px-2.5 py-1 text-xs font-extrabold text-slate-800 shadow-xs">
+                            <RotateCcw className="h-3.5 w-3.5 text-emerald-600" />
+                            {userAttempts.length} / {exam.maxAttempts} محاولة
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-white/95 px-2.5 py-1 text-xs font-extrabold text-slate-800 shadow-xs">
+                            <Clock className="h-3.5 w-3.5 text-amber-600" />
+                            {exam.durationMinutes ? `${exam.durationMinutes} دقيقة` : 'وقت مفتوح'}
+                          </span>
+                        </div>
+                        <h3 className="absolute right-4 bottom-3 left-4 font-heading text-lg font-black text-white drop-shadow-sm">
+                          {exam.title}
+                        </h3>
                       </div>
-                      <h3 className="mt-3 font-heading text-lg font-extrabold text-[#0861C5] dark:text-[#83E2FF]">
-                        {exam.title}
-                      </h3>
-                      <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                        {exam.description}
-                      </p>
-                      <div className="mt-3 text-xs font-semibold text-slate-500">
-                        المحاولات: {userAttempts.length} / {exam.maxAttempts}
+                    )}
+
+                    {/* Card Body */}
+                    <div className="flex flex-1 flex-col justify-between p-5 sm:p-6">
+                      <div>
+                        {!exam.coverImageUrl && (
+                          <>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                                <FileText className="h-3.5 w-3.5 text-[#0080FF]" />
+                                {examQuestions.length} سؤال
+                              </span>
+                              <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                                <RotateCcw className="h-3.5 w-3.5 text-emerald-600" />
+                                {userAttempts.length} / {exam.maxAttempts} محاولة
+                              </span>
+                              <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#EAF4FF] px-3 py-1 text-xs font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300">
+                                <Clock className="h-3.5 w-3.5" />
+                                {exam.durationMinutes ? `${exam.durationMinutes} دقيقة` : 'وقت مفتوح'}
+                              </span>
+                            </div>
+
+                            <h3 className="mt-4 font-heading text-xl font-black text-slate-900 dark:text-white">
+                              {exam.title}
+                            </h3>
+                          </>
+                        )}
+
+                        <p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+                          {exam.description}
+                        </p>
+
+                        {/* In-Progress Completion Bar */}
+                        {active && (
+                          <div className="mt-4 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+                            <div className="mb-2 flex items-center justify-between text-xs font-extrabold">
+                              <span className="text-emerald-800 dark:text-emerald-300">
+                                نسبة الاستكمال
+                              </span>
+                              <span className="font-mono text-emerald-700 dark:text-emerald-400">
+                                {activePct}% • {activeAnswered}/{activeTotal}
+                              </span>
+                            </div>
+                            <div className="h-2.5 w-full overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-950">
+                              <div
+                                className="h-full rounded-full bg-[#1F8A4C] transition-all duration-300"
+                                style={{ width: `${Math.max(activePct, 6)}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    </div>
 
-                    <div className="mt-5 flex flex-wrap items-center gap-2.5">
-                      {active ? (
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/exam/${exam.id}`)}
-                          className="touch-target flex-1 rounded-xl bg-[#1F8A4C] px-4 py-2.5 text-sm font-extrabold text-white transition hover:bg-[#19743F]"
-                        >
-                          استكمال الاختبار الجاري
-                        </button>
-                      ) : canStartNew ? (
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/exam/${exam.id}`)}
-                          className="touch-target flex-1 rounded-xl bg-[#0080FF] px-4 py-2.5 text-sm font-extrabold text-white transition hover:bg-[#0861C5]"
-                        >
-                          بدء الاختبار الآن
-                        </button>
-                      ) : (
-                        <span className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-500 dark:bg-slate-800">
-                          تم استنفاد المحاولات
-                        </span>
-                      )}
+                      {/* Full-Width Spacious Action Buttons */}
+                      <div className="mt-5 flex flex-col gap-2.5">
+                        {lastCompleted && (
+                          <Link
+                            to={`/results/${lastCompleted.id}`}
+                            className="touch-target flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-5 py-3 font-heading text-sm font-extrabold text-slate-800 transition hover:border-[#0080FF] hover:bg-blue-50/60 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:border-[#48CFFF]"
+                          >
+                            <Trophy className="h-4 w-4 text-amber-500" />
+                            <span>
+                              عرض آخر نتيجة ({lastPct !== null ? `${lastPct}%` : 'بانتظار التصحيح'})
+                            </span>
+                          </Link>
+                        )}
 
-                      {lastCompleted && (
-                        <Link
-                          to={`/results/${lastCompleted.id}`}
-                          className="touch-target inline-flex items-center justify-center rounded-xl border-2 border-[#0080FF]/30 px-4 py-2 text-xs font-extrabold text-[#0080FF] hover:bg-blue-50 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-slate-800"
-                        >
-                          مراجعة النتيجة ({lastCompleted.score}/{lastCompleted.maxScore})
-                        </Link>
-                      )}
+                        {active ? (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/exam/${exam.id}`)}
+                            className="touch-target flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1F8A4C] px-5 py-3.5 font-heading text-base font-extrabold text-white shadow-md shadow-emerald-700/20 transition hover:bg-[#19743F]"
+                          >
+                            <span>استكمال الاختبار</span>
+                            <ArrowLeft className="h-4 w-4" />
+                          </button>
+                        ) : canStartNew ? (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/exam/${exam.id}`)}
+                            className="touch-target flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0080FF] px-5 py-3.5 font-heading text-base font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-[#0861C5]"
+                          >
+                            {lastCompleted ? (
+                              <>
+                                <span>إعادة الاختبار</span>
+                                <RotateCcw className="h-4 w-4" />
+                              </>
+                            ) : (
+                              <>
+                                <span>بدء الاختبار الآن</span>
+                                <ArrowLeft className="h-4 w-4" />
+                              </>
+                            )}
+                          </button>
+                        ) : (
+                          <div className="flex w-full items-center justify-center rounded-2xl bg-slate-100 py-3 text-sm font-bold text-slate-500 dark:bg-slate-800">
+                            تم استنفاد المحاولات المتاحة
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -213,68 +347,90 @@ export const SubjectDetailPage: React.FC = () => {
         </section>
       )}
 
-      {/* Study Resources */}
+      {/* 2. Educational Resources Section */}
       {filteredResources.length > 0 && (
         <section className="space-y-4">
-          <h2 className="font-heading text-xl font-black text-slate-900 dark:text-white">
-            المصادر والملفات الدراسية
-          </h2>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {filteredResources.map((res) => {
-              const Icon =
-                res.resourceType === 'pdf'
-                  ? FileText
-                  : res.resourceType === 'video'
-                    ? Video
-                    : res.resourceType === 'image'
-                      ? ImageIcon
-                      : Link2;
+          <div className="flex items-center gap-2">
+            <FileText className="h-5 w-5 text-[#0080FF]" />
+            <h2 className="font-heading text-xl font-black text-slate-900 dark:text-white">
+              الموارد التعليمية
+            </h2>
+          </div>
 
-              return (
-                <div
-                  key={res.id}
-                  className="app-card flex items-center justify-between gap-4 rounded-2xl p-4"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-400">
-                      <Icon className="h-5 w-5" />
+          <div
+            className={
+              viewMode === 'grid'
+                ? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'
+                : 'flex flex-col gap-3'
+            }
+          >
+            {filteredResources.map((res) => {
+              const meta =
+                res.resourceType === 'pdf'
+                  ? { icon: FileText, label: 'ملف PDF', tile: 'bg-blue-50 text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300' }
+                  : res.resourceType === 'video'
+                    ? { icon: Video, label: 'فيديو تعليمي', tile: 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300' }
+                    : res.resourceType === 'image'
+                      ? { icon: ImageIcon, label: 'صورة', tile: 'bg-purple-50 text-purple-600 dark:bg-purple-950/50 dark:text-purple-300' }
+                      : { icon: Link2, label: 'رابط خارجي', tile: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-300' };
+              const Icon = meta.icon;
+
+              const content = (
+                <div className="flex w-full items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div
+                      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${meta.tile}`}
+                    >
+                      <Icon className="h-6 w-6" />
                     </div>
-                    <div>
-                      <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    <div className="min-w-0">
+                      <div className="truncate font-heading text-sm font-extrabold text-slate-900 dark:text-white">
                         {res.title}
                       </div>
-                      {res.description && (
-                        <div className="mt-0.5 text-xs text-slate-500">{res.description}</div>
-                      )}
-                      {res.durationOrSize && (
-                        <span className="mt-1 inline-block text-[11px] font-bold text-[#0080FF] dark:text-blue-400">
-                          {res.durationOrSize}
-                        </span>
-                      )}
+                      <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+                        <span>{meta.label}</span>
+                        {res.durationOrSize && (
+                          <>
+                            <span>•</span>
+                            <span className="font-semibold text-[#0080FF] dark:text-blue-400">
+                              {res.durationOrSize}
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
-
                   {res.resourceType === 'video' ? (
-                    <button
-                      type="button"
-                      onClick={() => setActiveVideoUrl(res.url)}
-                      className="touch-target inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-700 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300"
-                    >
-                      <PlayCircle className="h-4 w-4" />
-                      مشاهدة
-                    </button>
+                    <PlayCircle className="h-5 w-5 shrink-0 text-rose-500" />
                   ) : (
-                    <a
-                      href={res.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="touch-target inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#EAF4FF] px-3.5 py-2 text-xs font-extrabold text-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      <span>فتح</span>
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
+                    <ExternalLink className="h-4 w-4 shrink-0 text-slate-400" />
                   )}
                 </div>
+              );
+
+              if (res.resourceType === 'video') {
+                return (
+                  <button
+                    key={res.id}
+                    type="button"
+                    onClick={() => setActiveVideoUrl(res.url)}
+                    className="app-card app-card-hover touch-target flex w-full items-center rounded-2xl p-4 text-right"
+                  >
+                    {content}
+                  </button>
+                );
+              }
+
+              return (
+                <a
+                  key={res.id}
+                  href={res.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="app-card app-card-hover touch-target flex w-full items-center rounded-2xl p-4 text-right"
+                >
+                  {content}
+                </a>
               );
             })}
           </div>
