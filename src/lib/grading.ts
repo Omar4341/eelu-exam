@@ -1,0 +1,288 @@
+import type {
+  AnswerPayload,
+  Attempt,
+  AttemptAnswer,
+  Exam,
+  QuestionKey,
+  StudentQuestion,
+} from '../types/domain';
+
+export const SUBMISSION_GRACE_SECONDS = 45;
+
+export function normalizeArabicText(input: string): string {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[\u064B-\u0652]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Strip any accidental key fields before sending a question object to the student client.
+ */
+export function sanitizeQuestionForStudent(
+  q: StudentQuestion & Partial<QuestionKey>
+): StudentQuestion {
+  const {
+    correctAnswer: _c,
+    acceptedAnswers: _a,
+    answerImage: _i,
+    explanation: _e,
+    gradingInstructions: _g,
+    ...safe
+  } = q;
+  return safe;
+}
+
+/**
+ * Validate whether an answer save or submission is still within server time + grace window.
+ */
+export function isWithinSubmissionWindow(
+  endsAtIso: string | null,
+  serverNowIso: string,
+  graceSeconds: number = SUBMISSION_GRACE_SECONDS
+): boolean {
+  if (!endsAtIso) return true; // Untimed open exam
+  const endsAtMs = new Date(endsAtIso).getTime();
+  const nowMs = new Date(serverNowIso).getTime();
+  return nowMs <= endsAtMs + graceSeconds * 1000;
+}
+
+/**
+ * Merge incoming client answers using monotonic `client_seq` per question so stale
+ * offline requests never overwrite newer answers.
+ */
+export function mergeAnswersBySeq(
+  existing: Record<string, AttemptAnswer>,
+  incoming: Record<string, { payload: AnswerPayload; clientSeq: number }>,
+  nowIso: string
+): Record<string, AttemptAnswer> {
+  const next: Record<string, AttemptAnswer> = { ...existing };
+  for (const [questionId, item] of Object.entries(incoming)) {
+    const prev = next[questionId];
+    if (!prev || item.clientSeq >= prev.clientSeq) {
+      next[questionId] = {
+        ...prev,
+        questionId,
+        payload: item.payload,
+        clientSeq: item.clientSeq,
+        updatedAt: nowIso,
+      };
+    }
+  }
+  return next;
+}
+
+/**
+ * Auto-grade a single non-essay question and return its raw score in [0, rawPoints].
+ * Returns `null` for essay questions (pending manual grading).
+ */
+export function autoGradeQuestionRaw(
+  question: StudentQuestion,
+  key: QuestionKey | undefined,
+  answer: AttemptAnswer | undefined
+): number | null {
+  if (question.questionType === 'essay') {
+    return null;
+  }
+  if (!key || !answer) {
+    return 0;
+  }
+
+  const p = answer.payload;
+
+  switch (question.questionType) {
+    case 'single_choice': {
+      if (p.type !== 'single_choice' || !p.optionId) return 0;
+      return p.optionId === key.correctAnswer ? question.rawPoints : 0;
+    }
+    case 'true_false': {
+      if (p.type !== 'true_false' || p.value === null) return 0;
+      return p.value === key.correctAnswer ? question.rawPoints : 0;
+    }
+    case 'multiple_choice': {
+      if (p.type !== 'multiple_choice') return 0;
+      const expected = Array.isArray(key.correctAnswer)
+        ? [...key.correctAnswer].sort()
+        : [];
+      const actual = [...new Set(p.optionIds)].sort();
+      if (expected.length === 0) return 0;
+      const exactMatch =
+        expected.length === actual.length &&
+        expected.every((val, idx) => val === actual[idx]);
+      return exactMatch ? question.rawPoints : 0;
+    }
+    case 'fill_blank': {
+      if (p.type !== 'fill_blank' || !p.text.trim()) return 0;
+      const normalizedActual = normalizeArabicText(p.text);
+      const candidates = [
+        ...(typeof key.correctAnswer === 'string' ? [key.correctAnswer] : []),
+        ...(key.acceptedAnswers ?? []),
+      ].map(normalizeArabicText);
+      return candidates.includes(normalizedActual) ? question.rawPoints : 0;
+    }
+    case 'matching': {
+      if (p.type !== 'matching') return 0;
+      const expectedMap =
+        key.correctAnswer && typeof key.correctAnswer === 'object' && !Array.isArray(key.correctAnswer)
+          ? (key.correctAnswer as Record<string, string>)
+          : {};
+      const keys = Object.keys(expectedMap);
+      if (keys.length === 0) return 0;
+      let correctCount = 0;
+      for (const leftId of keys) {
+        if (p.pairs[leftId] === expectedMap[leftId]) {
+          correctCount += 1;
+        }
+      }
+      const ratio = correctCount / keys.length;
+      return round2(ratio * question.rawPoints);
+    }
+    default:
+      return 0;
+  }
+}
+
+export function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export interface GradedAttemptResult {
+  score: number;
+  maxScore: number;
+  needsManualGrading: boolean;
+  answers: Record<string, AttemptAnswer>;
+}
+
+/**
+ * Grade an entire attempt using either Equal-Weight distribution (default in PLAN.md)
+ * or raw-point proportionality.
+ *
+ * Equal-weight formula (PLAN.md example):
+ *   Exam total = 10, 2 questions: Q1 (raw=2, earned=2) & Q2 essay (raw=8, earned=4)
+ *   Each question share = 10 / 2 = 5
+ *   Q1 weighted = (2/2) * 5 = 5.0
+ *   Q2 weighted = (4/8) * 5 = 2.5
+ *   Total = 7.5 / 10
+ */
+export function gradeAttempt(
+  exam: Exam,
+  questions: StudentQuestion[],
+  keysByQuestionId: Record<string, QuestionKey>,
+  attempt: Attempt,
+  nowIso: string
+): GradedAttemptResult {
+  const orderedQuestions = attempt.questionOrder
+    .map((id) => questions.find((q) => q.id === id))
+    .filter((q): q is StudentQuestion => Boolean(q));
+
+  const count = orderedQuestions.length;
+  const totalRaw = orderedQuestions.reduce((acc, q) => acc + q.rawPoints, 0);
+  const equalShare = count > 0 ? exam.totalPoints / count : 0;
+
+  let totalScore = 0;
+  let needsManualGrading = false;
+  const nextAnswers: Record<string, AttemptAnswer> = { ...attempt.answers };
+
+  for (const q of orderedQuestions) {
+    const existing = nextAnswers[q.id];
+    const key = keysByQuestionId[q.id];
+
+    const questionWeight = exam.equalWeight
+      ? equalShare
+      : totalRaw > 0
+        ? (q.rawPoints / totalRaw) * exam.totalPoints
+        : 0;
+
+    if (q.questionType === 'essay') {
+      const manualRaw = existing?.manualRawScore;
+      if (manualRaw === undefined || manualRaw === null) {
+        needsManualGrading = true;
+        if (existing) {
+          nextAnswers[q.id] = {
+            ...existing,
+            autoRawScore: null,
+            weightedScore: null,
+          };
+        }
+      } else {
+        const clamped = Math.max(0, Math.min(q.rawPoints, manualRaw));
+        const weighted = round2((clamped / q.rawPoints) * questionWeight);
+        totalScore += weighted;
+        nextAnswers[q.id] = {
+          ...(existing ?? {
+            questionId: q.id,
+            payload: { type: 'essay', text: '' },
+            clientSeq: 0,
+            updatedAt: nowIso,
+          }),
+          manualRawScore: clamped,
+          weightedScore: weighted,
+        };
+      }
+    } else {
+      const autoRaw = autoGradeQuestionRaw(q, key, existing) ?? 0;
+      const weighted = round2((autoRaw / q.rawPoints) * questionWeight);
+      totalScore += weighted;
+      nextAnswers[q.id] = {
+        ...(existing ?? {
+          questionId: q.id,
+          payload: defaultEmptyPayload(q.questionType),
+          clientSeq: 0,
+          updatedAt: nowIso,
+        }),
+        autoRawScore: autoRaw,
+        weightedScore: weighted,
+      };
+    }
+  }
+
+  return {
+    score: round2(totalScore),
+    maxScore: exam.totalPoints,
+    needsManualGrading,
+    answers: nextAnswers,
+  };
+}
+
+export function defaultEmptyPayload(type: StudentQuestion['questionType']): AnswerPayload {
+  switch (type) {
+    case 'single_choice':
+      return { type: 'single_choice', optionId: null };
+    case 'multiple_choice':
+      return { type: 'multiple_choice', optionIds: [] };
+    case 'true_false':
+      return { type: 'true_false', value: null };
+    case 'fill_blank':
+      return { type: 'fill_blank', text: '' };
+    case 'matching':
+      return { type: 'matching', pairs: {} };
+    case 'essay':
+      return { type: 'essay', text: '' };
+  }
+}
+
+/**
+ * Reject SVG files for student uploads (essay attachments & ticket images) per PLAN.md.
+ */
+export function isAllowedImageUpload(file: { name: string; type: string; size: number }): {
+  ok: boolean;
+  reason?: string;
+} {
+  const MAX_BYTES = 3 * 1024 * 1024; // 3MB
+  const lowerName = file.name.toLowerCase();
+  if (file.type === 'image/svg+xml' || lowerName.endsWith('.svg')) {
+    return { ok: false, reason: 'ملفات SVG غير مسموح بها لأسباب أمنية.' };
+  }
+  const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+  if (!allowedTypes.includes(file.type)) {
+    return { ok: false, reason: 'يُسمح فقط بصور PNG أو JPG أو WebP.' };
+  }
+  if (file.size > MAX_BYTES) {
+    return { ok: false, reason: 'حجم الصورة يجب ألا يتجاوز 3 ميجابايت.' };
+  }
+  return { ok: true };
+}

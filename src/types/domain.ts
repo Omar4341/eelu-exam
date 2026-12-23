@@ -1,0 +1,216 @@
+export type UserRole = 'student' | 'admin';
+
+export type QuestionType =
+  | 'single_choice'
+  | 'multiple_choice'
+  | 'true_false'
+  | 'fill_blank'
+  | 'matching'
+  | 'essay';
+
+export type ResourceType = 'pdf' | 'video' | 'image' | 'link';
+export type AttemptStatus = 'in_progress' | 'submitted' | 'graded' | 'terminated';
+export type TicketStatus = 'open' | 'replied' | 'closed';
+export type ReviewPolicy = 'after_submit' | 'after_grading' | 'never';
+
+export interface AcademicYear {
+  id: number;
+  nameAr: string;
+  shortLabel: string;
+}
+
+export interface UserProfile {
+  userId: string;
+  fullName: string;
+  email: string;
+  role: UserRole;
+  academicYearId: number | null;
+  createdAt: string;
+}
+
+export interface Folder {
+  id: string;
+  academicYearId: number;
+  title: string;
+  code: string;
+  description: string;
+  icon: 'code' | 'database' | 'sigma' | 'book' | 'network' | 'layers';
+  isFavorite?: boolean;
+  hasNewExams?: boolean;
+  isArchived?: boolean;
+}
+
+export interface FolderResource {
+  id: string;
+  folderId: string;
+  resourceType: ResourceType;
+  title: string;
+  url: string;
+  description?: string;
+  durationOrSize?: string;
+  isArchived?: boolean;
+}
+
+export interface QuestionOption {
+  id: string;
+  text: string;
+}
+
+export interface MatchingPairPrompt {
+  leftId: string;
+  leftText: string;
+  rightId: string;
+  rightText: string;
+}
+
+/**
+ * Student-safe Question DTO.
+ * NEVER contains correct_answer, accepted_answers, explanation, or grading_instructions.
+ */
+export interface StudentQuestion {
+  id: string;
+  examId: string;
+  questionType: QuestionType;
+  prompt: string;
+  codeSnippet?: string;
+  codeLanguage?: string;
+  mathLatex?: string;
+  imageUrl?: string;
+  options?: QuestionOption[];
+  matchingLeft?: { id: string; text: string }[];
+  matchingRight?: { id: string; text: string }[];
+  rawPoints: number;
+  sortOrder: number;
+  archivedAt?: string | null;
+}
+
+/**
+ * Server/Admin-only Question Key (mirrors locked Postgres `question_keys` table).
+ */
+export interface QuestionKey {
+  questionId: string;
+  correctAnswer: string | string[] | boolean | Record<string, string> | null;
+  acceptedAnswers?: string[];
+  answerImage?: string;
+  explanation?: string;
+  gradingInstructions?: string;
+}
+
+export interface ExamVersion {
+  id: string;
+  examId: string;
+  versionNumber: number;
+  questionIds: string[];
+  createdAt: string;
+}
+
+export interface Exam {
+  id: string;
+  folderId: string;
+  title: string;
+  description: string;
+  durationMinutes: number | null; // null = open/untimed exam
+  totalPoints: number;
+  equalWeight: boolean;
+  maxAttempts: number;
+  reviewPolicy: ReviewPolicy;
+  isPublished: boolean;
+  currentVersionId: string;
+  createdAt: string;
+}
+
+export type AnswerPayload =
+  | { type: 'single_choice'; optionId: string | null }
+  | { type: 'multiple_choice'; optionIds: string[] }
+  | { type: 'true_false'; value: boolean | null }
+  | { type: 'fill_blank'; text: string }
+  | { type: 'matching'; pairs: Record<string, string> }
+  | { type: 'essay'; text: string; attachmentDataUrl?: string; attachmentName?: string };
+
+export interface AttemptAnswer {
+  questionId: string;
+  payload: AnswerPayload;
+  clientSeq: number;
+  autoRawScore?: number | null;
+  manualRawScore?: number | null;
+  weightedScore?: number | null;
+  graderFeedback?: string;
+  gradedBy?: string;
+  gradedAt?: string;
+  updatedAt: string;
+}
+
+export interface Attempt {
+  id: string;
+  examId: string;
+  examVersionId: string;
+  userId: string;
+  attemptNumber: number;
+  questionOrder: string[];
+  status: AttemptStatus;
+  startedAt: string;
+  endsAt: string | null;
+  submittedAt: string | null;
+  score: number | null;
+  maxScore: number;
+  needsManualGrading: boolean;
+  lastSyncedAt: string;
+  answers: Record<string, AttemptAnswer>;
+}
+
+export interface GradeRevision {
+  id: string;
+  attemptId: string;
+  questionId: string;
+  oldScore: number | null;
+  newScore: number;
+  changedBy: string;
+  changedByName: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface TicketMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderRole: UserRole;
+  body: string;
+  attachmentDataUrl?: string;
+  attachmentName?: string;
+  createdAt: string;
+}
+
+export interface Ticket {
+  id: string;
+  userId: string;
+  studentName: string;
+  subject: string;
+  category: 'exam_issue' | 'grade_review' | 'technical' | 'general';
+  status: TicketStatus;
+  relatedExamId?: string;
+  messages: TicketMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AppNotification {
+  id: string;
+  userId: string;
+  title: string;
+  body: string;
+  link?: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+  createdAt: string;
+}

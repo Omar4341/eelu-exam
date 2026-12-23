@@ -1,0 +1,962 @@
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  SEED_ATTEMPTS,
+  SEED_AUDIT_LOGS,
+  SEED_EXAMS,
+  SEED_FOLDERS,
+  SEED_KEYS,
+  SEED_NOTIFICATIONS,
+  SEED_QUESTIONS,
+  SEED_RESOURCES,
+  SEED_REVISIONS,
+  SEED_TICKETS,
+  SEED_USERS,
+  SEED_VERSIONS,
+} from '../data/seedData';
+import {
+  gradeAttempt,
+  isWithinSubmissionWindow,
+  mergeAnswersBySeq,
+  sanitizeQuestionForStudent,
+} from '../lib/grading';
+import type {
+  AnswerPayload,
+  AppNotification,
+  Attempt,
+  AuditLogEntry,
+  Exam,
+  ExamVersion,
+  Folder,
+  FolderResource,
+  GradeRevision,
+  QuestionKey,
+  StudentQuestion,
+  Ticket,
+  TicketStatus,
+  UserProfile,
+  UserRole,
+} from '../types/domain';
+
+interface PersistedState {
+  currentUserId: string | null;
+  darkMode: boolean;
+  users: UserProfile[];
+  folders: Folder[];
+  resources: FolderResource[];
+  exams: Exam[];
+  versions: ExamVersion[];
+  questions: StudentQuestion[];
+  questionKeys: Record<string, QuestionKey>;
+  attempts: Attempt[];
+  tickets: Ticket[];
+  notifications: AppNotification[];
+  revisions: GradeRevision[];
+  auditLogs: AuditLogEntry[];
+}
+
+const STORAGE_KEY = 'eelu_exams_state_v1';
+
+function loadInitialState(): PersistedState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      return JSON.parse(raw) as PersistedState;
+    }
+  } catch {
+    // Fallback to seed data
+  }
+  return {
+    currentUserId: 'stu-ahmed-1',
+    darkMode: false,
+    users: SEED_USERS,
+    folders: SEED_FOLDERS,
+    resources: SEED_RESOURCES,
+    exams: SEED_EXAMS,
+    versions: SEED_VERSIONS,
+    questions: SEED_QUESTIONS,
+    questionKeys: SEED_KEYS,
+    attempts: SEED_ATTEMPTS,
+    tickets: SEED_TICKETS,
+    notifications: SEED_NOTIFICATIONS,
+    revisions: SEED_REVISIONS,
+    auditLogs: SEED_AUDIT_LOGS,
+  };
+}
+
+interface AppContextValue {
+  currentUser: UserProfile | null;
+  darkMode: boolean;
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
+  toggleDarkMode: () => void;
+  users: UserProfile[];
+  folders: Folder[];
+  resources: FolderResource[];
+  exams: Exam[];
+  versions: ExamVersion[];
+  attempts: Attempt[];
+  tickets: Ticket[];
+  notifications: AppNotification[];
+  revisions: GradeRevision[];
+  auditLogs: AuditLogEntry[];
+
+  // Student-safe getters (never expose keys before review is allowed)
+  getQuestionsForExam: (examId: string) => StudentQuestion[];
+  getReviewKeyForAttempt: (attemptId: string, questionId: string) => QuestionKey | null;
+  // Admin-only getters
+  getAdminQuestionKey: (questionId: string) => QuestionKey | undefined;
+
+  // Auth & Profile
+  signInAsDemo: (userId: string) => void;
+  signInWithEmail: (email: string, fullName?: string) => void;
+  signOut: () => void;
+  updateAcademicYear: (userId: string, yearId: number) => void;
+  updateUserRole: (userId: string, role: UserRole) => void;
+  toggleFavoriteFolder: (folderId: string) => void;
+
+  // Exam Engine (mirrors server RPCs)
+  startOrResumeAttempt: (examId: string) => { attempt?: Attempt; error?: string };
+  saveAttemptAnswers: (
+    attemptId: string,
+    incoming: Record<string, { payload: AnswerPayload; clientSeq: number }>
+  ) => { ok: boolean; error?: string; serverNow: string };
+  submitAttempt: (
+    attemptId: string,
+    finalAnswers?: Record<string, { payload: AnswerPayload; clientSeq: number }>
+  ) => { attempt?: Attempt; error?: string };
+
+  // Admin Operations
+  createFolder: (folder: Omit<Folder, 'id'>) => void;
+  addFolderResource: (res: Omit<FolderResource, 'id'>) => void;
+  createExam: (exam: Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>) => string;
+  addQuestionWithKey: (
+    question: Omit<StudentQuestion, 'id' | 'sortOrder'>,
+    key: Omit<QuestionKey, 'questionId'>
+  ) => void;
+  archiveQuestion: (questionId: string) => void;
+  importQuestionsBulk: (
+    examId: string,
+    items: Array<{
+      question: Omit<StudentQuestion, 'id' | 'examId' | 'sortOrder'>;
+      key: Omit<QuestionKey, 'questionId'>;
+    }>
+  ) => number;
+  gradeEssayAnswer: (
+    attemptId: string,
+    questionId: string,
+    manualRawScore: number,
+    feedback: string,
+    reason: string
+  ) => void;
+  terminateAttempt: (attemptId: string) => void;
+
+  // Tickets & Notifications
+  createTicket: (data: {
+    subject: string;
+    category: Ticket['category'];
+    body: string;
+    relatedExamId?: string;
+    attachmentDataUrl?: string;
+    attachmentName?: string;
+  }) => { ok: boolean; error?: string };
+  replyToTicket: (
+    ticketId: string,
+    body: string,
+    newStatus?: TicketStatus,
+    attachmentDataUrl?: string,
+    attachmentName?: string
+  ) => void;
+  markAllNotificationsRead: () => void;
+  resetDemoData: () => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [state, setState] = useState<PersistedState>(loadInitialState);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore quota errors in demo mode
+    }
+  }, [state]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (state.darkMode) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [state.darkMode]);
+
+  const currentUser = useMemo(
+    () => state.users.find((u) => u.userId === state.currentUserId) ?? null,
+    [state.users, state.currentUserId]
+  );
+
+  const appendAudit = (
+    prev: PersistedState,
+    action: string,
+    targetType: string,
+    targetId: string,
+    summary: string
+  ): AuditLogEntry[] => {
+    const actor = prev.users.find((u) => u.userId === prev.currentUserId);
+    const entry: AuditLogEntry = {
+      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      actorId: actor?.userId ?? 'system',
+      actorName: actor?.fullName ?? 'النظام',
+      action,
+      targetType,
+      targetId,
+      summary,
+      createdAt: new Date().toISOString(),
+    };
+    return [entry, ...prev.auditLogs];
+  };
+
+  const getQuestionsForExam = (examId: string): StudentQuestion[] => {
+    return state.questions
+      .filter((q) => q.examId === examId && !q.archivedAt)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((q) => sanitizeQuestionForStudent(q));
+  };
+
+  const getReviewKeyForAttempt = (attemptId: string, questionId: string): QuestionKey | null => {
+    const attempt = state.attempts.find((a) => a.id === attemptId);
+    if (!attempt) return null;
+    if (currentUser?.role === 'admin') {
+      return state.questionKeys[questionId] ?? null;
+    }
+    if (attempt.userId !== currentUser?.userId) return null;
+    // STRICT RULE: Answer keys NEVER leave the server while attempt is in_progress
+    if (attempt.status === 'in_progress') return null;
+    const exam = state.exams.find((e) => e.id === attempt.examId);
+    if (!exam || exam.reviewPolicy === 'never') return null;
+    if (exam.reviewPolicy === 'after_grading' && attempt.needsManualGrading) return null;
+    return state.questionKeys[questionId] ?? null;
+  };
+
+  const getAdminQuestionKey = (questionId: string): QuestionKey | undefined => {
+    if (currentUser?.role !== 'admin') return undefined;
+    return state.questionKeys[questionId];
+  };
+
+  const signInAsDemo = (userId: string) => {
+    setState((prev) => ({ ...prev, currentUserId: userId }));
+  };
+
+  const signInWithEmail = (email: string, fullName?: string) => {
+    const normalized = email.trim().toLowerCase();
+    setState((prev) => {
+      const existing = prev.users.find((u) => u.email.toLowerCase() === normalized);
+      if (existing) {
+        return { ...prev, currentUserId: existing.userId };
+      }
+      const newUser: UserProfile = {
+        userId: `stu-${Date.now()}`,
+        fullName: fullName?.trim() || normalized.split('@')[0],
+        email: normalized,
+        role: 'student',
+        academicYearId: null, // Prompts first-time academic year selection
+        createdAt: new Date().toISOString(),
+      };
+      return {
+        ...prev,
+        users: [...prev.users, newUser],
+        currentUserId: newUser.userId,
+      };
+    });
+  };
+
+  const signOut = () => {
+    setState((prev) => ({ ...prev, currentUserId: null }));
+  };
+
+  const updateAcademicYear = (userId: string, yearId: number) => {
+    setState((prev) => ({
+      ...prev,
+      users: prev.users.map((u) => (u.userId === userId ? { ...u, academicYearId: yearId } : u)),
+      auditLogs: appendAudit(
+        prev,
+        'USER_YEAR_UPDATED',
+        'user',
+        userId,
+        `تحديث الفرقة الدراسية إلى الفرقة ${yearId}`
+      ),
+    }));
+  };
+
+  const updateUserRole = (userId: string, role: UserRole) => {
+    if (currentUser?.role !== 'admin') return;
+    setState((prev) => ({
+      ...prev,
+      users: prev.users.map((u) => (u.userId === userId ? { ...u, role } : u)),
+      auditLogs: appendAudit(
+        prev,
+        'USER_ROLE_CHANGED',
+        'user',
+        userId,
+        `تغيير صلاحية المستخدم إلى ${role === 'admin' ? 'أدمن' : 'طالب'}`
+      ),
+    }));
+  };
+
+  const toggleFavoriteFolder = (folderId: string) => {
+    setState((prev) => ({
+      ...prev,
+      folders: prev.folders.map((f) =>
+        f.id === folderId ? { ...f, isFavorite: !f.isFavorite } : f
+      ),
+    }));
+  };
+
+  const startOrResumeAttempt = (examId: string): { attempt?: Attempt; error?: string } => {
+    if (!currentUser) return { error: 'يرجى تسجيل الدخول أولاً.' };
+    const exam = state.exams.find((e) => e.id === examId);
+    if (!exam || (!exam.isPublished && currentUser.role !== 'admin')) {
+      return { error: 'الاختبار غير متاح حالياً.' };
+    }
+
+    const existingActive = state.attempts.find(
+      (a) => a.examId === examId && a.userId === currentUser.userId && a.status === 'in_progress'
+    );
+    if (existingActive) {
+      return { attempt: existingActive };
+    }
+
+    const userAttempts = state.attempts.filter(
+      (a) => a.examId === examId && a.userId === currentUser.userId
+    );
+    if (userAttempts.length >= exam.maxAttempts && currentUser.role !== 'admin') {
+      return { error: `لقد استنفدت الحد الأقصى للمحاولات (${exam.maxAttempts}).` };
+    }
+
+    const version = state.versions.find((v) => v.id === exam.currentVersionId);
+    const activeQuestionIds =
+      version?.questionIds.length
+        ? version.questionIds
+        : state.questions.filter((q) => q.examId === examId && !q.archivedAt).map((q) => q.id);
+
+    if (activeQuestionIds.length === 0) {
+      return { error: 'لا توجد أسئلة مضافة في هذا الاختبار بعد.' };
+    }
+
+    const now = new Date();
+    const endsAt = exam.durationMinutes
+      ? new Date(now.getTime() + exam.durationMinutes * 60 * 1000).toISOString()
+      : null;
+
+    const newAttempt: Attempt = {
+      id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      examId: exam.id,
+      examVersionId: exam.currentVersionId,
+      userId: currentUser.userId,
+      attemptNumber: userAttempts.length + 1,
+      questionOrder: activeQuestionIds,
+      status: 'in_progress',
+      startedAt: now.toISOString(),
+      endsAt,
+      submittedAt: null,
+      score: null,
+      maxScore: exam.totalPoints,
+      needsManualGrading: false,
+      lastSyncedAt: now.toISOString(),
+      answers: {},
+    };
+
+    setState((prev) => ({
+      ...prev,
+      attempts: [newAttempt, ...prev.attempts],
+    }));
+
+    return { attempt: newAttempt };
+  };
+
+  const saveAttemptAnswers = (
+    attemptId: string,
+    incoming: Record<string, { payload: AnswerPayload; clientSeq: number }>
+  ) => {
+    const serverNow = new Date().toISOString();
+    const target = state.attempts.find((a) => a.id === attemptId);
+    if (!target || target.userId !== currentUser?.userId) {
+      return { ok: false, error: 'المحاولة غير موجودة.', serverNow };
+    }
+    if (target.status !== 'in_progress') {
+      return { ok: false, error: 'تم إغلاق هذه المحاولة بالفعل.', serverNow };
+    }
+    if (!isWithinSubmissionWindow(target.endsAt, serverNow)) {
+      return { ok: false, error: 'انتهى وقت الاختبار وفترة السماح.', serverNow };
+    }
+
+    setState((prev) => ({
+      ...prev,
+      attempts: prev.attempts.map((a) =>
+        a.id === attemptId
+          ? {
+              ...a,
+              answers: mergeAnswersBySeq(a.answers, incoming, serverNow),
+              lastSyncedAt: serverNow,
+            }
+          : a
+      ),
+    }));
+
+    return { ok: true, serverNow };
+  };
+
+  const submitAttempt = (
+    attemptId: string,
+    finalAnswers?: Record<string, { payload: AnswerPayload; clientSeq: number }>
+  ): { attempt?: Attempt; error?: string } => {
+    const serverNow = new Date().toISOString();
+    const target = state.attempts.find((a) => a.id === attemptId);
+    if (!target) return { error: 'المحاولة غير موجودة.' };
+
+    // Idempotent double-submit protection
+    if (target.status === 'submitted' || target.status === 'graded') {
+      return { attempt: target };
+    }
+    if (target.status === 'terminated') {
+      return { error: 'تم إنهاء هذه المحاولة من قِبل الأدمن.' };
+    }
+
+    const exam = state.exams.find((e) => e.id === target.examId);
+    if (!exam) return { error: 'الاختبار غير موجود.' };
+
+    const mergedAnswers = finalAnswers
+      ? mergeAnswersBySeq(target.answers, finalAnswers, serverNow)
+      : target.answers;
+
+    const draftAttempt: Attempt = { ...target, answers: mergedAnswers };
+    const graded = gradeAttempt(exam, state.questions, state.questionKeys, draftAttempt, serverNow);
+
+    const submittedAttempt: Attempt = {
+      ...draftAttempt,
+      status: graded.needsManualGrading ? 'submitted' : 'graded',
+      submittedAt: serverNow,
+      lastSyncedAt: serverNow,
+      score: graded.score,
+      maxScore: graded.maxScore,
+      needsManualGrading: graded.needsManualGrading,
+      answers: graded.answers,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      attempts: prev.attempts.map((a) => (a.id === attemptId ? submittedAttempt : a)),
+      auditLogs: appendAudit(
+        prev,
+        'ATTEMPT_SUBMITTED',
+        'attempt',
+        attemptId,
+        `تسليم اختبار "${exam.title}" — الدرجة: ${submittedAttempt.score}/${submittedAttempt.maxScore}${
+          submittedAttempt.needsManualGrading ? ' (بانتظار تصحيح المقالي)' : ''
+        }`
+      ),
+    }));
+
+    return { attempt: submittedAttempt };
+  };
+
+  const createFolder = (folder: Omit<Folder, 'id'>) => {
+    if (currentUser?.role !== 'admin') return;
+    const id = `fld-${Date.now()}`;
+    setState((prev) => ({
+      ...prev,
+      folders: [...prev.folders, { ...folder, id }],
+      auditLogs: appendAudit(prev, 'FOLDER_CREATED', 'folder', id, `إنشاء مجلد مادة: ${folder.title}`),
+    }));
+  };
+
+  const addFolderResource = (res: Omit<FolderResource, 'id'>) => {
+    if (currentUser?.role !== 'admin') return;
+    const id = `res-${Date.now()}`;
+    setState((prev) => ({
+      ...prev,
+      resources: [{ ...res, id }, ...prev.resources],
+      auditLogs: appendAudit(prev, 'RESOURCE_ADDED', 'resource', id, `إضافة مورد (${res.resourceType}): ${res.title}`),
+    }));
+  };
+
+  const createExam = (examData: Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>): string => {
+    const examId = `exam-${Date.now()}`;
+    const versionId = `ver-${Date.now()}`;
+    const now = new Date().toISOString();
+    const newVersion: ExamVersion = {
+      id: versionId,
+      examId,
+      versionNumber: 1,
+      questionIds: [],
+      createdAt: now,
+    };
+    const newExam: Exam = {
+      ...examData,
+      id: examId,
+      currentVersionId: versionId,
+      createdAt: now,
+    };
+    setState((prev) => ({
+      ...prev,
+      exams: [newExam, ...prev.exams],
+      versions: [newVersion, ...prev.versions],
+      auditLogs: appendAudit(prev, 'EXAM_CREATED', 'exam', examId, `إنشاء اختبار جديد: ${examData.title}`),
+    }));
+    return examId;
+  };
+
+  const addQuestionWithKey = (
+    questionData: Omit<StudentQuestion, 'id' | 'sortOrder'>,
+    keyData: Omit<QuestionKey, 'questionId'>
+  ) => {
+    if (currentUser?.role !== 'admin') return;
+    const qId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const now = new Date().toISOString();
+
+    setState((prev) => {
+      const existingExamQs = prev.questions.filter(
+        (q) => q.examId === questionData.examId && !q.archivedAt
+      );
+      const newQ: StudentQuestion = {
+        ...questionData,
+        id: qId,
+        sortOrder: existingExamQs.length + 1,
+      };
+      const newKey: QuestionKey = { ...keyData, questionId: qId };
+
+      // Create a new exam version whenever exam questions change (non-negotiable rule)
+      const examVersions = prev.versions.filter((v) => v.examId === questionData.examId);
+      const nextVersionNum = examVersions.reduce((m, v) => Math.max(m, v.versionNumber), 0) + 1;
+      const newVersionId = `ver-${Date.now()}`;
+      const newVersion: ExamVersion = {
+        id: newVersionId,
+        examId: questionData.examId,
+        versionNumber: nextVersionNum,
+        questionIds: [...existingExamQs.map((q) => q.id), qId],
+        createdAt: now,
+      };
+
+      return {
+        ...prev,
+        questions: [...prev.questions, newQ],
+        questionKeys: { ...prev.questionKeys, [qId]: newKey },
+        versions: [newVersion, ...prev.versions],
+        exams: prev.exams.map((e) =>
+          e.id === questionData.examId ? { ...e, currentVersionId: newVersionId } : e
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'QUESTION_ADDED',
+          'exam',
+          questionData.examId,
+          `إضافة سؤال (${questionData.questionType}) وإنشاء الإصدار رقم ${nextVersionNum}`
+        ),
+      };
+    });
+  };
+
+  const archiveQuestion = (questionId: string) => {
+    if (currentUser?.role !== 'admin') return;
+    const now = new Date().toISOString();
+    setState((prev) => {
+      const target = prev.questions.find((q) => q.id === questionId);
+      if (!target) return prev;
+      const updatedQuestions = prev.questions.map((q) =>
+        q.id === questionId ? { ...q, archivedAt: now } : q
+      );
+      const activeIds = updatedQuestions
+        .filter((q) => q.examId === target.examId && !q.archivedAt)
+        .map((q) => q.id);
+      const examVersions = prev.versions.filter((v) => v.examId === target.examId);
+      const nextVersionNum = examVersions.reduce((m, v) => Math.max(m, v.versionNumber), 0) + 1;
+      const newVersionId = `ver-${Date.now()}`;
+      const newVersion: ExamVersion = {
+        id: newVersionId,
+        examId: target.examId,
+        versionNumber: nextVersionNum,
+        questionIds: activeIds,
+        createdAt: now,
+      };
+      return {
+        ...prev,
+        questions: updatedQuestions,
+        versions: [newVersion, ...prev.versions],
+        exams: prev.exams.map((e) =>
+          e.id === target.examId ? { ...e, currentVersionId: newVersionId } : e
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'QUESTION_ARCHIVED',
+          'question',
+          questionId,
+          `أرشفة السؤال (بدون حذف) وإنشاء الإصدار رقم ${nextVersionNum}`
+        ),
+      };
+    });
+  };
+
+  const importQuestionsBulk = (
+    examId: string,
+    items: Array<{
+      question: Omit<StudentQuestion, 'id' | 'examId' | 'sortOrder'>;
+      key: Omit<QuestionKey, 'questionId'>;
+    }>
+  ): number => {
+    if (currentUser?.role !== 'admin' || items.length === 0) return 0;
+    const now = new Date().toISOString();
+    setState((prev) => {
+      const existingExamQs = prev.questions.filter((q) => q.examId === examId && !q.archivedAt);
+      const addedQuestions: StudentQuestion[] = [];
+      const addedKeys: Record<string, QuestionKey> = {};
+
+      items.forEach((item, idx) => {
+        const qId = `q-imp-${Date.now()}-${idx}`;
+        addedQuestions.push({
+          ...item.question,
+          id: qId,
+          examId,
+          sortOrder: existingExamQs.length + idx + 1,
+        });
+        addedKeys[qId] = { ...item.key, questionId: qId };
+      });
+
+      const examVersions = prev.versions.filter((v) => v.examId === examId);
+      const nextVersionNum = examVersions.reduce((m, v) => Math.max(m, v.versionNumber), 0) + 1;
+      const newVersionId = `ver-${Date.now()}`;
+      const newVersion: ExamVersion = {
+        id: newVersionId,
+        examId,
+        versionNumber: nextVersionNum,
+        questionIds: [...existingExamQs.map((q) => q.id), ...addedQuestions.map((q) => q.id)],
+        createdAt: now,
+      };
+
+      return {
+        ...prev,
+        questions: [...prev.questions, ...addedQuestions],
+        questionKeys: { ...prev.questionKeys, ...addedKeys },
+        versions: [newVersion, ...prev.versions],
+        exams: prev.exams.map((e) =>
+          e.id === examId ? { ...e, currentVersionId: newVersionId } : e
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'QUESTIONS_IMPORTED',
+          'exam',
+          examId,
+          `استيراد ${addedQuestions.length} أسئلة للاختبار وإنشاء الإصدار ${nextVersionNum}`
+        ),
+      };
+    });
+    return items.length;
+  };
+
+  const gradeEssayAnswer = (
+    attemptId: string,
+    questionId: string,
+    manualRawScore: number,
+    feedback: string,
+    reason: string
+  ) => {
+    if (currentUser?.role !== 'admin') return;
+    const now = new Date().toISOString();
+
+    setState((prev) => {
+      const attempt = prev.attempts.find((a) => a.id === attemptId);
+      if (!attempt) return prev;
+      const exam = prev.exams.find((e) => e.id === attempt.examId);
+      if (!exam) return prev;
+
+      const prevAnswer = attempt.answers[questionId];
+      const oldScore = prevAnswer?.manualRawScore ?? null;
+
+      const updatedAttemptDraft: Attempt = {
+        ...attempt,
+        answers: {
+          ...attempt.answers,
+          [questionId]: {
+            ...(prevAnswer ?? {
+              questionId,
+              payload: { type: 'essay', text: '' },
+              clientSeq: 0,
+              updatedAt: now,
+            }),
+            manualRawScore,
+            graderFeedback: feedback,
+            gradedBy: currentUser.userId,
+            gradedAt: now,
+            updatedAt: now,
+          },
+        },
+      };
+
+      const regraded = gradeAttempt(
+        exam,
+        prev.questions,
+        prev.questionKeys,
+        updatedAttemptDraft,
+        now
+      );
+
+      const finalAttempt: Attempt = {
+        ...updatedAttemptDraft,
+        score: regraded.score,
+        maxScore: regraded.maxScore,
+        needsManualGrading: regraded.needsManualGrading,
+        status: regraded.needsManualGrading ? 'submitted' : 'graded',
+        answers: regraded.answers,
+      };
+
+      const revision: GradeRevision = {
+        id: `rev-${Date.now()}`,
+        attemptId,
+        questionId,
+        oldScore,
+        newScore: manualRawScore,
+        changedBy: currentUser.userId,
+        changedByName: currentUser.fullName,
+        reason: reason || (oldScore === null ? 'تصحيح أولي للمقال' : 'إعادة تصحيح'),
+        createdAt: now,
+      };
+
+      const studentNotif: AppNotification = {
+        id: `notif-${Date.now()}`,
+        userId: attempt.userId,
+        title: 'تم تصحيح سؤالك المقالي',
+        body: `تم تحديث درجتك في "${exam.title}" لتصبح ${finalAttempt.score} من ${finalAttempt.maxScore}.`,
+        link: `/results/${attempt.id}`,
+        isRead: false,
+        createdAt: now,
+      };
+
+      return {
+        ...prev,
+        attempts: prev.attempts.map((a) => (a.id === attemptId ? finalAttempt : a)),
+        revisions: [revision, ...prev.revisions],
+        notifications: [studentNotif, ...prev.notifications],
+        auditLogs: appendAudit(
+          prev,
+          oldScore === null ? 'ESSAY_GRADED' : 'GRADE_REVISED',
+          'attempt',
+          attemptId,
+          `تصحيح مقالي (${oldScore ?? 'جديد'} → ${manualRawScore}) — الدرجة الكلية: ${finalAttempt.score}/${finalAttempt.maxScore}`
+        ),
+      };
+    });
+  };
+
+  const terminateAttempt = (attemptId: string) => {
+    if (currentUser?.role !== 'admin') return;
+    const now = new Date().toISOString();
+    setState((prev) => {
+      const target = prev.attempts.find((a) => a.id === attemptId);
+      if (!target || target.status !== 'in_progress') return prev;
+      const exam = prev.exams.find((e) => e.id === target.examId);
+      const graded = exam
+        ? gradeAttempt(exam, prev.questions, prev.questionKeys, target, now)
+        : null;
+
+      return {
+        ...prev,
+        attempts: prev.attempts.map((a) =>
+          a.id === attemptId
+            ? {
+                ...a,
+                status: 'terminated',
+                submittedAt: now,
+                score: graded?.score ?? 0,
+                needsManualGrading: graded?.needsManualGrading ?? false,
+                answers: graded?.answers ?? a.answers,
+              }
+            : a
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'ATTEMPT_TERMINATED',
+          'attempt',
+          attemptId,
+          `إنهاء محاولة جارية إدارياً للطالب ${target.userId}`
+        ),
+      };
+    });
+  };
+
+  const createTicket: AppContextValue['createTicket'] = ({
+    subject,
+    category,
+    body,
+    relatedExamId,
+    attachmentDataUrl,
+    attachmentName,
+  }) => {
+    if (!currentUser) return { ok: false, error: 'يرجى تسجيل الدخول.' };
+    // Rate limit: max 5 open tickets per student
+    const openCount = state.tickets.filter(
+      (t) => t.userId === currentUser.userId && t.status === 'open'
+    ).length;
+    if (openCount >= 5) {
+      return { ok: false, error: 'لديك 5 تذاكر مفتوحة بالفعل. يرجى انتظار الرد قبل فتح تذكرة جديدة.' };
+    }
+    const now = new Date().toISOString();
+    const newTicket: Ticket = {
+      id: `tkt-${Date.now()}`,
+      userId: currentUser.userId,
+      studentName: currentUser.fullName,
+      subject,
+      category,
+      status: 'open',
+      relatedExamId,
+      createdAt: now,
+      updatedAt: now,
+      messages: [
+        {
+          id: `msg-${Date.now()}`,
+          senderId: currentUser.userId,
+          senderName: currentUser.fullName,
+          senderRole: currentUser.role,
+          body,
+          attachmentDataUrl,
+          attachmentName,
+          createdAt: now,
+        },
+      ],
+    };
+
+    setState((prev) => ({
+      ...prev,
+      tickets: [newTicket, ...prev.tickets],
+      auditLogs: appendAudit(prev, 'TICKET_CREATED', 'ticket', newTicket.id, `تذكرة جديدة: ${subject}`),
+    }));
+    return { ok: true };
+  };
+
+  const replyToTicket: AppContextValue['replyToTicket'] = (
+    ticketId,
+    body,
+    newStatus,
+    attachmentDataUrl,
+    attachmentName
+  ) => {
+    if (!currentUser) return;
+    const now = new Date().toISOString();
+    setState((prev) => {
+      const target = prev.tickets.find((t) => t.id === ticketId);
+      if (!target) return prev;
+      const resolvedStatus: TicketStatus =
+        newStatus ?? (currentUser.role === 'admin' ? 'replied' : target.status);
+
+      const newMsg = {
+        id: `msg-${Date.now()}`,
+        senderId: currentUser.userId,
+        senderName: currentUser.fullName,
+        senderRole: currentUser.role,
+        body,
+        attachmentDataUrl,
+        attachmentName,
+        createdAt: now,
+      };
+
+      const nextNotifications =
+        currentUser.role === 'admin'
+          ? [
+              {
+                id: `notif-${Date.now()}`,
+                userId: target.userId,
+                title: 'تم الرد على شكواك',
+                body: `رد ${currentUser.fullName} على تذكرتك "${target.subject}" (تم إرسال إشعار بريد إلكتروني بالرابط).`,
+                link: '/tickets',
+                isRead: false,
+                createdAt: now,
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications;
+
+      return {
+        ...prev,
+        tickets: prev.tickets.map((t) =>
+          t.id === ticketId
+            ? { ...t, status: resolvedStatus, updatedAt: now, messages: [...t.messages, newMsg] }
+            : t
+        ),
+        notifications: nextNotifications,
+        auditLogs: appendAudit(
+          prev,
+          'TICKET_REPLIED',
+          'ticket',
+          ticketId,
+          `رد على التذكرة "${target.subject}" — الحالة: ${resolvedStatus}`
+        ),
+      };
+    });
+  };
+
+  const markAllNotificationsRead = () => {
+    if (!currentUser) return;
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        n.userId === currentUser.userId ? { ...n, isRead: true } : n
+      ),
+    }));
+  };
+
+  const resetDemoData = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    setState(loadInitialState());
+  };
+
+  const value: AppContextValue = {
+    currentUser,
+    darkMode: state.darkMode,
+    searchQuery,
+    setSearchQuery,
+    toggleDarkMode: () => setState((p) => ({ ...p, darkMode: !p.darkMode })),
+    users: state.users,
+    folders: state.folders,
+    resources: state.resources,
+    exams: state.exams,
+    versions: state.versions,
+    attempts: state.attempts,
+    tickets: state.tickets,
+    notifications: state.notifications.filter((n) => n.userId === currentUser?.userId),
+    revisions: state.revisions,
+    auditLogs: state.auditLogs,
+    getQuestionsForExam,
+    getReviewKeyForAttempt,
+    getAdminQuestionKey,
+    signInAsDemo,
+    signInWithEmail,
+    signOut,
+    updateAcademicYear,
+    updateUserRole,
+    toggleFavoriteFolder,
+    startOrResumeAttempt,
+    saveAttemptAnswers,
+    submitAttempt,
+    createFolder,
+    addFolderResource,
+    createExam,
+    addQuestionWithKey,
+    archiveQuestion,
+    importQuestionsBulk,
+    gradeEssayAnswer,
+    terminateAttempt,
+    createTicket,
+    replyToTicket,
+    markAllNotificationsRead,
+    resetDemoData,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}
