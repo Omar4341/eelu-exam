@@ -35,6 +35,7 @@ export interface Folder {
   code: string;
   description: string;
   icon: 'code' | 'database' | 'sigma' | 'book' | 'network' | 'layers';
+  coverImageUrl?: string;
   isFavorite?: boolean;
   hasNewExams?: boolean;
   isArchived?: boolean;

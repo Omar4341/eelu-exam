@@ -131,6 +131,7 @@ interface AppContextValue {
 
   // Admin Operations
   createFolder: (folder: Omit<Folder, 'id'>) => void;
+  updateFolderCover: (folderId: string, coverImageUrl: string | undefined) => void;
   addFolderResource: (res: Omit<FolderResource, 'id'>) => void;
   createExam: (exam: Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>) => string;
   addQuestionWithKey: (
@@ -525,6 +526,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         folders: [...prev.folders, { ...folder, id }],
         auditLogs: appendAudit(prev, 'FOLDER_CREATED', 'folder', id, `إنشاء مجلد مادة: ${folder.title}`),
+      }));
+    },
+    [commitState]
+  );
+
+  const updateFolderCover = useCallback(
+    (folderId: string, coverImageUrl: string | undefined) => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      commitState((prev) => ({
+        ...prev,
+        folders: prev.folders.map((f) =>
+          f.id === folderId ? { ...f, coverImageUrl } : f
+        ),
+        auditLogs: appendAudit(prev, 'FOLDER_UPDATED', 'folder', folderId, 'تحديث صورة غلاف مجلد المادة'),
       }));
     },
     [commitState]
@@ -1024,6 +1039,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveAttemptAnswers,
     submitAttempt,
     createFolder,
+    updateFolderCover,
     addFolderResource,
     createExam,
     addQuestionWithKey,

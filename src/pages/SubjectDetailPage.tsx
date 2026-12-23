@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Clock,
   ExternalLink,
   FileText,
+  Home,
   Image as ImageIcon,
   Link2,
   PlayCircle,
@@ -15,9 +16,11 @@ import { useApp } from '../context/AppContext';
 
 export const SubjectDetailPage: React.FC = () => {
   const { folderId } = useParams<{ folderId: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { currentUser, folders, resources, exams, attempts } = useApp();
-  const [tab, setTab] = useState<'all' | 'exam' | 'pdf' | 'video' | 'image' | 'link'>('all');
+  const initialTab = (searchParams.get('type') as 'all' | 'exam' | 'pdf' | 'video' | 'image' | 'link') || 'all';
+  const [tab, setTab] = useState<'all' | 'exam' | 'pdf' | 'video' | 'image' | 'link'>(initialTab);
   const [activeVideoUrl, setActiveVideoUrl] = useState<string | null>(null);
 
   const folder = folders.find((f) => f.id === folderId);
@@ -61,17 +64,21 @@ export const SubjectDetailPage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 pt-8 sm:px-6">
-      {/* Bassthalk Vivid Subject Header Banner */}
+      {/* Folder Header Banner with Breadcrumb & Optional Cover Image */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-l from-[#0080FF] to-[#0D549B] p-6 text-white shadow-lg sm:p-8">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1 text-xs font-bold text-white transition hover:bg-white/25"
-        >
-          <ArrowRight className="h-4 w-4" />
-          العودة إلى المواد
-        </Link>
+        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-white transition hover:bg-white/25"
+          >
+            <Home className="h-3.5 w-3.5" />
+            <span>الرئيسية</span>
+          </Link>
+          <span className="text-blue-200">/</span>
+          <span className="rounded-full bg-white/10 px-3 py-1.5 text-blue-50">{folder.title}</span>
+        </div>
 
-        <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
           <div>
             <span className="inline-block rounded-lg bg-[#4BF7A1] px-3 py-1 text-xs font-black text-[#0E335D]">
               {folder.code}
@@ -81,6 +88,13 @@ export const SubjectDetailPage: React.FC = () => {
               {folder.description}
             </p>
           </div>
+          {folder.coverImageUrl && (
+            <img
+              src={folder.coverImageUrl}
+              alt={folder.title}
+              className="h-24 w-36 rounded-2xl border-2 border-white/30 object-cover shadow-md"
+            />
+          )}
         </div>
 
         {/* Resource Filter Tabs */}

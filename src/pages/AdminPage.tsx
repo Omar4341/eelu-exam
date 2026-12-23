@@ -6,6 +6,7 @@ import {
   BookPlus,
   CheckCircle2,
   FileUp,
+  Image as ImageIcon,
   PenLine,
   ShieldAlert,
   StopCircle,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
+import { isAllowedImageUpload } from '../lib/grading';
 import type { QuestionKey, QuestionType, StudentQuestion } from '../types/domain';
 
 type AdminTab = 'content' | 'grading' | 'active' | 'users' | 'analytics';
@@ -29,6 +31,7 @@ export const AdminPage: React.FC = () => {
     getQuestionsForExam,
     getAdminQuestionKey,
     createFolder,
+    updateFolderCover,
     addFolderResource,
     createExam,
     addQuestionWithKey,
@@ -46,6 +49,8 @@ export const AdminPage: React.FC = () => {
   const [fldTitle, setFldTitle] = useState('');
   const [fldCode, setFldCode] = useState('');
   const [fldYear, setFldYear] = useState(2);
+  const [fldCoverUrl, setFldCoverUrl] = useState('');
+  const [fldCoverErr, setFldCoverErr] = useState<string | null>(null);
 
   // Resource form
   const [resFolderId, setResFolderId] = useState('');
@@ -385,7 +390,7 @@ export const AdminPage: React.FC = () => {
       {/* TAB 2: Folders, Resources, Exams, Questions (All 6 Types) & Bulk Import */}
       {tab === 'content' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Create Folder */}
+          {/* Create Folder + Cover Image Upload */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -396,13 +401,16 @@ export const AdminPage: React.FC = () => {
                 academicYearId: fldYear,
                 description: 'مادة دراسية مضافة من لوحة الأدمن.',
                 icon: 'book',
+                coverImageUrl: fldCoverUrl.trim() || undefined,
               });
               setFldTitle('');
               setFldCode('');
+              setFldCoverUrl('');
+              setFldCoverErr(null);
             }}
             className="app-card space-y-3 rounded-3xl p-5"
           >
-            <h3 className="font-heading text-base font-extrabold">إنشاء مجلد مادة جديد</h3>
+            <h3 className="font-heading text-base font-extrabold">إنشاء مجلد مادة جديد (مع صورة اختيارية)</h3>
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
@@ -420,6 +428,38 @@ export const AdminPage: React.FC = () => {
                 className="touch-target rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
               />
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="url"
+                placeholder="رابط صورة المجلد (اختياري)"
+                value={fldCoverUrl}
+                onChange={(e) => setFldCoverUrl(e.target.value)}
+                className="touch-target flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+              />
+              <label className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#EAF4FF] px-3 py-2 text-xs font-extrabold text-[#0080FF] hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300">
+                <ImageIcon className="h-4 w-4" />
+                رفع صورة
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const check = isAllowedImageUpload(f);
+                    if (!check.ok) {
+                      setFldCoverErr(check.reason ?? 'ملف غير مسموح');
+                      return;
+                    }
+                    setFldCoverErr(null);
+                    const reader = new FileReader();
+                    reader.onload = () => setFldCoverUrl(String(reader.result));
+                    reader.readAsDataURL(f);
+                  }}
+                />
+              </label>
+            </div>
+            {fldCoverErr && <p className="text-xs font-bold text-rose-600">{fldCoverErr}</p>}
             <div className="flex gap-2">
               <select
                 value={fldYear}
@@ -436,8 +476,45 @@ export const AdminPage: React.FC = () => {
                 type="submit"
                 className="touch-target rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white"
               >
-                إضافة المادة
+                إضافة المجلد
               </button>
+            </div>
+
+            {/* Quick Cover Photo Manager for Existing Folders */}
+            <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div className="mb-2 text-xs font-bold text-slate-500">
+                تغيير صورة أي مجلد حالي (PNG/JPG/WebP):
+              </div>
+              <div className="max-h-32 space-y-1.5 overflow-y-auto">
+                {folders.map((f) => (
+                  <div
+                    key={f.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-1.5 text-xs dark:bg-slate-800/60"
+                  >
+                    <span className="truncate font-bold">{f.title}</span>
+                    <label className="cursor-pointer font-extrabold text-[#0080FF] hover:underline">
+                      {f.coverImageUrl ? 'تغيير الصورة' : 'إضافة صورة'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const check = isAllowedImageUpload(file);
+                          if (!check.ok) {
+                            setFldCoverErr(check.reason ?? 'ملف غير مسموح');
+                            return;
+                          }
+                          const reader = new FileReader();
+                          reader.onload = () => updateFolderCover(f.id, String(reader.result));
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+                  </div>
+                ))}
+              </div>
             </div>
           </form>
 
