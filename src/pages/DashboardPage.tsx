@@ -549,8 +549,49 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
         </section>
         )}
 
-        {/* 5. Subtle Watermark Banner Strip */}
-        {!isSubjectsOnly && <HeroIllustrationScene variant="watermark" />}
+        {/* 5. Actionable Quick-Launch Watermark Banner */}
+        {!isSubjectsOnly && (
+          <HeroIllustrationScene variant="watermark">
+            <div className="mx-auto flex max-w-3xl flex-col items-center space-y-5 text-center">
+              <div className="inline-flex flex-wrap items-center justify-center gap-2">
+                <span className="rounded-full bg-white/85 px-3.5 py-1 text-xs font-extrabold text-[#0080FF] shadow-xs dark:bg-slate-900/80 dark:text-[#48CFFF]">
+                  تصحيح تلقائي فوري
+                </span>
+                <span className="rounded-full bg-white/85 px-3.5 py-1 text-xs font-extrabold text-emerald-700 shadow-xs dark:bg-slate-900/80 dark:text-[#4BF7A1]">
+                  ترجمة للأسئلة والشرح
+                </span>
+                <span className="rounded-full bg-white/85 px-3.5 py-1 text-xs font-extrabold text-amber-700 shadow-xs dark:bg-slate-900/80 dark:text-amber-300">
+                  دعم بالـ AI للمقالي
+                </span>
+              </div>
+
+              <h2 className="font-heading text-2xl leading-tight font-black text-slate-900 sm:text-3xl dark:text-white">
+                مستعد تختبر مستواك وتقفّل الامتحان الجاي؟
+              </h2>
+
+              <p className="max-w-xl text-sm leading-relaxed font-medium text-slate-700 sm:text-base dark:text-slate-200">
+                تصفح كل مواد فرقتك واختار امتحان جديد، أو ارجع راجع نتائجك السابقة وشرح كل سؤال
+                عشان تضمن أعلى درجة.
+              </p>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <Link
+                  to="/subjects"
+                  className="touch-target inline-flex items-center gap-2 rounded-2xl bg-[#0080FF] px-7 py-3.5 font-heading text-sm font-extrabold text-white shadow-lg shadow-blue-600/25 transition hover:-translate-y-0.5 hover:bg-[#0861C5]"
+                >
+                  <span>تصفح المواد والامتحانات</span>
+                  <ArrowLeft className="h-4 w-4" />
+                </Link>
+                <Link
+                  to="/results"
+                  className="touch-target inline-flex items-center gap-2 rounded-2xl border-2 border-[#0E335D]/20 bg-white/90 px-6 py-3 font-heading text-sm font-extrabold text-[#0E335D] backdrop-blur-xs transition hover:-translate-y-0.5 hover:bg-white dark:border-white/20 dark:bg-slate-900/80 dark:text-white dark:hover:bg-slate-900"
+                >
+                  <span>مراجعة نتائجي السابقة</span>
+                </Link>
+              </div>
+            </div>
+          </HeroIllustrationScene>
+        )}
       </div>
     </div>
   );

@@ -271,9 +271,44 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. Subtle Light-Blue Watermark Strip (Matches User's 3rd Uploaded Screenshot) */}
+      {/* 4. Actionable Guest Quick-Try Watermark Banner */}
       <section className="mx-auto max-w-6xl px-4 sm:px-6">
-        <HeroIllustrationScene variant="watermark" />
+        <HeroIllustrationScene variant="watermark">
+          <div className="mx-auto flex max-w-3xl flex-col items-center space-y-5 text-center">
+            <div className="inline-flex flex-wrap items-center justify-center gap-2">
+              <span className="rounded-full bg-white/85 px-3.5 py-1 text-xs font-extrabold text-[#0080FF] shadow-xs dark:bg-slate-900/80 dark:text-[#48CFFF]">
+                بدون تسجيل دخول
+              </span>
+              <span className="rounded-full bg-white/85 px-3.5 py-1 text-xs font-extrabold text-emerald-700 shadow-xs dark:bg-slate-900/80 dark:text-[#4BF7A1]">
+                تصحيح فوري وترجمة ذكية
+              </span>
+            </div>
+
+            <h2 className="font-heading text-2xl leading-tight font-black text-slate-900 sm:text-3xl dark:text-white">
+              جرّب تجربة الامتحان بنفسك دلوقتي — حتى كزائر!
+            </h2>
+
+            <p className="max-w-xl text-sm leading-relaxed font-medium text-slate-700 sm:text-base dark:text-slate-200">
+              افتح أي مادة وجرّب نظام الامتحانات والتصحيح الفوري وترجمة الأسئلة والشرح، أو اعمل
+              حساب مجاني عشان تحفظ درجاتك وتقدمك على طول.
+            </p>
+
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <Link
+                to="/subjects"
+                className="touch-target inline-flex items-center justify-center rounded-2xl bg-[#0080FF] px-7 py-3.5 font-heading text-sm font-extrabold text-white shadow-lg shadow-blue-600/25 transition hover:-translate-y-0.5 hover:bg-[#0861C5]"
+              >
+                جرّب امتحان كزائر الآن
+              </Link>
+              <Link
+                to="/register"
+                className="touch-target inline-flex items-center justify-center rounded-2xl border-2 border-[#0E335D]/20 bg-white/90 px-6 py-3 font-heading text-sm font-extrabold text-[#0E335D] backdrop-blur-xs transition hover:-translate-y-0.5 hover:bg-white dark:border-white/20 dark:bg-slate-900/80 dark:text-white dark:hover:bg-slate-900"
+              >
+                إنشاء حساب مجاني
+              </Link>
+            </div>
+          </div>
+        </HeroIllustrationScene>
       </section>
 
       {/* 5. Deep Royal Blue Bottom CTA Section (#013399 bg-mediumBlue) */}

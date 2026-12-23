@@ -3,6 +3,13 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --text-xs: 0.84rem;
+  --text-xs--line-height: 1.35rem;
+  --text-sm: 0.95rem;
+  --text-sm--line-height: 1.5rem;
+}
+
 @layer base {
   :root {
     --dodger-100: #d6f3ff;

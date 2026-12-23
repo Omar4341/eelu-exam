@@ -1,53 +1,44 @@
 import React from 'react';
 
 /**
- * 1. Official EELU EXAMS Mascot Logo (using uploaded brand logo `/eelu-logo.png`)
+ * 1. Official EELU EXAMS Mascot Logo — Clean transparent stacked lockup (no white box)
  */
 export const EeluMascotLogo: React.FC<{
   theme?: 'on-blue' | 'on-light';
   size?: 'sm' | 'md' | 'lg';
 }> = ({ theme = 'on-blue', size = 'md' }) => {
-  const imgBox =
+  const imgSize =
     size === 'lg'
-      ? 'h-14 w-14 p-1'
+      ? 'h-16 w-auto'
       : size === 'sm'
-        ? 'h-9 w-9 p-0.5'
-        : 'h-11 w-11 p-0.5';
+        ? 'h-9 w-auto'
+        : 'h-11 w-auto';
   const textCls =
     size === 'lg'
-      ? 'text-2xl font-black'
+      ? 'text-xl font-black'
       : size === 'sm'
-        ? 'text-base font-extrabold'
-        : 'text-xl font-black';
+        ? 'text-xs font-black'
+        : 'text-[13px] font-black';
   const labelColor =
     theme === 'on-blue' ? 'text-white' : 'text-[#0080FF] dark:text-[#48CFFF]';
 
   return (
-    <div className="inline-flex items-center gap-2.5 select-none">
-      <div
-        className={`${imgBox} flex shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white shadow-sm ring-2 ${
-          theme === 'on-blue' ? 'ring-white/40' : 'ring-blue-100 dark:ring-slate-700'
+    <div className="inline-flex flex-col items-center justify-center leading-none select-none">
+      <img
+        src="/eelu-logo.png?v=2"
+        alt="EELU EXAMS Logo"
+        className={`${imgSize} object-contain ${
+          theme === 'on-blue'
+            ? 'drop-shadow-[0_2px_6px_rgba(255,255,255,0.45)]'
+            : 'drop-shadow-xs'
         }`}
+      />
+      <span
+        dir="ltr"
+        className={`-mt-0.5 font-heading tracking-wide ${textCls} ${labelColor}`}
       >
-        <img
-          src="/eelu-logo.png"
-          alt="EELU EXAMS Logo"
-          className="h-full w-full object-contain"
-        />
-      </div>
-
-      <div className="flex flex-col leading-none">
-        <span className={`font-heading tracking-tight ${textCls} ${labelColor}`}>
-          EELU EXAMS
-        </span>
-        <span
-          className={`mt-0.5 text-[10px] font-bold ${
-            theme === 'on-blue' ? 'text-blue-100/95' : 'text-slate-500 dark:text-slate-400'
-          }`}
-        >
-          منصة الامتحانات والكويزات
-        </span>
-      </div>
+        EELU EXAMS
+      </span>
     </div>
   );
 };
@@ -77,26 +68,29 @@ export const HeroCurvedUnderline: React.FC<{ className?: string }> = ({ classNam
  * Matches both the vibrant Hero scene (steps/136/media_0.jpg) AND the subtle light-blue
  * watermark divider strip (user's 3rd uploaded reference image)!
  */
-export const HeroIllustrationScene: React.FC<{ variant?: 'full' | 'watermark' }> = ({
-  variant = 'full',
-}) => {
+export const HeroIllustrationScene: React.FC<{
+  variant?: 'full' | 'watermark';
+  children?: React.ReactNode;
+}> = ({ variant = 'full', children }) => {
   const isWatermark = variant === 'watermark';
 
   return (
     <div
-      className={`pointer-events-none w-full select-none overflow-hidden ${
+      className={`relative w-full overflow-hidden ${
         isWatermark
-          ? 'rounded-3xl bg-[#D9EEFF] py-3 dark:bg-[#0D223D]'
-          : 'pt-2'
+          ? 'rounded-3xl border border-blue-200/70 bg-[#D9EEFF] px-6 py-10 sm:px-10 sm:py-12 dark:border-blue-900/50 dark:bg-[#0D223D]'
+          : 'pointer-events-none pt-2 select-none'
       }`}
-      aria-hidden="true"
     >
       <svg
         viewBox="0 0 1160 390"
-        className={`mx-auto w-full max-w-5xl ${
-          isWatermark ? 'opacity-[0.23] saturate-75 dark:opacity-[0.18]' : ''
+        className={`pointer-events-none select-none ${
+          isWatermark
+            ? 'absolute inset-0 h-full w-full object-cover opacity-[0.20] saturate-75 dark:opacity-[0.18]'
+            : 'mx-auto w-full max-w-5xl'
         }`}
         fill="none"
+        aria-hidden="true"
       >
         {/* Soft floating circles */}
         <circle cx="155" cy="308" r="21" fill="#FFFFFF" />
@@ -276,6 +270,7 @@ export const HeroIllustrationScene: React.FC<{ variant?: 'full' | 'watermark' }>
           <ellipse cx="22" cy="50" rx="22" ry="7" fill="#4BF7A1" stroke="#111827" strokeWidth="1.8" />
         </g>
       </svg>
+      {children && <div className="relative z-10">{children}</div>}
     </div>
   );
 };
