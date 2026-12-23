@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import { MessageSquarePlus, Send, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { isAllowedImageUpload } from '../lib/grading';
@@ -23,10 +24,12 @@ export const TicketsPage: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
 
-  const visibleTickets =
-    currentUser?.role === 'admin'
-      ? tickets
-      : tickets.filter((t) => t.userId === currentUser?.userId);
+  // Admin manages and replies to all tickets exclusively inside Admin Dashboard
+  if (currentUser?.role === 'admin') {
+    return <Navigate to="/admin?tab=tickets" replace />;
+  }
+
+  const visibleTickets = tickets.filter((t) => t.userId === currentUser?.userId);
 
   const selectedTicket =
     visibleTickets.find((t) => t.id === selectedId) ?? visibleTickets[0] ?? null;
@@ -85,8 +88,7 @@ export const TicketsPage: React.FC = () => {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* New Ticket Form (Students) + Ticket List */}
         <div className="space-y-5 lg:col-span-5">
-          {currentUser?.role !== 'admin' && (
-            <form onSubmit={handleCreate} className="app-card space-y-3 rounded-3xl p-5">
+          <form onSubmit={handleCreate} className="app-card space-y-3 rounded-3xl p-5">
               <div className="flex items-center gap-2 font-heading text-base font-bold">
                 <MessageSquarePlus className="h-5 w-5 text-[#1565C0]" />
                 تذكرة جديدة
@@ -140,7 +142,6 @@ export const TicketsPage: React.FC = () => {
               </div>
               {formError && <p className="text-xs font-semibold text-rose-600">{formError}</p>}
             </form>
-          )}
 
           {/* Tickets List */}
           <div className="space-y-2.5">
@@ -239,15 +240,6 @@ export const TicketsPage: React.FC = () => {
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm dark:border-slate-700 dark:bg-slate-800"
                   />
                   <div className="flex flex-wrap items-center justify-end gap-2">
-                    {currentUser?.role === 'admin' && (
-                      <button
-                        type="button"
-                        onClick={(e) => handleReply(e, 'closed')}
-                        className="touch-target rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200"
-                      >
-                        رد وإغلاق التذكرة
-                      </button>
-                    )}
                     <button
                       type="submit"
                       className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[#1565C0] px-5 py-2 text-xs font-bold text-white hover:bg-[#0F4EA0]"

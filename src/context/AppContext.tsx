@@ -31,6 +31,7 @@ import type {
   FolderResource,
   GradeRevision,
   InstantCheckFeedback,
+  PlatformAnnouncement,
   QuestionKey,
   StudentQuestion,
   Ticket,
@@ -42,6 +43,7 @@ import type {
 interface PersistedState {
   currentUserId: string | null;
   darkMode: boolean;
+  announcement: PlatformAnnouncement | null;
   users: UserProfile[];
   folders: Folder[];
   resources: FolderResource[];
@@ -63,6 +65,7 @@ function createSeedState(): PersistedState {
   return {
     currentUserId: 'stu-ahmed-1',
     darkMode: false,
+    announcement: null,
     users: SEED_USERS,
     folders: SEED_FOLDERS,
     resources: SEED_RESOURCES,
@@ -141,8 +144,8 @@ interface AppContextValue {
   ) => { attempt?: Attempt; error?: string };
 
   // Admin Operations
-  announcement: string;
-  setAnnouncement: (text: string) => void;
+  announcement: PlatformAnnouncement | null;
+  setAnnouncement: (ann: PlatformAnnouncement | null) => void;
   addUser: (data: {
     fullName: string;
     email: string;
@@ -204,7 +207,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [state, setStateRaw] = useState<PersistedState>(loadInitialState);
   const stateRef = useRef<PersistedState>(state);
   const [searchQuery, setSearchQuery] = useState('');
-  const [announcement, setAnnouncement] = useState('');
+
+  const setAnnouncement = useCallback(
+    (ann: PlatformAnnouncement | null) => {
+      commitState((prev) => ({
+        ...prev,
+        announcement: ann,
+        auditLogs: appendAudit(
+          prev,
+          ann ? 'ANNOUNCEMENT_PUBLISHED' : 'ANNOUNCEMENT_CLEARED',
+          'platform',
+          'announcement',
+          ann ? `نشر تنبيه (${ann.type}): ${ann.title}` : 'إخفاء إعلان المنصة'
+        ),
+      }));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
 
   const commitState = useCallback((updater: (prev: PersistedState) => PersistedState) => {
     const next = updater(stateRef.current);
@@ -1307,7 +1327,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveAttemptAnswers,
     lockAndCheckAnswer,
     submitAttempt,
-    announcement,
+    announcement: state.announcement ?? null,
     setAnnouncement,
     addUser,
     createFolder,

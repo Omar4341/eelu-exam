@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -11,10 +12,12 @@ import {
   Edit3,
   FileText,
   Infinity as InfinityIcon,
+  Info,
   ListChecks,
   Megaphone,
   MoreVertical,
   Plus,
+  ShieldAlert,
   Shuffle,
   Sparkles,
   Trash2,
@@ -23,7 +26,13 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ACADEMIC_YEARS } from '../../data/seedData';
-import type { Exam, QuestionKey, QuestionType, StudentQuestion } from '../../types/domain';
+import type {
+  AnnouncementType,
+  Exam,
+  QuestionKey,
+  QuestionType,
+  StudentQuestion,
+} from '../../types/domain';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
@@ -57,9 +66,11 @@ export const AdminTestsTab: React.FC = () => {
   const [managingExamId, setManagingExamId] = useState<string | null>(null);
   const [openMenuExamId, setOpenMenuExamId] = useState<string | null>(null);
 
-  // Announcement Modal
+  // Platform Announcement / Alert Modal
   const [announcementOpen, setAnnouncementOpen] = useState(false);
-  const [announcementDraft, setAnnouncementDraft] = useState(announcement);
+  const [annType, setAnnType] = useState<AnnouncementType>(announcement?.type ?? 'event');
+  const [annTitle, setAnnTitle] = useState(announcement?.title ?? '');
+  const [annMessage, setAnnMessage] = useState(announcement?.message ?? '');
 
   // Create / Edit Test Modal (Images 10 & 11)
   const [examModalOpen, setExamModalOpen] = useState(false);
@@ -903,13 +914,15 @@ export const AdminTestsTab: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              setAnnouncementDraft(announcement);
+              setAnnType(announcement?.type ?? 'event');
+              setAnnTitle(announcement?.title ?? '');
+              setAnnMessage(announcement?.message ?? '');
               setAnnouncementOpen(true);
             }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <Megaphone className="h-4 w-4 text-amber-500" />
-            إعلان للطلاب
+            إعلان / تنبيه للمنصة
           </button>
 
           <button
@@ -1293,45 +1306,142 @@ export const AdminTestsTab: React.FC = () => {
         </div>
       )}
 
-      {/* Announcement Modal */}
+      {/* Platform Announcement / Alert Publisher Modal */}
       {announcementOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
-          <div className="app-card w-full max-w-md space-y-4 rounded-3xl p-6">
-            <div className="flex items-center justify-between">
-              <h3 className="font-heading text-base font-black">إعلان عام للطلاب</h3>
+          <div className="app-card max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-3xl p-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div>
+                <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                  نشر إعلان أو تنبيه عام للمنصة
+                </h3>
+                <p className="text-xs text-slate-500">
+                  يظهر للطلاب والزوار والأدمن ويتغير تصميمه حسب نوع التنبيه
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setAnnouncementOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {/* 4 Alert Type Selector Cards */}
+            <div className="grid grid-cols-2 gap-2.5">
+              {(
+                [
+                  {
+                    id: 'event',
+                    label: 'حدث بالمنصة',
+                    desc: 'إطلاق / امتحانات جديدة',
+                    Icon: Megaphone,
+                    activeCls: 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300',
+                  },
+                  {
+                    id: 'info',
+                    label: 'تنويه عام',
+                    desc: 'معلومة أو تحديث',
+                    Icon: Info,
+                    activeCls: 'border-[#0080FF] bg-blue-50 text-[#0080FF] dark:bg-blue-950/50 dark:text-blue-300',
+                  },
+                  {
+                    id: 'warning',
+                    label: 'تحذير / صيانة',
+                    desc: 'تنبيه قبل إجراء مهم',
+                    Icon: AlertTriangle,
+                    activeCls: 'border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
+                  },
+                  {
+                    id: 'critical',
+                    label: 'تنبيه عاجل',
+                    desc: 'مشكلة أو عطل طارئ',
+                    Icon: ShieldAlert,
+                    activeCls: 'border-rose-500 bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
+                  },
+                ] as const
+              ).map((opt) => {
+                const Icon = opt.Icon;
+                const active = annType === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAnnType(opt.id)}
+                    className={`flex items-center gap-2.5 rounded-2xl border-2 p-3 text-right transition ${
+                      active
+                        ? opt.activeCls
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <div>
+                      <div className="text-xs font-extrabold">{opt.label}</div>
+                      <div className="text-[10px] opacity-80">{opt.desc}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <input
+              type="text"
+              value={annTitle}
+              onChange={(e) => setAnnTitle(e.target.value)}
+              placeholder="عنوان التنبيه (مثال: تم فتح امتحانات مراجعة الميدتيرم!)"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+            />
+
             <textarea
-              rows={3}
-              value={announcementDraft}
-              onChange={(e) => setAnnouncementDraft(e.target.value)}
-              placeholder="اكتب إعلاناً يظهر للطلاب (اتركه فارغاً لإخفائه)..."
+              rows={2}
+              value={annMessage}
+              onChange={(e) => setAnnMessage(e.target.value)}
+              placeholder="تفاصيل إضافية (اختياري)..."
               className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
             />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setAnnouncementOpen(false)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAnnouncement(announcementDraft.trim());
-                  setAnnouncementOpen(false);
-                }}
-                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white"
-              >
-                حفظ الإعلان
-              </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              {announcement ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnnouncement(null);
+                    setAnnouncementOpen(false);
+                  }}
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-extrabold text-rose-600 hover:bg-rose-600 hover:text-white"
+                >
+                  إخفاء الإعلان الحالي
+                </button>
+              ) : (
+                <span />
+              )}
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAnnouncementOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold dark:border-slate-700"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!annTitle.trim()) return;
+                    setAnnouncement({
+                      type: annType,
+                      title: annTitle.trim(),
+                      message: annMessage.trim(),
+                      updatedAt: new Date().toISOString(),
+                    });
+                    setAnnouncementOpen(false);
+                  }}
+                  className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#0861C5]"
+                >
+                  نشر التنبيه الآن
+                </button>
+              </div>
             </div>
           </div>
         </div>

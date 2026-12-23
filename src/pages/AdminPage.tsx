@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
   Crown,
@@ -55,7 +56,14 @@ export const AdminPage: React.FC = () => {
     addUser,
   } = useApp();
 
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const [searchParams] = useSearchParams();
+  const initialTab = (searchParams.get('tab') as AdminTab) || 'overview';
+  const [tab, setTab] = useState<AdminTab>(initialTab);
+
+  useEffect(() => {
+    const paramTab = searchParams.get('tab') as AdminTab | null;
+    if (paramTab) setTab(paramTab);
+  }, [searchParams]);
 
   // Folders Tab State (Image 4)
   const [folderModalOpen, setFolderModalOpen] = useState(false);

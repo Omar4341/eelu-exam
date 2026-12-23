@@ -1,18 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   Bell,
   BookOpen,
   ClipboardCheck,
   GraduationCap,
   Home,
+  Info,
   LogOut,
+  Megaphone,
   MessageSquare,
   MessageSquareWarning,
   Moon,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   User,
+  X,
 } from 'lucide-react';
 import { EeluMascotLogo } from './BassthalkArt';
 import { useApp } from '../context/AppContext';
@@ -43,6 +48,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     currentUser,
     darkMode,
     toggleDarkMode,
+    announcement,
     notifications,
     markAllNotificationsRead,
     signOut,
@@ -53,6 +59,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [dismissedAt, setDismissedAt] = useState<string | null>(null);
 
   const isExamScreen = location.pathname.startsWith('/exam/');
   const isAuthScreen = location.pathname === '/login' || location.pathname === '/register';
@@ -79,7 +86,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         { to: '/', label: 'الرئيسية', icon: Home, end: true },
         { to: '/subjects', label: 'المواد', icon: BookOpen },
         { to: '/results', label: 'نتائجي', icon: ClipboardCheck },
-        { to: '/tickets', label: 'الشكاوى', icon: MessageSquareWarning },
+        // Admin replies to tickets inside Admin Dashboard -> no duplicate Tickets link in navbar
+        ...(currentUser.role !== 'admin'
+          ? [{ to: '/tickets', label: 'الشكاوى', icon: MessageSquareWarning }]
+          : []),
       ]
     : [
         { to: '/', label: 'الرئيسية', icon: Home, end: true },
@@ -337,6 +347,80 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Constant spacer so fixed navbar never overlaps content or shifts scrollY */}
       <div className="h-[92px] sm:h-[98px]" aria-hidden="true" />
 
+      {/* Luxury Dynamic Platform Announcement / Alert Banner (Visible to Users & Admin) */}
+      {announcement && dismissedAt !== announcement.updatedAt && (() => {
+        const themeMap = {
+          event: {
+            wrap: 'border-emerald-300/60 bg-gradient-to-l from-[#0E335D] via-[#0066CC] to-[#059669] text-white shadow-lg shadow-blue-900/20',
+            badge: 'bg-[#4BF7A1]/20 text-[#4BF7A1] border-[#4BF7A1]/40',
+            badgeText: 'حدث بالمنصة',
+            dot: 'bg-[#4BF7A1]',
+            Icon: Megaphone,
+          },
+          info: {
+            wrap: 'border-blue-300/60 bg-gradient-to-l from-[#0E335D] to-[#0080FF] text-white shadow-lg shadow-blue-900/20',
+            badge: 'bg-white/15 text-blue-100 border-white/25',
+            badgeText: 'تنويه هام',
+            dot: 'bg-sky-300',
+            Icon: Info,
+          },
+          warning: {
+            wrap: 'border-amber-400/70 bg-gradient-to-l from-[#78350F] via-[#B45309] to-[#D97706] text-white shadow-lg shadow-amber-900/25',
+            badge: 'bg-amber-200/20 text-amber-100 border-amber-200/40',
+            badgeText: 'تحذير / تنبيه',
+            dot: 'bg-amber-300',
+            Icon: AlertTriangle,
+          },
+          critical: {
+            wrap: 'border-rose-400/70 bg-gradient-to-l from-[#7F1D1D] via-[#B91C1C] to-[#E11D48] text-white shadow-lg shadow-rose-900/30',
+            badge: 'bg-rose-200/20 text-rose-100 border-rose-200/40',
+            badgeText: 'تنبيه عاجل',
+            dot: 'bg-rose-200',
+            Icon: ShieldAlert,
+          },
+        }[announcement.type];
+        const BannerIcon = themeMap.Icon;
+
+        return (
+          <div className="mx-auto w-full max-w-6xl px-4 pt-3 sm:px-6">
+            <div
+              className={`relative flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-2xl border px-4 py-3.5 sm:px-5 ${themeMap.wrap}`}
+            >
+              <div className="pointer-events-none absolute -top-10 -left-10 h-32 w-32 rounded-full bg-white/10 blur-2xl" />
+              <div className="relative z-10 flex min-w-0 flex-1 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 backdrop-blur-xs">
+                  <BannerIcon className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${themeMap.badge}`}
+                    >
+                      <span className={`h-1.5 w-1.5 animate-pulse rounded-full ${themeMap.dot}`} />
+                      {themeMap.badgeText}
+                    </span>
+                    <span className="font-heading text-sm font-black">{announcement.title}</span>
+                  </div>
+                  {announcement.message && (
+                    <p className="mt-0.5 text-xs font-medium text-white/90 sm:text-sm">
+                      {announcement.message}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDismissedAt(announcement.updatedAt)}
+                aria-label="إغلاق التنبيه"
+                className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white transition hover:bg-white/25"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Main Content */}
       <main className="flex-1">{children}</main>
 
@@ -406,14 +490,16 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
       </footer>
 
-      {/* Floating Support Pill Button (Bottom-Left) */}
-      <Link
-        to={currentUser ? '/tickets' : '/login'}
-        className="touch-target fixed bottom-20 left-4 z-30 flex items-center gap-2.5 rounded-full bg-[#0E64D2] px-5 py-3 text-sm font-bold text-white shadow-[0_10px_25px_rgba(0,100,210,0.42)] transition hover:scale-105 hover:bg-[#0080FF] md:bottom-6 md:left-6"
-      >
-        <span>تواصل مع الدعم</span>
-        <MessageSquare className="h-4 w-4" />
-      </Link>
+      {/* Floating Support Pill Button (Bottom-Left — Students & Guests only) */}
+      {currentUser?.role !== 'admin' && (
+        <Link
+          to={currentUser ? '/tickets' : '/login'}
+          className="touch-target fixed bottom-20 left-4 z-30 flex items-center gap-2.5 rounded-full bg-[#0E64D2] px-5 py-3 text-sm font-bold text-white shadow-[0_10px_25px_rgba(0,100,210,0.42)] transition hover:scale-105 hover:bg-[#0080FF] md:bottom-6 md:left-6"
+        >
+          <span>تواصل مع الدعم</span>
+          <MessageSquare className="h-4 w-4" />
+        </Link>
+      )}
 
       {/* Mobile Bottom Navigation Bar */}
       {currentUser && (

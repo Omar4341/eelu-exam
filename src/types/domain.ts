@@ -12,6 +12,14 @@ export type ResourceType = 'pdf' | 'video' | 'image' | 'link';
 export type AttemptStatus = 'in_progress' | 'submitted' | 'graded' | 'terminated';
 export type TicketStatus = 'open' | 'replied' | 'closed';
 export type ReviewPolicy = 'after_submit' | 'after_grading' | 'never';
+export type AnnouncementType = 'event' | 'info' | 'warning' | 'critical';
+
+export interface PlatformAnnouncement {
+  title: string;
+  message: string;
+  type: AnnouncementType;
+  updatedAt: string;
+}
 
 export interface AcademicYear {
   id: number;
