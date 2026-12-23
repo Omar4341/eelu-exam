@@ -95,12 +95,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Fixed Floating Pill Navbar — GPU transform-only shrink (zero reflow, zero jitter) */}
       <header className="pointer-events-none fixed top-0 right-0 left-0 z-40 px-2.5 pt-3 sm:px-6 sm:pt-4">
         <div
-          className={`pointer-events-auto bassthalk-nav-shadow mx-auto flex min-h-[72px] max-w-7xl origin-top items-center justify-between gap-3 rounded-full bg-[#0080FF] px-4 py-2.5 text-white will-change-transform transition-transform duration-300 ease-out sm:px-7 ${
+          className={`pointer-events-auto bassthalk-nav-shadow mx-auto flex min-h-[72px] max-w-7xl origin-top items-center justify-between gap-3 rounded-full bg-[#0080FF] px-4 py-2.5 text-white will-change-transform transition-transform duration-300 ease-out sm:px-7 md:grid md:grid-cols-[1fr_auto_1fr] ${
             isScrolled ? 'scale-[0.91] -translate-y-1' : 'scale-100 translate-y-0'
           }`}
         >
           {/* Right: Official Mascot Brand + Theme Sun/Moon */}
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 sm:gap-4 md:justify-self-start">
             <Link to="/" className="transition hover:opacity-95">
               <EeluMascotLogo theme="on-blue" size="md" />
             </Link>
@@ -116,8 +116,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </button>
           </div>
 
-          {/* Center Nav Links (Desktop) */}
-          <nav className="hidden items-center gap-1.5 md:flex" aria-label="التنقل الرئيسي">
+          {/* Center Nav Links (Desktop — pixel-perfectly centered) */}
+          <nav className="hidden items-center gap-1.5 md:flex md:justify-self-center" aria-label="التنقل الرئيسي">
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
@@ -167,7 +167,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
           {/* Left: Auth Buttons (Guest) OR Notifications + User Pill (Authenticated) */}
           {!currentUser ? (
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 md:justify-self-end">
               <Link
                 to="/login"
                 className="touch-target inline-flex items-center justify-center rounded-lg border-2 border-[#0E335D] bg-[#0E335D] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#0A2545] sm:text-sm"
@@ -182,7 +182,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               </Link>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 md:justify-self-end">
               {/* Notifications */}
               <div className="relative">
                 <button
