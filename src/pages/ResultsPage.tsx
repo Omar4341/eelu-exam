@@ -97,7 +97,7 @@ export const ResultsPage: React.FC = () => {
   const { currentUser, isGuest, attempts, exams, getQuestionsForExam, getReviewKeyForAttempt } =
     useApp();
   const [reviewFilter, setReviewFilter] = useState<'all' | 'correct' | 'wrong' | 'pending'>('all');
-  const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [highlightedQId, setHighlightedQId] = useState<string | null>(null);
   const [translatedExplanations, setTranslatedExplanations] = useState<Record<string, string>>({});
   const [translatingKey, setTranslatingKey] = useState<string | null>(null);
@@ -129,7 +129,7 @@ export const ResultsPage: React.FC = () => {
 
   const jumpToQuestion = (qId: string) => {
     setReviewFilter('all');
-    setCollapsedIds((prev) => ({ ...prev, [qId]: false }));
+    setExpandedIds((prev) => ({ ...prev, [qId]: true }));
     setHighlightedQId(qId);
     setTimeout(() => {
       const el = document.getElementById(`review-q-${qId}`);
@@ -208,8 +208,8 @@ export const ResultsPage: React.FC = () => {
           ? 'نتيجة جيدة جداً! راجع تفاصيل الأسئلة لرفع مستواك أكثر'
           : 'لا بأس — راجع أخطاءك بالأسفل وجرّب المحاولة مجدداً';
 
-    const toggleCollapse = (qId: string) => {
-      setCollapsedIds((prev) => ({ ...prev, [qId]: !prev[qId] }));
+    const toggleExpand = (qId: string) => {
+      setExpandedIds((prev) => ({ ...prev, [qId]: !prev[qId] }));
     };
 
     const reviewItems = ordered.map((q, idx) => {
@@ -462,69 +462,6 @@ export const ResultsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Answer Summary Grid ("ملخص الإجابات" — Interactive Click-to-Jump Cards) */}
-        <section className="app-card space-y-4 rounded-3xl p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <LayoutGrid className="h-5 w-5 text-[#0080FF]" />
-              <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
-                ملخص الإجابات
-              </h2>
-            </div>
-            <span className="text-xs font-bold text-slate-400">
-              اضغط على أي سؤال للانتقال إلى شرحه مباشرة
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-            {reviewItems.map(({ q, idx, ans, key, isPending, isCorrect }) => {
-              const shortAns = getShortStudentAnswerLabel(q, ans);
-              const displayStudentAns = shortAns === 'لم تُجب' ? '-' : shortAns;
-              const shortCorrect = getShortCorrectAnswerLabel(q, key);
-
-              const cardStyle = isPending
-                ? 'border-amber-200 bg-amber-50/70 hover:border-amber-400 dark:border-amber-800/70 dark:bg-amber-950/25'
-                : isCorrect
-                  ? 'border-emerald-200 bg-emerald-50/70 hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/25'
-                  : 'border-rose-200 bg-rose-50/70 hover:border-rose-400 dark:border-rose-800/70 dark:bg-rose-950/25';
-
-              const answerColor = isPending
-                ? 'text-amber-600 dark:text-amber-400'
-                : isCorrect
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-rose-600 dark:text-rose-400';
-
-              return (
-                <button
-                  key={q.id}
-                  type="button"
-                  onClick={() => jumpToQuestion(q.id)}
-                  className={`flex flex-col items-center justify-between rounded-2xl border p-3.5 text-center transition duration-200 hover:-translate-y-0.5 hover:shadow-md ${cardStyle}`}
-                >
-                  <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
-                    السؤال {idx + 1}
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    {isPending
-                      ? 'تصحيح مقالي'
-                      : shortCorrect
-                        ? `الإجابة الصحيحة: ${shortCorrect}`
-                        : 'مراجعة الشرح'}
-                  </div>
-                  <div
-                    className={`my-2 line-clamp-1 font-heading text-lg font-black ${answerColor}`}
-                  >
-                    {displayStudentAns}
-                  </div>
-                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    إجابتك
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
         {/* Review Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
@@ -566,7 +503,7 @@ export const ResultsPage: React.FC = () => {
         {/* Collapsible Question Review Cards (Clean "إجابتك / الصحيحة" Header + Translation) */}
         <div className="space-y-4">
           {filteredReview.map(({ q, idx, ans, key, isPending, isCorrect }) => {
-            const isCollapsed = Boolean(collapsedIds[q.id]);
+            const isExpanded = Boolean(expandedIds[q.id]);
             const shortYourAnswer = getShortStudentAnswerLabel(q, ans);
             const shortCorrectAnswer = getShortCorrectAnswerLabel(q, key);
             const translatedExp = translatedExplanations[q.id];
@@ -579,10 +516,10 @@ export const ResultsPage: React.FC = () => {
                   highlightedQId === q.id ? 'ring-2 ring-[#0080FF] ring-offset-2' : ''
                 }`}
               >
-                {/* Accordion Header: "إجابتك: ... | الصحيحة: ..." (No confusing weighted label) */}
+                {/* Accordion Header: "إجابتك: ... | الصحيحة: ..." (Collapsed by default) */}
                 <button
                   type="button"
-                  onClick={() => toggleCollapse(q.id)}
+                  onClick={() => toggleExpand(q.id)}
                   className="flex w-full items-center justify-between gap-3 p-5 text-right transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
                 >
                   <div className="flex min-w-0 items-start gap-3.5">
@@ -641,15 +578,15 @@ export const ResultsPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {isCollapsed ? (
-                    <ChevronDown className="h-5 w-5 shrink-0 text-slate-400" />
-                  ) : (
+                  {isExpanded ? (
                     <ChevronUp className="h-5 w-5 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-5 w-5 shrink-0 text-slate-400" />
                   )}
                 </button>
 
                 {/* Accordion Body */}
-                {!isCollapsed && (
+                {isExpanded && (
                   <div className="space-y-4 border-t border-slate-100 px-5 pt-4 pb-6 dark:border-slate-800">
                     {q.imageUrl && (
                       <img
@@ -830,6 +767,69 @@ export const ResultsPage: React.FC = () => {
             );
           })}
         </div>
+
+        {/* Answer Summary Grid ("ملخص الإجابات" — At the very bottom) */}
+        <section className="app-card space-y-4 rounded-3xl p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <LayoutGrid className="h-5 w-5 text-[#0080FF]" />
+              <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                ملخص الإجابات
+              </h2>
+            </div>
+            <span className="text-xs font-bold text-slate-400">
+              اضغط على أي سؤال للانتقال إلى شرحه مباشرة
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+            {reviewItems.map(({ q, idx, ans, key, isPending, isCorrect }) => {
+              const shortAns = getShortStudentAnswerLabel(q, ans);
+              const displayStudentAns = shortAns === 'لم تُجب' ? '-' : shortAns;
+              const shortCorrect = getShortCorrectAnswerLabel(q, key);
+
+              const cardStyle = isPending
+                ? 'border-amber-200 bg-amber-50/70 hover:border-amber-400 dark:border-amber-800/70 dark:bg-amber-950/25'
+                : isCorrect
+                  ? 'border-emerald-200 bg-emerald-50/70 hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/25'
+                  : 'border-rose-200 bg-rose-50/70 hover:border-rose-400 dark:border-rose-800/70 dark:bg-rose-950/25';
+
+              const answerColor = isPending
+                ? 'text-amber-600 dark:text-amber-400'
+                : isCorrect
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400';
+
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => jumpToQuestion(q.id)}
+                  className={`flex flex-col items-center justify-between rounded-2xl border p-3.5 text-center transition duration-200 hover:-translate-y-0.5 hover:shadow-md ${cardStyle}`}
+                >
+                  <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                    السؤال {idx + 1}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    {isPending
+                      ? 'تصحيح مقالي'
+                      : shortCorrect
+                        ? `الإجابة الصحيحة: ${shortCorrect}`
+                        : 'مراجعة الشرح'}
+                  </div>
+                  <div
+                    className={`my-2 line-clamp-1 font-heading text-lg font-black ${answerColor}`}
+                  >
+                    {displayStudentAns}
+                  </div>
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    إجابتك
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </div>
     );
   }
