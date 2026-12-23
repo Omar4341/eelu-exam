@@ -115,9 +115,13 @@ export interface Exam {
   durationMinutes: number | null; // null = open/untimed exam
   totalPoints: number;
   equalWeight: boolean;
-  maxAttempts: number;
+  maxAttempts: number; // 0 = unlimited
   reviewPolicy: ReviewPolicy;
   isPublished: boolean;
+  shuffleQuestions?: boolean;
+  allowInstantCheck?: boolean;
+  externalUrl?: string;
+  externalButtonText?: string;
   currentVersionId: string;
   createdAt: string;
 }

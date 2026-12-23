@@ -141,10 +141,22 @@ interface AppContextValue {
   ) => { attempt?: Attempt; error?: string };
 
   // Admin Operations
+  announcement: string;
+  setAnnouncement: (text: string) => void;
+  addUser: (data: {
+    fullName: string;
+    email: string;
+    role: UserRole;
+    academicYearId: number | null;
+  }) => { ok: boolean; error?: string };
   createFolder: (folder: Omit<Folder, 'id'>) => void;
+  updateFolder: (folderId: string, patch: Partial<Omit<Folder, 'id'>>) => void;
   updateFolderCover: (folderId: string, coverImageUrl: string | undefined) => void;
   addFolderResource: (res: Omit<FolderResource, 'id'>) => void;
   createExam: (exam: Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>) => string;
+  updateExam: (examId: string, patch: Partial<Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>>) => void;
+  deleteExam: (examId: string) => void;
+  reorderExamUnitTag: (examId: string, unitTag: string, direction: 'up' | 'down') => void;
   addQuestionWithKey: (
     question: Omit<StudentQuestion, 'id' | 'sortOrder'>,
     key: Omit<QuestionKey, 'questionId'>
@@ -192,6 +204,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [state, setStateRaw] = useState<PersistedState>(loadInitialState);
   const stateRef = useRef<PersistedState>(state);
   const [searchQuery, setSearchQuery] = useState('');
+  const [announcement, setAnnouncement] = useState('');
 
   const commitState = useCallback((updater: (prev: PersistedState) => PersistedState) => {
     const next = updater(stateRef.current);
@@ -407,7 +420,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const userAttempts = snap.attempts.filter(
           (a) => a.examId === examId && a.userId === actorId
         );
-        if (userAttempts.length >= exam.maxAttempts && actor.role !== 'admin') {
+        if (exam.maxAttempts > 0 && userAttempts.length >= exam.maxAttempts && actor.role !== 'admin') {
           return { error: `لقد استنفدت الحد الأقصى للمحاولات (${exam.maxAttempts}).` };
         }
       }
@@ -650,6 +663,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
+  const addUser = useCallback(
+    (data: {
+      fullName: string;
+      email: string;
+      role: UserRole;
+      academicYearId: number | null;
+    }): { ok: boolean; error?: string } => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') {
+        return { ok: false, error: 'صلاحية الأدمن مطلوبة.' };
+      }
+      const normalized = data.email.trim().toLowerCase();
+      if (!normalized || !data.fullName.trim()) {
+        return { ok: false, error: 'يرجى إدخال الاسم والبريد الإلكتروني.' };
+      }
+      if (stateRef.current.users.some((u) => u.email.toLowerCase() === normalized)) {
+        return { ok: false, error: 'هذا البريد الإلكتروني مسجل بالفعل.' };
+      }
+      const newUser: UserProfile = {
+        userId: `usr-${Date.now()}`,
+        fullName: data.fullName.trim(),
+        email: normalized,
+        role: data.role,
+        academicYearId: data.academicYearId,
+        createdAt: new Date().toISOString(),
+      };
+      commitState((prev) => ({
+        ...prev,
+        users: [newUser, ...prev.users],
+        auditLogs: appendAudit(
+          prev,
+          'USER_CREATED',
+          'user',
+          newUser.userId,
+          `إضافة مستخدم جديد: ${newUser.fullName} (${newUser.role})`
+        ),
+      }));
+      return { ok: true };
+    },
+    [commitState]
+  );
+
   const createFolder = useCallback(
     (folder: Omit<Folder, 'id'>) => {
       if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
@@ -658,6 +712,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         folders: [...prev.folders, { ...folder, id }],
         auditLogs: appendAudit(prev, 'FOLDER_CREATED', 'folder', id, `إنشاء مجلد مادة: ${folder.title}`),
+      }));
+    },
+    [commitState]
+  );
+
+  const updateFolder = useCallback(
+    (folderId: string, patch: Partial<Omit<Folder, 'id'>>) => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      commitState((prev) => ({
+        ...prev,
+        folders: prev.folders.map((f) => (f.id === folderId ? { ...f, ...patch } : f)),
+        auditLogs: appendAudit(prev, 'FOLDER_UPDATED', 'folder', folderId, `تحديث بيانات المجلد`),
       }));
     },
     [commitState]
@@ -715,6 +781,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         auditLogs: appendAudit(prev, 'EXAM_CREATED', 'exam', examId, `إنشاء اختبار جديد: ${examData.title}`),
       }));
       return examId;
+    },
+    [commitState]
+  );
+
+  const updateExam = useCallback(
+    (examId: string, patch: Partial<Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>>) => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      commitState((prev) => ({
+        ...prev,
+        exams: prev.exams.map((e) => (e.id === examId ? { ...e, ...patch } : e)),
+        auditLogs: appendAudit(prev, 'EXAM_UPDATED', 'exam', examId, `تحديث إعدادات الاختبار`),
+      }));
+    },
+    [commitState]
+  );
+
+  const deleteExam = useCallback(
+    (examId: string) => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      commitState((prev) => {
+        const target = prev.exams.find((e) => e.id === examId);
+        return {
+          ...prev,
+          exams: prev.exams.filter((e) => e.id !== examId),
+          auditLogs: appendAudit(
+            prev,
+            'EXAM_DELETED',
+            'exam',
+            examId,
+            `حذف الاختبار: ${target?.title ?? examId}`
+          ),
+        };
+      });
+    },
+    [commitState]
+  );
+
+  const reorderExamUnitTag = useCallback(
+    (examId: string, unitTag: string, direction: 'up' | 'down') => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      commitState((prev) => {
+        const examQs = prev.questions
+          .filter((q) => q.examId === examId && !q.archivedAt)
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+        const unitOrder: string[] = [];
+        for (const q of examQs) {
+          const tag = q.unitTag?.trim() || 'عام';
+          if (!unitOrder.includes(tag)) unitOrder.push(tag);
+        }
+        const idx = unitOrder.indexOf(unitTag);
+        const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (idx < 0 || swapIdx < 0 || swapIdx >= unitOrder.length) return prev;
+        [unitOrder[idx], unitOrder[swapIdx]] = [unitOrder[swapIdx], unitOrder[idx]];
+
+        const reordered: StudentQuestion[] = [];
+        for (const tag of unitOrder) {
+          reordered.push(
+            ...examQs.filter((q) => (q.unitTag?.trim() || 'عام') === tag)
+          );
+        }
+        const orderMap = new Map(reordered.map((q, i) => [q.id, i + 1]));
+        return {
+          ...prev,
+          questions: prev.questions.map((q) =>
+            orderMap.has(q.id) ? { ...q, sortOrder: orderMap.get(q.id)! } : q
+          ),
+        };
+      });
     },
     [commitState]
   );
@@ -1173,10 +1307,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveAttemptAnswers,
     lockAndCheckAnswer,
     submitAttempt,
+    announcement,
+    setAnnouncement,
+    addUser,
     createFolder,
+    updateFolder,
     updateFolderCover,
     addFolderResource,
     createExam,
+    updateExam,
+    deleteExam,
+    reorderExamUnitTag,
     addQuestionWithKey,
     archiveQuestion,
     importQuestionsBulk,
