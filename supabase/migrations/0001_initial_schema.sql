@@ -509,3 +509,285 @@ begin
   return jsonb_build_object('ok', true, 'server_now', now(), 'accepted_seq', p_client_seq);
 end;
 $$;
+
+create or replace function public.submit_attempt(
+  p_attempt_id uuid,
+  p_final_answers jsonb default '{}'::jsonb,
+  p_client_seq integer default 0
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_attempt public.attempts%rowtype;
+  v_exam public.exams%rowtype;
+  v_q public.questions%rowtype;
+  v_key public.question_keys%rowtype;
+  v_ans public.attempt_answers%rowtype;
+  v_q_count integer;
+  v_equal_share numeric(8,4);
+  v_total_raw numeric(8,4);
+  v_weight numeric(8,4);
+  v_raw_earned numeric(8,4);
+  v_weighted numeric(6,2);
+  v_total_score numeric(6,2) := 0;
+  v_needs_manual boolean := false;
+begin
+  select * into v_attempt from public.attempts where id = p_attempt_id and user_id = v_uid for update;
+  if not found then
+    raise exception 'Attempt not found';
+  end if;
+
+  -- Idempotent guard: return existing result if already submitted/graded
+  if v_attempt.status in ('submitted', 'graded') then
+    return jsonb_build_object(
+      'attempt_id', v_attempt.id,
+      'status', v_attempt.status,
+      'score', v_attempt.score,
+      'max_score', v_attempt.max_score,
+      'needs_manual_grading', v_attempt.needs_manual_grading,
+      'submitted_at', v_attempt.submitted_at
+    );
+  end if;
+
+  if v_attempt.status = 'terminated' then
+    raise exception 'Attempt was terminated by admin';
+  end if;
+
+  if v_attempt.ends_at is not null and now() > v_attempt.ends_at + interval '45 seconds' then
+    raise exception 'Submission grace period expired';
+  end if;
+
+  if p_final_answers is not null and p_final_answers <> '{}'::jsonb then
+    perform public.save_attempt_answers(p_attempt_id, p_final_answers, p_client_seq);
+  end if;
+
+  select * into v_exam from public.exams where id = v_attempt.exam_id;
+  v_q_count := coalesce(array_length(v_attempt.question_order, 1), 0);
+  if v_q_count = 0 then
+    raise exception 'Attempt has no questions';
+  end if;
+
+  v_equal_share := v_exam.total_points / v_q_count;
+  select coalesce(sum(raw_points), 1) into v_total_raw
+  from public.questions
+  where id = any(v_attempt.question_order);
+
+  for v_q in
+    select * from public.questions where id = any(v_attempt.question_order)
+  loop
+    v_weight := case
+      when v_exam.equal_weight then v_equal_share
+      else (v_q.raw_points / v_total_raw) * v_exam.total_points
+    end;
+
+    select * into v_ans
+    from public.attempt_answers
+    where attempt_id = p_attempt_id and question_id = v_q.id;
+
+    if v_q.question_type = 'essay' then
+      v_needs_manual := true;
+    else
+      select * into v_key from public.question_keys where question_id = v_q.id;
+      v_raw_earned := 0;
+
+      if found and v_ans.answer_payload is not null then
+        if v_q.question_type = 'single_choice' then
+          if (v_ans.answer_payload->>'optionId') = (v_key.correct_answer#>>'{}') then
+            v_raw_earned := v_q.raw_points;
+          end if;
+        elsif v_q.question_type = 'true_false' then
+          if (v_ans.answer_payload->'value') = v_key.correct_answer then
+            v_raw_earned := v_q.raw_points;
+          end if;
+        elsif v_q.question_type = 'fill_blank' then
+          if lower(trim(coalesce(v_ans.answer_payload->>'text', ''))) = lower(trim(coalesce(v_key.correct_answer#>>'{}', ''))) then
+            v_raw_earned := v_q.raw_points;
+          end if;
+        elsif v_q.question_type = 'multiple_choice' then
+          if (v_ans.answer_payload->'optionIds') @> v_key.correct_answer
+             and v_key.correct_answer @> (v_ans.answer_payload->'optionIds') then
+            v_raw_earned := v_q.raw_points;
+          end if;
+        elsif v_q.question_type = 'matching' then
+          if (v_ans.answer_payload->'pairs') = v_key.correct_answer then
+            v_raw_earned := v_q.raw_points;
+          end if;
+        end if;
+      end if;
+
+      v_weighted := round((v_raw_earned / v_q.raw_points) * v_weight, 2);
+      v_total_score := v_total_score + v_weighted;
+
+      insert into public.attempt_answers (attempt_id, question_id, answer_payload, auto_raw_score, weighted_score)
+      values (p_attempt_id, v_q.id, coalesce(v_ans.answer_payload, '{}'::jsonb), v_raw_earned, v_weighted)
+      on conflict (attempt_id, question_id) do update
+        set auto_raw_score = excluded.auto_raw_score,
+            weighted_score = excluded.weighted_score,
+            updated_at = now();
+    end if;
+  end loop;
+
+  update public.attempts
+  set status = case when v_needs_manual then 'submitted' else 'graded' end,
+      submitted_at = now(),
+      last_synced_at = now(),
+      score = round(v_total_score, 2),
+      needs_manual_grading = v_needs_manual
+  where id = p_attempt_id
+  returning * into v_attempt;
+
+  insert into public.audit_logs (actor_id, action, target_type, target_id, metadata)
+  values (v_uid, 'ATTEMPT_SUBMITTED', 'attempt', p_attempt_id::text, jsonb_build_object('score', v_attempt.score));
+
+  return jsonb_build_object(
+    'attempt_id', v_attempt.id,
+    'status', v_attempt.status,
+    'score', v_attempt.score,
+    'max_score', v_attempt.max_score,
+    'needs_manual_grading', v_attempt.needs_manual_grading,
+    'submitted_at', v_attempt.submitted_at
+  );
+end;
+$$;
+
+create or replace function public.grade_essay_answer(
+  p_attempt_id uuid,
+  p_question_id uuid,
+  p_manual_score numeric,
+  p_feedback text default '',
+  p_reason text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_attempt public.attempts%rowtype;
+  v_exam public.exams%rowtype;
+  v_q public.questions%rowtype;
+  v_old_score numeric(6,2);
+  v_clamped numeric(6,2);
+  v_q_count integer;
+  v_total_raw numeric(8,4);
+  v_weight numeric(8,4);
+  v_weighted numeric(6,2);
+  v_new_total numeric(6,2);
+  v_still_pending boolean;
+begin
+  if not public.is_admin(v_uid) then
+    raise exception 'Forbidden: admin role required';
+  end if;
+
+  select * into v_attempt from public.attempts where id = p_attempt_id for update;
+  select * into v_exam from public.exams where id = v_attempt.exam_id;
+  select * into v_q from public.questions where id = p_question_id;
+
+  v_clamped := greatest(0, least(v_q.raw_points, p_manual_score));
+  v_q_count := greatest(1, coalesce(array_length(v_attempt.question_order, 1), 1));
+  select coalesce(sum(raw_points), 1) into v_total_raw
+  from public.questions where id = any(v_attempt.question_order);
+
+  v_weight := case
+    when v_exam.equal_weight then (v_exam.total_points / v_q_count)
+    else (v_q.raw_points / v_total_raw) * v_exam.total_points
+  end;
+  v_weighted := round((v_clamped / v_q.raw_points) * v_weight, 2);
+
+  select manual_raw_score into v_old_score
+  from public.attempt_answers
+  where attempt_id = p_attempt_id and question_id = p_question_id;
+
+  insert into public.attempt_answers (
+    attempt_id, question_id, manual_raw_score, weighted_score, grader_feedback, graded_by, graded_at
+  ) values (
+    p_attempt_id, p_question_id, v_clamped, v_weighted, p_feedback, v_uid, now()
+  )
+  on conflict (attempt_id, question_id) do update
+    set manual_raw_score = excluded.manual_raw_score,
+        weighted_score = excluded.weighted_score,
+        grader_feedback = excluded.grader_feedback,
+        graded_by = excluded.graded_by,
+        graded_at = excluded.graded_at,
+        updated_at = now();
+
+  insert into public.grade_revisions (attempt_id, question_id, old_score, new_score, changed_by, reason)
+  values (p_attempt_id, p_question_id, v_old_score, v_clamped, v_uid, coalesce(nullif(p_reason, ''), 'تصحيح مقالي'));
+
+  select coalesce(sum(weighted_score), 0) into v_new_total
+  from public.attempt_answers where attempt_id = p_attempt_id;
+
+  select exists (
+    select 1 from public.questions q
+    left join public.attempt_answers aa on aa.attempt_id = p_attempt_id and aa.question_id = q.id
+    where q.id = any(v_attempt.question_order)
+      and q.question_type = 'essay'
+      and aa.manual_raw_score is null
+  ) into v_still_pending;
+
+  update public.attempts
+  set score = round(v_new_total, 2),
+      needs_manual_grading = v_still_pending,
+      status = case when v_still_pending then 'submitted' else 'graded' end
+  where id = p_attempt_id;
+
+  insert into public.notifications (user_id, title, body, link)
+  values (
+    v_attempt.user_id,
+    'تم تصحيح سؤالك المقالي',
+    'تم تحديث درجتك في ' || v_exam.title,
+    '/results/' || p_attempt_id::text
+  );
+
+  insert into public.audit_logs (actor_id, action, target_type, target_id, metadata)
+  values (v_uid, 'ESSAY_GRADED', 'attempt', p_attempt_id::text, jsonb_build_object('old', v_old_score, 'new', v_clamped));
+
+  return jsonb_build_object('ok', true, 'score', round(v_new_total, 2), 'needs_manual_grading', v_still_pending);
+end;
+$$;
+
+create or replace function public.reply_to_ticket(
+  p_ticket_id uuid,
+  p_body text,
+  p_new_status text default 'replied'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_ticket public.tickets%rowtype;
+  v_is_adm boolean := public.is_admin(v_uid);
+begin
+  select * into v_ticket from public.tickets where id = p_ticket_id;
+  if not found then
+    raise exception 'Ticket not found';
+  end if;
+  if not v_is_adm and v_ticket.user_id <> v_uid then
+    raise exception 'Forbidden';
+  end if;
+
+  insert into public.ticket_messages (ticket_id, sender_id, body)
+  values (p_ticket_id, v_uid, p_body);
+
+  if v_is_adm then
+    update public.tickets
+    set status = coalesce(p_new_status, 'replied'), updated_at = now()
+    where id = p_ticket_id;
+
+    insert into public.notifications (user_id, title, body, link)
+    values (v_ticket.user_id, 'تم الرد على شكواك', 'تم إضافة رد جديد على تذكرتك: ' || v_ticket.subject, '/tickets');
+  else
+    update public.tickets set updated_at = now() where id = p_ticket_id;
+  end if;
+
+  return jsonb_build_object('ok', true);
+end;
+$$;

@@ -1,0 +1,516 @@
+import React from 'react';
+
+/**
+ * 1. Playful Stacked-Books Mascot Logo (Bassthalk-inspired signature identity for EELU Exams)
+ */
+export const EeluMascotLogo: React.FC<{
+  theme?: 'on-blue' | 'on-light';
+  size?: 'sm' | 'md' | 'lg';
+}> = ({ theme = 'on-blue', size = 'md' }) => {
+  const iconDim = size === 'lg' ? 'h-12 w-14' : size === 'sm' ? 'h-8 w-10' : 'h-10 w-12';
+  const textCls =
+    size === 'lg'
+      ? 'text-2xl font-black'
+      : size === 'sm'
+        ? 'text-base font-extrabold'
+        : 'text-xl font-black';
+  const labelColor =
+    theme === 'on-blue' ? 'text-white' : 'text-[#0080FF] dark:text-[#48CFFF]';
+
+  return (
+    <div className="inline-flex items-center gap-2.5 select-none">
+      <svg viewBox="0 0 72 60" className={`${iconDim} shrink-0`} aria-hidden="true">
+        {/* Peeking Eyes on top of books */}
+        <ellipse cx="30" cy="12" rx="5.5" ry="6" fill="#FFFFFF" stroke="#111827" strokeWidth="2.2" />
+        <ellipse cx="42" cy="12" rx="5.5" ry="6" fill="#FFFFFF" stroke="#111827" strokeWidth="2.2" />
+        <circle cx="29" cy="12.5" r="2.3" fill="#111827" />
+        <circle cx="41" cy="12.5" r="2.3" fill="#111827" />
+        <circle cx="28.2" cy="11.5" r="0.8" fill="#FFFFFF" />
+        <circle cx="40.2" cy="11.5" r="0.8" fill="#FFFFFF" />
+
+        {/* Top Book */}
+        <rect
+          x="13"
+          y="17"
+          width="46"
+          height="16"
+          rx="7"
+          fill="#1EB1FF"
+          stroke="#111827"
+          strokeWidth="2.4"
+        />
+        <rect x="17" y="21" width="36" height="8" rx="4" fill="#FFFFFF" />
+        <line x1="21" y1="25" x2="48" y2="25" stroke="#CBD5E1" strokeWidth="1.8" strokeLinecap="round" />
+        {/* Cyan/Mint Bookmark Ribbon */}
+        <path d="M24 28 V38 L27.5 35 L31 38 V28 Z" fill="#4BF7A1" stroke="#111827" strokeWidth="1.6" />
+
+        {/* Bottom Book */}
+        <rect
+          x="10"
+          y="35"
+          width="52"
+          height="17"
+          rx="7.5"
+          fill="#0E335D"
+          stroke="#111827"
+          strokeWidth="2.4"
+        />
+        <rect x="15" y="39" width="41" height="9" rx="4.5" fill="#FFFFFF" />
+        <line x1="20" y1="43.5" x2="51" y2="43.5" stroke="#CBD5E1" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+
+      <div className="flex flex-col leading-none">
+        <span className={`font-heading tracking-tight ${textCls} ${labelColor}`}>
+          EELU Exams
+        </span>
+        <span
+          className={`mt-0.5 text-[10px] font-bold ${
+            theme === 'on-blue' ? 'text-blue-100/90' : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          بسطنالك المذاكرة والامتحان
+        </span>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * 2. Hero & Watermark Editorial Scene
+ * Matches both the vibrant Hero scene (steps/136/media_0.jpg) AND the subtle light-blue
+ * watermark divider strip (user's 3rd uploaded reference image)!
+ */
+export const HeroIllustrationScene: React.FC<{ variant?: 'full' | 'watermark' }> = ({
+  variant = 'full',
+}) => {
+  const isWatermark = variant === 'watermark';
+
+  return (
+    <div
+      className={`pointer-events-none w-full select-none overflow-hidden ${
+        isWatermark
+          ? 'rounded-3xl bg-[#D9EEFF] py-3 dark:bg-[#0D223D]'
+          : 'pt-2'
+      }`}
+      aria-hidden="true"
+    >
+      <svg
+        viewBox="0 0 1160 390"
+        className={`mx-auto w-full max-w-5xl ${
+          isWatermark ? 'opacity-[0.23] saturate-75 dark:opacity-[0.18]' : ''
+        }`}
+        fill="none"
+      >
+        {/* Soft floating circles */}
+        <circle cx="155" cy="308" r="21" fill="#FFFFFF" />
+        <circle cx="196" cy="264" r="11" fill="#4BF7A1" />
+        <circle cx="578" cy="346" r="7" fill="#0A3977" />
+        <circle cx="645" cy="378" r="6.5" fill="#0080FF" />
+        <circle cx="688" cy="380" r="13" fill="#4BF7A1" />
+        <circle cx="944" cy="374" r="9" fill="#0080FF" />
+
+        {/* Left hand-drawn squiggly loop */}
+        <path
+          d="M168 232 C188 228, 177 315, 200 315 C224 315, 224 276, 241 292 C258 308, 286 308, 315 224 C344 139, 382 128, 419 164 C456 200, 478 214, 514 160"
+          stroke="#111827"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+
+        {/* Top-Left Floating Browser Chat Bubble Card */}
+        <g transform="translate(328, 152)">
+          <rect x="0" y="0" width="136" height="98" rx="16" fill="#4BF7A1" />
+          <path d="M84 97 L102 115 L106 97 Z" fill="#4BF7A1" />
+          <path d="M0 14 C0 6.268 6.268 0 14 0 H122 C129.732 0 136 6.268 136 14 V24 H0 V14 Z" fill="#FFFFFF" />
+          <circle cx="110" cy="12" r="4.5" fill="#0A3977" />
+          <polygon points="123,16.5 128,7.5 133,16.5" fill="#0080FF" />
+          {/* Student character inside top-left card */}
+          <path d="M18 98 V66 C18 55 30 49 46 49 H72 L114 38 L120 48 L76 66 V98 Z" fill="#0080FF" />
+          <path d="M22 62 C12 67 12 92 26 95 L72 95 L72 83 L34 83 Z" fill="#0A3977" />
+          <polygon points="44,49 56,49 50,74" fill="#FFFFFF" />
+          <polygon points="48,53 52,53 50,71" fill="#4BF7A1" />
+          <circle cx="48" cy="34" r="13" fill="#FDE2C4" />
+          <path d="M35 31 C35 20 55 18 58 29 C51 26 42 27 37 34 Z" fill="#4A2C18" />
+          <circle cx="51" cy="33" r="1.4" fill="#111827" />
+          <path d="M48 39 Q52 41 55 39" stroke="#111827" strokeWidth="1.4" strokeLinecap="round" />
+        </g>
+
+        {/* Floating Tilted Graduation Cap #1 (Left) */}
+        <g transform="translate(220, 228) rotate(-28)">
+          <polygon points="26,0 52,11 26,22 0,11" fill="#0A3977" />
+          <rect x="11" y="14" width="30" height="11" rx="4" fill="#0080FF" />
+          <path d="M48 11 Q56 18 54 29" stroke="#4BF7A1" strokeWidth="2.4" strokeLinecap="round" />
+          <circle cx="54" cy="30" r="2.5" fill="#4BF7A1" />
+        </g>
+
+        {/* Bottom-Left Floating Browser Chat Bubble Card */}
+        <g transform="translate(274, 294)">
+          <rect x="0" y="0" width="144" height="88" rx="16" fill="#4BF7A1" />
+          <path d="M22 0 H122 C134 0 144 8 144 18 V23 H0 V18 C0 8 10 0 22 0 Z" fill="#FFFFFF" />
+          <polygon points="15,17 20,8 25,17" fill="#0A3977" />
+          <circle cx="33" cy="12.5" r="4.5" fill="#0080FF" />
+          {/* Student raising hand */}
+          <path d="M22 88 C22 60 40 48 66 48 C88 48 100 62 114 82 L22 88 Z" fill="#0080FF" />
+          <path d="M84 54 L106 16 L116 21 L96 62 Z" fill="#0A3977" />
+          <circle cx="111" cy="14" r="6" fill="#FDE2C4" />
+          <circle cx="65" cy="31" r="13" fill="#FDE2C4" />
+          <path d="M51 33 C49 20 68 14 77 25 C75 31 61 35 51 33 Z" fill="#5A3821" />
+        </g>
+
+        {/* Floating Tilted Graduation Cap #2 */}
+        <g transform="translate(416, 295) rotate(32)">
+          <polygon points="24,0 48,10 24,20 0,10" fill="#0080FF" />
+          <rect x="10" y="12" width="28" height="10" rx="3.5" fill="#1EB1FF" />
+          <path d="M45 10 Q52 17 50 27" stroke="#4BF7A1" strokeWidth="2.2" strokeLinecap="round" />
+        </g>
+
+        {/* 3D Isometric Cube (Center) */}
+        <g transform="translate(486, 272)">
+          <polygon points="6,16 48,4 60,15 18,27" fill="#4BF7A1" />
+          <polygon points="48,4 60,15 72,56 60,67" fill="#0A3977" />
+          <polygon
+            points="6,16 48,4 60,46 18,58"
+            transform="translate(0, 11)"
+            fill="#FFFFFF"
+            stroke="#111827"
+            strokeWidth="2.2"
+          />
+        </g>
+
+        {/* Tilted 3D Cylinder (Center) */}
+        <g transform="translate(612, 206) rotate(22)">
+          <rect x="0" y="10" width="40" height="86" fill="#FFFFFF" stroke="#111827" strokeWidth="2" />
+          <ellipse cx="20" cy="10" rx="20" ry="7.5" fill="#0080FF" stroke="#111827" strokeWidth="1.8" />
+          <ellipse cx="20" cy="96" rx="20" ry="7.5" fill="#4BF7A1" stroke="#111827" strokeWidth="1.8" />
+        </g>
+
+        {/* Deep Navy Globe with Wavy White Contour Lines */}
+        <g transform="translate(694, 146)">
+          <circle cx="72" cy="72" r="70" fill="#0A3977" />
+          <path
+            d="M14 44 C36 62, 54 62, 52 38 C50 16, 70 16, 76 34 C82 52, 102 44, 118 22"
+            stroke="#FFFFFF"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M6 76 C42 94, 72 114, 76 88 C80 62, 98 54, 102 86 C106 118, 126 114, 138 92"
+            stroke="#FFFFFF"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+        </g>
+
+        {/* Tilted 3D Smartphone + Enthusiastic Waving Academic Figure */}
+        <g transform="translate(682, 118)">
+          {/* Phone 3D Body */}
+          <g transform="translate(152, 88) rotate(31)">
+            <rect x="8" y="8" width="158" height="278" rx="26" fill="#0A3977" />
+            <rect
+              x="0"
+              y="0"
+              width="156"
+              height="274"
+              rx="25"
+              fill="#FFFFFF"
+              stroke="#111827"
+              strokeWidth="2.4"
+            />
+            <rect x="11" y="18" width="134" height="226" rx="14" fill="#4BF7A1" />
+            <path
+              d="M68 256 A10 10 0 0 0 88 256"
+              stroke="#0A3977"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+          </g>
+
+          {/* Waving Figure Emerging Out of Phone Screen */}
+          <g transform="translate(42, 0)">
+            {/* Raised Waving Hand */}
+            <path
+              d="M174 114 L208 22 L224 28 L196 128 Z"
+              fill="#0080FF"
+            />
+            <circle cx="218" cy="18" r="13" fill="#FDE2C4" />
+            {/* Torso / Blazer */}
+            <path
+              d="M104 128 C108 106 132 98 158 102 L196 114 L172 246 L94 218 Z"
+              fill="#0080FF"
+            />
+            {/* Right Arm reaching forward */}
+            <path d="M110 132 L54 212 L34 216 L26 228 L68 230 L128 166 Z" fill="#1EB1FF" />
+            <circle cx="28" cy="224" r="11" fill="#FDE2C4" />
+            {/* White Collar & Mint Tie */}
+            <polygon points="138,104 164,108 148,162" fill="#FFFFFF" />
+            <polygon points="147,112 155,113 150,156 144,148" fill="#4BF7A1" />
+            {/* Lapels */}
+            <path d="M136 104 L128 142 L146 158" stroke="#0A3977" strokeWidth="2.4" />
+            <path d="M165 108 L166 146 L148 158" stroke="#0A3977" strokeWidth="2.4" />
+            {/* Head & Hair */}
+            <circle cx="146" cy="78" r="22" fill="#FDE2C4" />
+            <path
+              d="M125 74 C122 50 156 42 168 60 C174 68 170 82 165 84 C164 70 156 64 134 66 C130 72 128 78 125 74 Z"
+              fill="#4A2C18"
+            />
+            <circle cx="140" cy="77" r="2" fill="#111827" />
+            <circle cx="153" cy="78" r="2" fill="#111827" />
+            <path d="M142 88 Q147 93 153 88" stroke="#111827" strokeWidth="2" strokeLinecap="round" />
+          </g>
+        </g>
+
+        {/* Bottom-Center & Right Hand-Drawn Squiggly Loops + 3D Cone */}
+        <path
+          d="M598 342 C632 346, 638 380, 622 380 C606 380, 616 346, 654 362 C676 372, 672 385, 662 382 C652 378, 678 326, 728 334 C762 339, 782 356, 792 366"
+          stroke="#111827"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+        <path
+          d="M926 266 C978 232, 1022 214, 1012 248 C1002 282, 964 306, 976 318 C988 330, 1012 318, 1004 334 C996 348, 1018 352, 1034 342"
+          stroke="#111827"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+
+        {/* 3D Cone (Bottom Right) */}
+        <g transform="translate(972, 330) rotate(-32)">
+          <polygon points="22,0 44,50 0,50" fill="#FFFFFF" stroke="#111827" strokeWidth="2" />
+          <ellipse cx="22" cy="50" rx="22" ry="7" fill="#4BF7A1" stroke="#111827" strokeWidth="1.8" />
+        </g>
+      </svg>
+    </div>
+  );
+};
+
+/**
+ * 3. Bento Card 3 Illustration: Oversized Green Study Notebooks with Navy Ribbon Bookmarks
+ */
+export const BentoNotebooksArt: React.FC = () => (
+  <svg viewBox="0 0 280 230" className="h-full w-full max-h-56 select-none" aria-hidden="true">
+    {/* Back Notebook */}
+    <g transform="translate(98, 22)">
+      <rect x="0" y="0" width="142" height="205" rx="14" fill="#B2E6B8" />
+      <path d="M92 0 V46 L104 37 L116 46 V0 Z" fill="#102A56" />
+      <rect x="14" y="48" width="76" height="16" rx="5" fill="#2563C9" />
+      <rect x="14" y="78" width="96" height="7" rx="3.5" fill="#7FA886" />
+      <rect x="14" y="96" width="68" height="7" rx="3.5" fill="#7FA886" />
+      <rect x="14" y="114" width="82" height="7" rx="3.5" fill="#7FA886" />
+    </g>
+    {/* Front Notebook */}
+    <g transform="translate(0, 6)">
+      <rect x="0" y="0" width="150" height="220" rx="16" fill="#BCEFC2" stroke="#A3DFAA" strokeWidth="2" />
+      <path d="M96 0 V48 L109 38 L122 48 V0 Z" fill="#102A56" />
+      <rect x="0" y="46" width="82" height="20" rx="6" fill="#2563C9" />
+      <rect x="0" y="84" width="102" height="8" rx="4" fill="#7FA886" />
+      <rect x="0" y="106" width="66" height="8" rx="4" fill="#7FA886" />
+      <rect x="0" y="128" width="84" height="8" rx="4" fill="#7FA886" />
+      <rect x="0" y="150" width="64" height="8" rx="4" fill="#7FA886" />
+      <rect x="0" y="178" width="118" height="32" rx="14" fill="#2563C9" />
+    </g>
+  </svg>
+);
+
+/**
+ * 4. Bento Card 4 Illustration: Student Studying at Desk with Laptop, Lamp & Notebook
+ */
+export const BentoStudentDeskArt: React.FC = () => (
+  <svg viewBox="0 0 300 240" className="h-full w-full max-h-60 select-none" aria-hidden="true">
+    {/* Drafting geometric lines behind */}
+    <polygon points="8,92 62,122 8,122" stroke="#0B3B49" strokeWidth="2" fill="none" />
+    {/* Speech bubble */}
+    <rect x="20" y="64" width="52" height="30" rx="12" fill="#0B7A86" />
+    <path d="M52 94 L60 103 L62 94 Z" fill="#0B7A86" />
+    <circle cx="33" cy="79" r="2.8" fill="#FFFFFF" />
+    <circle cx="46" cy="79" r="2.8" fill="#FFFFFF" />
+    <circle cx="59" cy="79" r="2.8" fill="#FFFFFF" />
+
+    {/* Desk Lamp */}
+    <path d="M74 176 L58 140 L82 126" stroke="#111827" strokeWidth="3" fill="none" />
+    <path d="M74 118 C86 112 98 122 94 134 L70 136 Z" fill="#0B7A86" stroke="#111827" strokeWidth="2" />
+
+    {/* Laptop on Left */}
+    <polygon points="0,124 58,136 52,196 0,188" fill="#FFFFFF" stroke="#111827" strokeWidth="2.4" />
+    <polygon points="4,132 51,141 47,188 4,181" fill="#00C4D4" />
+    {/* Mini teacher inside laptop */}
+    <circle cx="24" cy="156" r="6" fill="#FDE2C4" />
+    <path d="M12 182 C14 168 34 168 36 182 Z" fill="#0A6C78" />
+    <polygon points="0,192 52,198 86,214 0,214" fill="#FFFFFF" stroke="#111827" strokeWidth="2.2" />
+
+    {/* Student Character */}
+    {/* Chair back */}
+    <rect x="206" y="138" width="46" height="82" rx="12" fill="#111827" />
+    {/* Sweater / Body */}
+    <path
+      d="M116 144 C124 122 148 114 176 116 C204 118 226 134 230 170 L226 220 L122 216 Z"
+      fill="#00D2E6"
+      stroke="#111827"
+      strokeWidth="2.4"
+    />
+    {/* White Collar */}
+    <polygon points="154,115 186,117 170,138" fill="#FFFFFF" stroke="#111827" strokeWidth="2" />
+    {/* Head & Curly Dark Hair */}
+    <circle cx="164" cy="88" r="24" fill="#FDE2C4" stroke="#111827" strokeWidth="2.2" />
+    <path
+      d="M140 80 C134 62 150 48 168 52 C184 48 198 62 192 78 C196 86 190 98 184 96 C184 78 174 70 146 72 Z"
+      fill="#111827"
+    />
+    <circle cx="155" cy="88" r="2.2" fill="#111827" />
+    <circle cx="170" cy="89" r="2.2" fill="#111827" />
+    <path d="M158 99 Q164 104 170 99" stroke="#111827" strokeWidth="2" strokeLinecap="round" />
+
+    {/* Desk Surface & Open Notebook */}
+    <polygon points="0,206 245,206 260,240 0,240" fill="#FFFFFF" stroke="#111827" strokeWidth="2.2" />
+    <polygon points="116,204 206,196 226,228 130,236" fill="#FFFFFF" stroke="#111827" strokeWidth="2" />
+    <line x1="140" y1="212" x2="196" y2="207" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
+    <line x1="144" y1="220" x2="202" y2="215" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
+    {/* Pen in Right Hand */}
+    <line x1="158" y1="206" x2="176" y2="176" stroke="#111827" strokeWidth="4" strokeLinecap="round" />
+    <circle cx="164" cy="198" r="9" fill="#FDE2C4" stroke="#111827" strokeWidth="1.8" />
+    <circle cx="104" cy="198" r="9" fill="#FDE2C4" stroke="#111827" strokeWidth="1.8" />
+  </svg>
+);
+
+/**
+ * 5. Bento Card 5 Illustration: Mint Chat Browser Window + Tilted Academic Cap
+ */
+export const BentoDiscussionCapArt: React.FC = () => (
+  <svg viewBox="0 0 280 220" className="h-full w-full max-h-56 select-none" aria-hidden="true">
+    {/* Browser Window Bubble */}
+    <rect x="0" y="28" width="214" height="148" rx="20" fill="#7CE3AE" />
+    <path d="M126 175 L154 206 L162 175 Z" fill="#7CE3AE" />
+    <path d="M0 44 C0 35.163 7.163 28 16 28 H198 C206.837 28 214 35.163 214 44 V60 H0 V44 Z" fill="#BCEFD2" />
+    <polygon points="10,51 17,37 24,51" fill="#1E5AA8" />
+    <circle cx="36" cy="44" r="7" fill="#1E5AA8" />
+
+    {/* Tilted Graduation Cap on Top-Right Corner */}
+    <g transform="translate(194, 14) rotate(36)">
+      <polygon points="36,0 72,16 36,32 0,16" fill="#0E478B" />
+      <rect x="15" y="19" width="42" height="16" rx="5" fill="#2166BA" />
+      <path d="M68 16 Q80 26 78 44" stroke="#64D89B" strokeWidth="2.8" strokeLinecap="round" />
+      <circle cx="78" cy="45" r="3.5" fill="#64D89B" />
+    </g>
+  </svg>
+);
+
+/**
+ * 6. Subject Picker Framed Card Illustration ("موادك الدراسية منظمة مخصوص ليك")
+ */
+export const SubjectPickerArt: React.FC = () => (
+  <div className="rounded-3xl border border-[#D6F3FF] bg-white p-4 shadow-sm sm:p-6 dark:border-[#1E3A5F] dark:bg-[#132038]">
+    <svg viewBox="0 0 480 250" className="w-full select-none" aria-hidden="true">
+      {/* Grid of pastel subject circles */}
+      {[0, 1, 2].map((row) =>
+        [0, 1, 2].map((col) => {
+          const cx = 100 + col * 86;
+          const cy = 54 + row * 72;
+          const isSelected = row === 1 && col === 1;
+          return (
+            <circle
+              key={`${row}-${col}`}
+              cx={cx}
+              cy={cy}
+              r="28"
+              fill={isSelected ? '#7CC4FF' : '#D9ECFF'}
+              stroke={isSelected ? '#0080FF' : 'none'}
+              strokeWidth="3"
+            />
+          );
+        })
+      )}
+
+      {/* Bold Blue 3D Pointer Hand Clicking Center Subject */}
+      <g transform="translate(184, 108) rotate(-24)">
+        <path
+          d="M0 16 C0 8 12 8 14 16 L16 42 L26 36 C32 34 38 40 36 48 L46 46 C52 46 56 52 54 60 L62 60 C68 62 70 70 66 78 L58 104 C52 118 32 124 16 116 L-8 98 C-18 90 -16 74 -4 72 L4 74 Z"
+          fill="#0080FF"
+          stroke="#0A3977"
+          strokeWidth="2.8"
+          strokeLinejoin="round"
+        />
+      </g>
+
+      {/* Standing Student Character on Right */}
+      <g transform="translate(332, 74)">
+        <circle cx="46" cy="26" r="16" fill="#FDE2C4" stroke="#111827" strokeWidth="2" />
+        <path d="M32 22 C32 8 58 8 60 22 C52 18 40 18 32 22 Z" fill="#1E293B" />
+        <path
+          d="M20 62 C22 48 34 44 46 44 C58 44 70 48 74 64 L82 126 L14 126 Z"
+          fill="#F8FAFC"
+          stroke="#111827"
+          strokeWidth="2.2"
+        />
+        <path d="M26 126 L22 176 H42 L45 138 L50 176 H70 L66 126 Z" fill="#0E335D" />
+      </g>
+    </svg>
+  </div>
+);
+
+/**
+ * 7. Split-Screen Login Illustration (3D Keyhole Portal with Clouds + Hot-Air-Balloon Key)
+ */
+export const LoginKeyholeArt: React.FC = () => (
+  <svg viewBox="0 0 520 500" className="w-full max-w-md select-none" aria-hidden="true">
+    {/* Subtle deep-blue floating clouds */}
+    <path
+      d="M72 138 H112 C112 127 98 122 92 129 C87 120 72 124 72 138 Z"
+      fill="#055AC2"
+    />
+    <path
+      d="M210 162 H268 C268 148 250 142 242 150 C235 136 210 142 210 162 Z"
+      fill="#38A3FF"
+      opacity="0.7"
+    />
+    <path
+      d="M142 204 H196 C196 192 180 186 172 194 C165 182 142 188 142 204 Z"
+      fill="#055AC2"
+    />
+
+    {/* 3D Extruded Keyhole Portal */}
+    <g transform="translate(274, 68)">
+      {/* 3D Depth Shadow Side */}
+      <path
+        d="M84 0 C38 0 4 36 4 80 C4 106 17 129 37 143 L4 248 H144 L112 143 C132 129 144 106 144 80 C144 36 114 0 84 0 Z"
+        fill="#0A5ED0"
+      />
+      {/* White Keyhole Opening */}
+      <path
+        d="M108 0 C64 0 30 36 30 80 C30 106 43 129 63 143 L30 248 H186 L153 143 C173 129 186 106 186 80 C186 36 152 0 108 0 Z"
+        fill="#FFFFFF"
+      />
+      {/* Clouds inside & overlapping keyhole */}
+      <path
+        d="M66 56 H148 C148 38 124 30 114 42 C104 24 66 32 66 56 Z"
+        fill="#B5ECFF"
+      />
+      <path
+        d="M126 172 H178 C178 158 160 152 152 160 C145 148 126 154 126 172 Z"
+        fill="#83E2FF"
+      />
+      <path
+        d="M10 222 H122 C122 198 92 188 78 202 C65 180 10 190 10 222 Z"
+        fill="#B5ECFF"
+      />
+    </g>
+
+    {/* Giant 3D Floating Key Balloon Carrying Study Crate */}
+    <g transform="translate(18, 224)">
+      {/* Suspension ropes */}
+      <line x1="28" y1="92" x2="48" y2="206" stroke="#E0F2FE" strokeWidth="2" />
+      <line x1="58" y1="94" x2="62" y2="206" stroke="#E0F2FE" strokeWidth="2" />
+      <line x1="150" y1="80" x2="128" y2="206" stroke="#E0F2FE" strokeWidth="2" />
+      <line x1="184" y1="80" x2="144" y2="206" stroke="#E0F2FE" strokeWidth="2" />
+
+      {/* 3D Pastel Key */}
+      <circle cx="46" cy="52" r="46" fill="#D6F3FF" />
+      <circle cx="46" cy="52" r="18" fill="#0080FF" />
+      <rect x="84" y="36" width="116" height="28" rx="8" fill="#BCE6FF" />
+      <rect x="144" y="60" width="20" height="26" rx="5" fill="#9BD7FF" />
+      <rect x="176" y="60" width="22" height="32" rx="5" fill="#BCE6FF" />
+
+      {/* Suspended Crate */}
+      <rect x="42" y="204" width="26" height="54" rx="3" fill="#074B9F" />
+      <rect x="68" y="204" width="84" height="54" rx="3" fill="#B5ECFF" />
+    </g>
+  </svg>
+);

@@ -9,10 +9,10 @@ export const AccountPage: React.FC = () => {
   if (!currentUser) return null;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-2xl space-y-6 px-4 pt-8 sm:px-6">
       <div className="app-card rounded-3xl p-6 sm:p-8">
         <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1565C0] text-white">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0080FF] text-white">
             <User className="h-7 w-7" />
           </div>
           <div>

@@ -7,6 +7,7 @@ import {
   mergeAnswersBySeq,
   sanitizeQuestionForStudent,
 } from '../src/lib/grading';
+import { isQuestionAnswered } from '../src/pages/ExamSessionPage';
 import type { Attempt, Exam, QuestionKey, StudentQuestion } from '../src/types/domain';
 
 describe('EELU Exams — Core Grading & Integrity Rules', () => {
@@ -219,5 +220,15 @@ describe('EELU Exams — Core Grading & Integrity Rules', () => {
 
     expect(isAllowedImageUpload({ name: 'evil.svg', type: 'image/svg+xml', size: 1024 }).ok).toBe(false);
     expect(isAllowedImageUpload({ name: 'solution.png', type: 'image/png', size: 1024 }).ok).toBe(true);
+  });
+
+  it('accurately detects answered vs cleared question states for the question map', () => {
+    expect(isQuestionAnswered(undefined)).toBe(false);
+    expect(isQuestionAnswered({ type: 'fill_blank', text: '   ' })).toBe(false);
+    expect(isQuestionAnswered({ type: 'fill_blank', text: 'final' })).toBe(true);
+    expect(isQuestionAnswered({ type: 'multiple_choice', optionIds: [] })).toBe(false);
+    expect(isQuestionAnswered({ type: 'multiple_choice', optionIds: ['a'] })).toBe(true);
+    expect(isQuestionAnswered({ type: 'matching', pairs: { l1: '' } })).toBe(false);
+    expect(isQuestionAnswered({ type: 'matching', pairs: { l1: 'r1' } })).toBe(true);
   });
 });

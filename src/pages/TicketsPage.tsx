@@ -71,9 +71,9 @@ export const TicketsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6 px-4 pt-8 sm:px-6">
       <div>
-        <h1 className="font-heading text-2xl font-extrabold text-slate-900 dark:text-white">
+        <h1 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
           الشكاوى والدعم الفني
         </h1>
         <p className="mt-1 text-sm text-slate-500">

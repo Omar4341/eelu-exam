@@ -48,27 +48,37 @@ export const AdminPage: React.FC = () => {
   const [fldYear, setFldYear] = useState(2);
 
   // Resource form
-  const [resFolderId, setResFolderId] = useState(folders[0]?.id ?? '');
+  const [resFolderId, setResFolderId] = useState('');
   const [resType, setResType] = useState<'pdf' | 'video' | 'image' | 'link'>('pdf');
   const [resTitle, setResTitle] = useState('');
   const [resUrl, setResUrl] = useState('');
 
   // Exam form
-  const [exFolderId, setExFolderId] = useState(folders[0]?.id ?? '');
+  const [exFolderId, setExFolderId] = useState('');
   const [exTitle, setExTitle] = useState('');
   const [exDuration, setExDuration] = useState<string>('30');
   const [exTotalPoints, setExTotalPoints] = useState<string>('10');
   const [exEqualWeight, setExEqualWeight] = useState(true);
   const [exMaxAttempts, setExMaxAttempts] = useState<string>('1');
 
-  // Question & Import state
-  const [selectedExamId, setSelectedExamId] = useState(exams[0]?.id ?? '');
+  // Question & Import state (supports ALL 6 question types + 4 options + code/LaTeX)
+  const [selectedExamId, setSelectedExamId] = useState('');
   const [qType, setQType] = useState<QuestionType>('single_choice');
   const [qPrompt, setQPrompt] = useState('');
   const [qRawPoints, setQRawPoints] = useState('2');
-  const [qCorrectText, setQCorrectText] = useState('a');
+  const [qCodeSnippet, setQCodeSnippet] = useState('');
+  const [qMathLatex, setQMathLatex] = useState('');
+  const [qExplanation, setQExplanation] = useState('');
   const [qOptA, setQOptA] = useState('');
   const [qOptB, setQOptB] = useState('');
+  const [qOptC, setQOptC] = useState('');
+  const [qOptD, setQOptD] = useState('');
+  const [qMatchL1, setQMatchL1] = useState('');
+  const [qMatchR1, setQMatchR1] = useState('');
+  const [qMatchL2, setQMatchL2] = useState('');
+  const [qMatchR2, setQMatchR2] = useState('');
+  const [qCorrectText, setQCorrectText] = useState('a');
+
   const [importJson, setImportJson] = useState('');
   const [importPreview, setImportPreview] = useState<
     Array<{
@@ -83,20 +93,9 @@ export const AdminPage: React.FC = () => {
     Record<string, { score: string; feedback: string; reason: string }>
   >({});
 
-  // Strict RBAC guard
-  if (currentUser?.role !== 'admin') {
-    return (
-      <div className="app-card mx-auto max-w-lg rounded-3xl p-10 text-center">
-        <ShieldAlert className="mx-auto h-12 w-12 text-rose-500" />
-        <h1 className="mt-3 font-heading text-xl font-bold">غير مصرّح لك بالدخول</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          هذه الصفحة متاحة لحسابات الأدمن فقط (المسجّلة في جدول `user_roles`).
-        </p>
-      </div>
-    );
-  }
-
-  const activeAttempts = attempts.filter((a) => a.status === 'in_progress');
+  const effectiveResFolderId = resFolderId || folders[0]?.id || '';
+  const effectiveExFolderId = exFolderId || folders[0]?.id || '';
+  const effectiveSelectedExamId = selectedExamId || exams[0]?.id || '';
 
   const essayItems = useMemo(() => {
     const items: Array<{
@@ -133,6 +132,23 @@ export const AdminPage: React.FC = () => {
     return items;
   }, [attempts, exams, users, getQuestionsForExam]);
 
+  // Strict RBAC guard
+  if (currentUser?.role !== 'admin') {
+    return (
+      <div className="mx-auto max-w-lg px-4 pt-12">
+        <div className="app-card rounded-3xl p-10 text-center">
+          <ShieldAlert className="mx-auto h-12 w-12 text-rose-500" />
+          <h1 className="mt-3 font-heading text-xl font-extrabold">غير مصرّح لك بالدخول</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            هذه الصفحة متاحة لحسابات الأدمن فقط (المسجّلة في جدول `user_roles`).
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const activeAttempts = attempts.filter((a) => a.status === 'in_progress');
+
   const handleParseImport = () => {
     try {
       const parsed = JSON.parse(importJson) as Array<{
@@ -140,6 +156,10 @@ export const AdminPage: React.FC = () => {
         questionType?: QuestionType;
         rawPoints?: number;
         options?: { id: string; text: string }[];
+        matchingLeft?: { id: string; text: string }[];
+        matchingRight?: { id: string; text: string }[];
+        codeSnippet?: string;
+        mathLatex?: string;
         correctAnswer: QuestionKey['correctAnswer'];
         explanation?: string;
       }>;
@@ -149,6 +169,10 @@ export const AdminPage: React.FC = () => {
           questionType: item.questionType ?? 'single_choice',
           prompt: item.prompt,
           options: item.options,
+          matchingLeft: item.matchingLeft,
+          matchingRight: item.matchingRight,
+          codeSnippet: item.codeSnippet,
+          mathLatex: item.mathLatex,
           rawPoints: Number(item.rawPoints ?? 2),
         },
         key: {
@@ -165,9 +189,9 @@ export const AdminPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6 px-4 pt-8 sm:px-6">
       <div>
-        <h1 className="font-heading text-2xl font-extrabold text-slate-900 dark:text-white">
+        <h1 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
           لوحة تحكم الأدمن (المدرّس)
         </h1>
         <p className="mt-1 text-sm text-slate-500">
@@ -179,7 +203,11 @@ export const AdminPage: React.FC = () => {
       {/* Admin Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
-          { id: 'grading', label: `تصحيح المقالي (${essayItems.filter((x) => x.needsGrading).length})`, icon: PenLine },
+          {
+            id: 'grading',
+            label: `تصحيح المقالي (${essayItems.filter((x) => x.needsGrading).length})`,
+            icon: PenLine,
+          },
           { id: 'content', label: 'المواد والامتحانات والاستيراد', icon: BookPlus },
           { id: 'active', label: `المحاولات الجارية (${activeAttempts.length})`, icon: Activity },
           { id: 'users', label: 'المستخدمون والصلاحيات', icon: Users },
@@ -191,10 +219,10 @@ export const AdminPage: React.FC = () => {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id as AdminTab)}
-              className={`touch-target inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-xs font-bold transition sm:text-sm ${
+              className={`touch-target inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
                 tab === t.id
-                  ? 'bg-[#1565C0] text-white shadow-sm'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300'
+                  ? 'bg-[#0080FF] text-white shadow-sm'
+                  : 'bg-[#EEF5FD] text-slate-700 hover:bg-[#DCEBFC] dark:bg-slate-800 dark:text-slate-300'
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -225,15 +253,17 @@ export const AdminPage: React.FC = () => {
                 <div key={keyId} className="app-card rounded-3xl p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="font-heading text-base font-bold">{item.studentName}</span>
+                      <span className="font-heading text-base font-extrabold">
+                        {item.studentName}
+                      </span>
                       <span className="mx-2 text-slate-400">•</span>
-                      <span className="text-xs font-semibold text-blue-600">{item.examTitle}</span>
+                      <span className="text-xs font-bold text-[#0080FF]">{item.examTitle}</span>
                     </div>
                     <span
-                      className={`rounded-full px-3 py-1 text-xs font-bold ${
+                      className={`rounded-full px-3 py-1 text-xs font-extrabold ${
                         item.needsGrading
                           ? 'bg-amber-100 text-amber-800'
-                          : 'bg-emerald-100 text-emerald-800'
+                          : 'bg-[#CBEFD0] text-emerald-900'
                       }`}
                     >
                       {item.needsGrading
@@ -242,7 +272,7 @@ export const AdminPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <p className="mt-3 text-sm font-semibold text-slate-900 dark:text-white">
+                  <p className="mt-3 text-sm font-bold text-slate-900 dark:text-white">
                     {item.question.prompt}
                   </p>
                   {qKey?.gradingInstructions && (
@@ -315,7 +345,7 @@ export const AdminPage: React.FC = () => {
                           input.reason
                         );
                       }}
-                      className="touch-target inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F8A4C] px-4 py-2 text-sm font-bold text-white hover:bg-[#19743F]"
+                      className="touch-target inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F8A4C] px-4 py-2 text-sm font-extrabold text-white hover:bg-[#19743F]"
                     >
                       <CheckCircle2 className="h-4 w-4" />
                       حفظ الدرجة
@@ -328,7 +358,9 @@ export const AdminPage: React.FC = () => {
 
           {revisions.length > 0 && (
             <div className="app-card rounded-3xl p-5">
-              <h3 className="font-heading text-sm font-bold">سجل إعادة التصحيح (Grade Revisions)</h3>
+              <h3 className="font-heading text-sm font-extrabold">
+                سجل إعادة التصحيح (Grade Revisions)
+              </h3>
               <div className="mt-3 space-y-2 text-xs">
                 {revisions.map((r) => (
                   <div
@@ -336,7 +368,8 @@ export const AdminPage: React.FC = () => {
                     className="flex flex-wrap justify-between rounded-xl bg-slate-50 px-3 py-2 dark:bg-slate-800/60"
                   >
                     <span>
-                      {r.changedByName}: {r.oldScore ?? 'جديد'} ← <strong>{r.newScore}</strong> ({r.reason})
+                      {r.changedByName}: {r.oldScore ?? 'جديد'} ← <strong>{r.newScore}</strong> (
+                      {r.reason})
                     </span>
                     <span className="text-slate-400">
                       {new Date(r.createdAt).toLocaleString('ar-EG')}
@@ -349,7 +382,7 @@ export const AdminPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: Folders, Resources, Exams, Questions & Bulk Import */}
+      {/* TAB 2: Folders, Resources, Exams, Questions (All 6 Types) & Bulk Import */}
       {tab === 'content' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Create Folder */}
@@ -369,7 +402,7 @@ export const AdminPage: React.FC = () => {
             }}
             className="app-card space-y-3 rounded-3xl p-5"
           >
-            <h3 className="font-heading text-base font-bold">إنشاء مجلد مادة جديد</h3>
+            <h3 className="font-heading text-base font-extrabold">إنشاء مجلد مادة جديد</h3>
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
@@ -401,7 +434,7 @@ export const AdminPage: React.FC = () => {
               </select>
               <button
                 type="submit"
-                className="touch-target rounded-xl bg-[#1565C0] px-5 py-2 text-xs font-bold text-white"
+                className="touch-target rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white"
               >
                 إضافة المادة
               </button>
@@ -412,9 +445,9 @@ export const AdminPage: React.FC = () => {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!resTitle.trim() || !resUrl.trim()) return;
+              if (!resTitle.trim() || !resUrl.trim() || !effectiveResFolderId) return;
               addFolderResource({
-                folderId: resFolderId || folders[0]?.id,
+                folderId: effectiveResFolderId,
                 resourceType: resType,
                 title: resTitle.trim(),
                 url: resUrl.trim(),
@@ -424,10 +457,12 @@ export const AdminPage: React.FC = () => {
             }}
             className="app-card space-y-3 rounded-3xl p-5"
           >
-            <h3 className="font-heading text-base font-bold">إضافة مورد (PDF / فيديو / رابط)</h3>
+            <h3 className="font-heading text-base font-extrabold">
+              إضافة مورد (PDF / فيديو / صورة / رابط)
+            </h3>
             <div className="grid grid-cols-2 gap-2">
               <select
-                value={resFolderId}
+                value={effectiveResFolderId}
                 onChange={(e) => setResFolderId(e.target.value)}
                 className="touch-target rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
               >
@@ -467,7 +502,7 @@ export const AdminPage: React.FC = () => {
               />
               <button
                 type="submit"
-                className="touch-target rounded-xl bg-[#1565C0] px-5 py-2 text-xs font-bold text-white"
+                className="touch-target rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white"
               >
                 إضافة
               </button>
@@ -478,9 +513,9 @@ export const AdminPage: React.FC = () => {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!exTitle.trim()) return;
+              if (!exTitle.trim() || !effectiveExFolderId) return;
               const newId = createExam({
-                folderId: exFolderId || folders[0]?.id,
+                folderId: effectiveExFolderId,
                 title: exTitle.trim(),
                 description: 'اختبار مضاف من لوحة الأدمن.',
                 durationMinutes: exDuration.trim() ? Number(exDuration) : null,
@@ -495,9 +530,9 @@ export const AdminPage: React.FC = () => {
             }}
             className="app-card space-y-3 rounded-3xl p-5"
           >
-            <h3 className="font-heading text-base font-bold">إنشاء اختبار جديد</h3>
+            <h3 className="font-heading text-base font-extrabold">إنشاء اختبار جديد</h3>
             <select
-              value={exFolderId}
+              value={effectiveExFolderId}
               onChange={(e) => setExFolderId(e.target.value)}
               className="touch-target w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
             >
@@ -518,7 +553,7 @@ export const AdminPage: React.FC = () => {
             <div className="grid grid-cols-3 gap-2">
               <input
                 type="number"
-                placeholder="المدة بالدقائق (فارغ = مفتوح)"
+                placeholder="المدة (فارغ = مفتوح)"
                 value={exDuration}
                 onChange={(e) => setExDuration(e.target.value)}
                 className="touch-target rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
@@ -540,7 +575,7 @@ export const AdminPage: React.FC = () => {
               />
             </div>
             <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 text-xs font-semibold">
+              <label className="flex items-center gap-2 text-xs font-bold">
                 <input
                   type="checkbox"
                   checked={exEqualWeight}
@@ -550,21 +585,21 @@ export const AdminPage: React.FC = () => {
               </label>
               <button
                 type="submit"
-                className="touch-target rounded-xl bg-[#1F8A4C] px-5 py-2 text-xs font-bold text-white"
+                className="touch-target rounded-xl bg-[#1F8A4C] px-5 py-2 text-xs font-extrabold text-white"
               >
                 إنشاء ونشر
               </button>
             </div>
           </form>
 
-          {/* Add Question & Bulk JSON Import with Preview */}
+          {/* Full 6-Type Question Builder & Bulk Import */}
           <div className="app-card space-y-4 rounded-3xl p-5">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-heading text-base font-bold">إضافة أو استيراد أسئلة</h3>
+              <h3 className="font-heading text-base font-extrabold">إضافة أو استيراد أسئلة</h3>
               <select
-                value={selectedExamId}
+                value={effectiveSelectedExamId}
                 onChange={(e) => setSelectedExamId(e.target.value)}
-                className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                className="max-w-[200px] rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
               >
                 {exams.map((e) => (
                   <option key={e.id} value={e.id}>
@@ -577,50 +612,92 @@ export const AdminPage: React.FC = () => {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!qPrompt.trim() || !selectedExamId) return;
+                if (!qPrompt.trim() || !effectiveSelectedExamId) return;
+
                 const options =
                   qType === 'single_choice' || qType === 'multiple_choice'
                     ? [
                         { id: 'a', text: qOptA || 'الخيار الأول' },
                         { id: 'b', text: qOptB || 'الخيار الثاني' },
+                        ...(qOptC.trim() ? [{ id: 'c', text: qOptC.trim() }] : []),
+                        ...(qOptD.trim() ? [{ id: 'd', text: qOptD.trim() }] : []),
                       ]
                     : undefined;
+
+                const matchingLeft =
+                  qType === 'matching'
+                    ? [
+                        { id: 'l1', text: qMatchL1 || 'العنصر 1' },
+                        { id: 'l2', text: qMatchL2 || 'العنصر 2' },
+                      ]
+                    : undefined;
+                const matchingRight =
+                  qType === 'matching'
+                    ? [
+                        { id: 'r1', text: qMatchR1 || 'الوصف 1' },
+                        { id: 'r2', text: qMatchR2 || 'الوصف 2' },
+                      ]
+                    : undefined;
+
                 const correctAnswer: QuestionKey['correctAnswer'] =
                   qType === 'true_false'
                     ? qCorrectText.toLowerCase() === 'true'
                     : qType === 'multiple_choice'
-                      ? qCorrectText.split(',').map((s) => s.trim())
-                      : qType === 'essay'
-                        ? null
-                        : qCorrectText.trim();
+                      ? qCorrectText
+                          .split(',')
+                          .map((s) => s.trim())
+                          .filter(Boolean)
+                      : qType === 'matching'
+                        ? { l1: 'r1', l2: 'r2' }
+                        : qType === 'essay'
+                          ? null
+                          : qCorrectText.trim();
 
                 addQuestionWithKey(
                   {
-                    examId: selectedExamId,
+                    examId: effectiveSelectedExamId,
                     questionType: qType,
                     prompt: qPrompt.trim(),
                     options,
+                    matchingLeft,
+                    matchingRight,
+                    codeSnippet: qCodeSnippet.trim() || undefined,
+                    mathLatex: qMathLatex.trim() || undefined,
                     rawPoints: Number(qRawPoints) || 2,
                   },
-                  { correctAnswer }
+                  {
+                    correctAnswer,
+                    explanation: qExplanation.trim() || undefined,
+                    gradingInstructions: qType === 'essay' ? qExplanation.trim() || undefined : undefined,
+                  }
                 );
                 setQPrompt('');
                 setQOptA('');
                 setQOptB('');
+                setQOptC('');
+                setQOptD('');
+                setQMatchL1('');
+                setQMatchR1('');
+                setQMatchL2('');
+                setQMatchR2('');
+                setQCodeSnippet('');
+                setQMathLatex('');
+                setQExplanation('');
               }}
-              className="space-y-2"
+              className="space-y-2.5"
             >
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={qType}
                   onChange={(e) => setQType(e.target.value as QuestionType)}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
                 >
                   <option value="single_choice">اختيار واحد</option>
                   <option value="multiple_choice">اختيارات متعددة</option>
                   <option value="true_false">صح وخطأ</option>
                   <option value="fill_blank">إكمال فراغ</option>
-                  <option value="essay">مقالي</option>
+                  <option value="matching">توصيل (Matching)</option>
+                  <option value="essay">مقالي (Essay)</option>
                 </select>
                 <input
                   type="number"
@@ -630,6 +707,7 @@ export const AdminPage: React.FC = () => {
                   className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
                 />
               </div>
+
               <input
                 type="text"
                 required
@@ -638,6 +716,7 @@ export const AdminPage: React.FC = () => {
                 onChange={(e) => setQPrompt(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
               />
+
               {(qType === 'single_choice' || qType === 'multiple_choice') && (
                 <div className="grid grid-cols-2 gap-2">
                   <input
@@ -654,29 +733,112 @@ export const AdminPage: React.FC = () => {
                     onChange={(e) => setQOptB(e.target.value)}
                     className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
                   />
+                  <input
+                    type="text"
+                    placeholder="الخيار c (اختياري)"
+                    value={qOptC}
+                    onChange={(e) => setQOptC(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  />
+                  <input
+                    type="text"
+                    placeholder="الخيار d (اختياري)"
+                    value={qOptD}
+                    onChange={(e) => setQOptD(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  />
                 </div>
               )}
-              <div className="flex gap-2">
+
+              {qType === 'matching' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="العنصر 1"
+                    value={qMatchL1}
+                    onChange={(e) => setQMatchL1(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  />
+                  <input
+                    type="text"
+                    placeholder="الوصف المقابل 1"
+                    value={qMatchR1}
+                    onChange={(e) => setQMatchR1(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  />
+                  <input
+                    type="text"
+                    placeholder="العنصر 2"
+                    value={qMatchL2}
+                    onChange={(e) => setQMatchL2(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  />
+                  <input
+                    type="text"
+                    placeholder="الوصف المقابل 2"
+                    value={qMatchR2}
+                    onChange={(e) => setQMatchR2(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
-                  placeholder="المفتاح الصحيح (a أو true أو نص)"
-                  value={qCorrectText}
-                  onChange={(e) => setQCorrectText(e.target.value)}
-                  className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  dir="ltr"
+                  placeholder="كود برمجي (اختياري)"
+                  value={qCodeSnippet}
+                  onChange={(e) => setQCodeSnippet(e.target.value)}
+                  className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
                 />
+                <input
+                  type="text"
+                  dir="ltr"
+                  placeholder="معادلة KaTeX (اختياري)"
+                  value={qMathLatex}
+                  onChange={(e) => setQMathLatex(e.target.value)}
+                  className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+
+              <input
+                type="text"
+                placeholder="شرح الإجابة أو معايير تصحيح المقالي (اختياري)"
+                value={qExplanation}
+                onChange={(e) => setQExplanation(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+              />
+
+              <div className="flex gap-2">
+                {qType !== 'essay' && qType !== 'matching' && (
+                  <input
+                    type="text"
+                    placeholder={
+                      qType === 'true_false'
+                        ? 'true أو false'
+                        : qType === 'multiple_choice'
+                          ? 'مثال: a,c'
+                          : 'المفتاح الصحيح (مثل a أو نص)'
+                    }
+                    value={qCorrectText}
+                    onChange={(e) => setQCorrectText(e.target.value)}
+                    className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  />
+                )}
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#1565C0] px-4 py-2 text-xs font-bold text-white"
+                  className="rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white"
                 >
-                  إضافة سؤال
+                  إضافة السؤال (في question_keys)
                 </button>
               </div>
             </form>
 
             {/* Bulk Import with Preview */}
             <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
-              <div className="mb-1 flex items-center gap-1.5 text-xs font-bold">
-                <FileUp className="h-4 w-4 text-blue-600" />
+              <div className="mb-1 flex items-center gap-1.5 text-xs font-extrabold">
+                <FileUp className="h-4 w-4 text-[#0080FF]" />
                 استيراد أسئلة من JSON (بمعاينة قبل الحفظ)
               </div>
               <textarea
@@ -699,18 +861,18 @@ export const AdminPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      const count = importQuestionsBulk(selectedExamId, importPreview);
+                      const count = importQuestionsBulk(effectiveSelectedExamId, importPreview);
                       setImportMsg(`تم استيراد ${count} أسئلة بنجاح وإنشاء إصدار جديد للاختبار.`);
                       setImportPreview([]);
                       setImportJson('');
                     }}
-                    className="rounded-xl bg-[#1F8A4C] px-3 py-1.5 text-xs font-bold text-white"
+                    className="rounded-xl bg-[#1F8A4C] px-3 py-1.5 text-xs font-extrabold text-white"
                   >
                     تأكيد استيراد ({importPreview.length})
                   </button>
                 )}
               </div>
-              {importMsg && <p className="mt-1.5 text-xs text-blue-600">{importMsg}</p>}
+              {importMsg && <p className="mt-1.5 text-xs font-semibold text-[#0080FF]">{importMsg}</p>}
             </div>
 
             {/* Active Questions List with Archive (no delete) */}
@@ -719,7 +881,7 @@ export const AdminPage: React.FC = () => {
                 الأسئلة الحالية في الاختبار (تُؤرشف ولا تُحذف):
               </div>
               <div className="max-h-40 space-y-1.5 overflow-y-auto">
-                {getQuestionsForExam(selectedExamId).map((q) => (
+                {getQuestionsForExam(effectiveSelectedExamId).map((q) => (
                   <div
                     key={q.id}
                     className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-1.5 text-xs dark:bg-slate-800/60"
@@ -728,7 +890,7 @@ export const AdminPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => archiveQuestion(q.id)}
-                      className="inline-flex shrink-0 items-center gap-1 text-rose-600 hover:underline"
+                      className="inline-flex shrink-0 items-center gap-1 font-bold text-rose-600 hover:underline"
                     >
                       <Archive className="h-3.5 w-3.5" />
                       أرشفة
@@ -758,7 +920,7 @@ export const AdminPage: React.FC = () => {
                   className="app-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5"
                 >
                   <div>
-                    <div className="font-heading text-base font-bold">
+                    <div className="font-heading text-base font-extrabold">
                       {student?.fullName ?? att.userId} — {exam?.title}
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
@@ -769,7 +931,7 @@ export const AdminPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => terminateAttempt(att.id)}
-                    className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                    className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-rose-700"
                   >
                     <StopCircle className="h-4 w-4" />
                     إنهاء المحاولة الآن
@@ -814,8 +976,10 @@ export const AdminPage: React.FC = () => {
                   <td className="py-3">
                     <select
                       value={u.role}
-                      onChange={(e) => updateUserRole(u.userId, e.target.value as 'student' | 'admin')}
-                      className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900"
+                      onChange={(e) =>
+                        updateUserRole(u.userId, e.target.value as 'student' | 'admin')
+                      }
+                      className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
                     >
                       <option value="student">طالب</option>
                       <option value="admin">أدمن</option>
@@ -842,10 +1006,10 @@ export const AdminPage: React.FC = () => {
                   : '—';
               return (
                 <div key={ex.id} className="app-card rounded-2xl p-5">
-                  <div className="font-heading text-sm font-bold">{ex.title}</div>
+                  <div className="font-heading text-sm font-extrabold">{ex.title}</div>
                   <div className="mt-2 flex items-baseline justify-between">
                     <span className="text-xs text-slate-500">عدد المحاولات: {exAttempts.length}</span>
-                    <span className="font-heading text-xl font-extrabold text-[#1565C0]">
+                    <span className="font-heading text-xl font-black text-[#0080FF]">
                       {avg} / {ex.totalPoints}
                     </span>
                   </div>
@@ -855,7 +1019,9 @@ export const AdminPage: React.FC = () => {
           </div>
 
           <div className="app-card rounded-3xl p-6">
-            <h3 className="font-heading text-base font-bold">سجل المتابعة والأمان (SOC Audit Log)</h3>
+            <h3 className="font-heading text-base font-extrabold">
+              سجل المتابعة والأمان (SOC Audit Log)
+            </h3>
             <div className="mt-4 space-y-2">
               {auditLogs.map((log) => (
                 <div
@@ -863,10 +1029,10 @@ export const AdminPage: React.FC = () => {
                   className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-4 py-2.5 text-xs dark:bg-slate-800/60"
                 >
                   <div>
-                    <span className="ml-2 rounded-md bg-blue-100 px-2 py-0.5 font-mono text-[10px] font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                    <span className="ml-2 rounded-md bg-blue-100 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0080FF] dark:bg-blue-950 dark:text-blue-300">
                       {log.action}
                     </span>
-                    <span className="font-semibold">{log.actorName}:</span> {log.summary}
+                    <span className="font-bold">{log.actorName}:</span> {log.summary}
                   </div>
                   <span className="text-slate-400">
                     {new Date(log.createdAt).toLocaleString('ar-EG')}
