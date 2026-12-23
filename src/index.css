@@ -205,6 +205,22 @@
   transform: scale(1.12) rotate(-6deg);
 }
 
+/* Refined Editorial Announcement Entrance Animation */
+@keyframes announcementDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.announcement-banner-enter {
+  animation: announcementDrop 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .bassthalk-nav-shadow {
   box-shadow: 0 18px 34px -8px rgba(0, 102, 214, 0.36), 0 6px 14px -6px rgba(14, 51, 93, 0.18);
 }

@@ -12,7 +12,6 @@ import {
   Megaphone,
   MessageSquare,
   MessageSquareWarning,
-  Moon,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -23,24 +22,90 @@ import { EeluMascotLogo } from './BassthalkArt';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
 
-const RadiatingSunIcon: React.FC = () => (
-  <svg viewBox="0 0 28 28" className="h-6 w-6 text-[#FFE866]" fill="none" aria-hidden="true">
-    <circle
-      cx="14"
-      cy="14"
-      r="5.2"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      fill="#FFE866"
-      fillOpacity="0.25"
-    />
-    <path
-      d="M14 2.5V5.5M14 22.5V25.5M2.5 14H5.5M22.5 14H25.5M5.8 5.8L8 8M20 20L22.2 22.2M22.2 5.8L20 8M8 20L5.8 22.2"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-    />
-  </svg>
+const ThemePillToggle: React.FC<{ darkMode: boolean; onToggle: () => void }> = ({
+  darkMode,
+  onToggle,
+}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={darkMode}
+    onClick={onToggle}
+    title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+    aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+    dir="ltr"
+    className="relative inline-flex h-8 w-[62px] shrink-0 cursor-pointer items-center rounded-full border border-white/15 bg-[#0A2545]/65 p-1 shadow-inner transition-colors duration-300 hover:bg-[#0A2545]/80 focus:outline-none focus:ring-2 focus:ring-white/40"
+  >
+    {/* Background Icons (Sun left, Moon+Star right) */}
+    <span className="pointer-events-none flex w-full items-center justify-between px-1">
+      {/* Sun Icon */}
+      <svg
+        viewBox="0 0 24 24"
+        className={`h-4 w-4 transition-colors duration-300 ${
+          !darkMode ? 'opacity-0' : 'text-slate-300/75'
+        }`}
+        fill="none"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="4" fill="currentColor" />
+        <path
+          d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      </svg>
+
+      {/* Crescent Moon + 4-Point Sparkle Star */}
+      <svg
+        viewBox="0 0 24 24"
+        className={`h-4 w-4 transition-colors duration-300 ${
+          darkMode ? 'opacity-0' : 'text-blue-100/80'
+        }`}
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M19.5 14.2A7.2 7.2 0 0 1 9.8 4.5a7.2 7.2 0 1 0 9.7 9.7Z"
+          fill="currentColor"
+        />
+        <path
+          d="M17.5 4.2l.65 1.85 1.85.65-1.85.65-.65 1.85-.65-1.85L15 6.7l1.85-.65.65-1.85Z"
+          fill="currentColor"
+        />
+      </svg>
+    </span>
+
+    {/* Sliding White Circular Thumb */}
+    <span
+      className={`pointer-events-none absolute top-1 left-1 flex h-6 w-6 items-center justify-center rounded-full bg-white text-[#1E293B] shadow-md transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        darkMode ? 'translate-x-[30px]' : 'translate-x-0'
+      }`}
+    >
+      {darkMode ? (
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-[#1E293B]" fill="none" aria-hidden="true">
+          <path
+            d="M19.5 14.2A7.2 7.2 0 0 1 9.8 4.5a7.2 7.2 0 1 0 9.7 9.7Z"
+            fill="currentColor"
+          />
+          <path
+            d="M17.5 4.2l.65 1.85 1.85.65-1.85.65-.65 1.85-.65-1.85L15 6.7l1.85-.65.65-1.85Z"
+            fill="currentColor"
+          />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-[#F59E0B]" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" fill="currentColor" />
+          <path
+            d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"
+            stroke="currentColor"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+    </span>
+  </button>
 );
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -120,21 +185,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             isScrolled ? 'scale-[0.91] -translate-y-1' : 'scale-100 translate-y-0'
           }`}
         >
-          {/* Right: Official Mascot Brand + Theme Sun/Moon */}
+          {/* Right: Official Mascot Brand + Theme Pill Toggle */}
           <div className="flex items-center gap-3 sm:gap-4 md:justify-self-start">
             <Link to="/" className="transition hover:opacity-95">
               <EeluMascotLogo theme="on-blue" size="md" />
             </Link>
 
-            <button
-              type="button"
-              onClick={toggleDarkMode}
-              title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
-              aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
-              className="touch-target flex h-10 w-10 items-center justify-center rounded-full bg-white/10 transition hover:scale-105 hover:bg-white/20"
-            >
-              {darkMode ? <Moon className="h-5 w-5 text-[#FFE866]" /> : <RadiatingSunIcon />}
-            </button>
+            <ThemePillToggle darkMode={darkMode} onToggle={toggleDarkMode} />
           </div>
 
           {/* Center Nav Links (Desktop — pixel-perfectly centered) */}
@@ -363,72 +420,90 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Constant spacer so fixed navbar never overlaps content or shifts scrollY */}
       <div className="h-[92px] sm:h-[98px]" aria-hidden="true" />
 
-      {/* Luxury Dynamic Platform Announcement / Alert Banner (Visible to Users & Admin) */}
+      {/* Editorial Refined Platform Announcement Banner (Visible to Users & Admin) */}
       {announcement && dismissedAt !== announcement.updatedAt && (() => {
         const themeMap = {
           event: {
-            wrap: 'border-emerald-300/60 bg-gradient-to-l from-[#0E335D] via-[#0066CC] to-[#059669] text-white shadow-lg shadow-blue-900/20',
-            badge: 'bg-[#4BF7A1]/20 text-[#4BF7A1] border-[#4BF7A1]/40',
+            bar: 'bg-emerald-500',
+            glow: 'bg-emerald-500/12',
+            iconBox: 'bg-emerald-500/10 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-400 ring-1 ring-emerald-500/20',
+            badge: 'text-emerald-700 bg-emerald-50 border-emerald-200/80 dark:text-emerald-300 dark:bg-emerald-500/10 dark:border-emerald-500/25',
             badgeText: 'حدث بالمنصة',
-            dot: 'bg-[#4BF7A1]',
+            dot: 'bg-emerald-500',
             Icon: Megaphone,
           },
           info: {
-            wrap: 'border-blue-300/60 bg-gradient-to-l from-[#0E335D] to-[#0080FF] text-white shadow-lg shadow-blue-900/20',
-            badge: 'bg-white/15 text-blue-100 border-white/25',
+            bar: 'bg-[#0080FF]',
+            glow: 'bg-[#0080FF]/12',
+            iconBox: 'bg-blue-500/10 text-[#0080FF] dark:bg-sky-400/10 dark:text-sky-400 ring-1 ring-blue-500/20',
+            badge: 'text-[#0066CC] bg-blue-50 border-blue-200/80 dark:text-sky-300 dark:bg-sky-500/10 dark:border-sky-500/25',
             badgeText: 'تنويه هام',
-            dot: 'bg-sky-300',
+            dot: 'bg-[#0080FF]',
             Icon: Info,
           },
           warning: {
-            wrap: 'border-amber-400/70 bg-gradient-to-l from-[#78350F] via-[#B45309] to-[#D97706] text-white shadow-lg shadow-amber-900/25',
-            badge: 'bg-amber-200/20 text-amber-100 border-amber-200/40',
-            badgeText: 'تحذير / تنبيه',
-            dot: 'bg-amber-300',
+            bar: 'bg-amber-500',
+            glow: 'bg-amber-500/12',
+            iconBox: 'bg-amber-500/10 text-amber-600 dark:bg-amber-400/10 dark:text-amber-400 ring-1 ring-amber-500/20',
+            badge: 'text-amber-800 bg-amber-50 border-amber-200/80 dark:text-amber-300 dark:bg-amber-500/10 dark:border-amber-500/25',
+            badgeText: 'تحذير',
+            dot: 'bg-amber-500',
             Icon: AlertTriangle,
           },
           critical: {
-            wrap: 'border-rose-400/70 bg-gradient-to-l from-[#7F1D1D] via-[#B91C1C] to-[#E11D48] text-white shadow-lg shadow-rose-900/30',
-            badge: 'bg-rose-200/20 text-rose-100 border-rose-200/40',
+            bar: 'bg-rose-500',
+            glow: 'bg-rose-500/12',
+            iconBox: 'bg-rose-500/10 text-rose-600 dark:bg-rose-400/10 dark:text-rose-400 ring-1 ring-rose-500/20',
+            badge: 'text-rose-700 bg-rose-50 border-rose-200/80 dark:text-rose-300 dark:bg-rose-500/10 dark:border-rose-500/25',
             badgeText: 'تنبيه عاجل',
-            dot: 'bg-rose-200',
+            dot: 'bg-rose-500',
             Icon: ShieldAlert,
           },
         }[announcement.type];
         const BannerIcon = themeMap.Icon;
 
         return (
-          <div className="mx-auto w-full max-w-6xl px-4 pt-3 sm:px-6">
-            <div
-              className={`relative flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-2xl border px-4 py-3.5 sm:px-5 ${themeMap.wrap}`}
-            >
-              <div className="pointer-events-none absolute -top-10 -left-10 h-32 w-32 rounded-full bg-white/10 blur-2xl" />
-              <div className="relative z-10 flex min-w-0 flex-1 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 backdrop-blur-xs">
-                  <BannerIcon className="h-5 w-5" />
+          <div className="announcement-banner-enter mx-auto w-full max-w-6xl px-4 pt-3 sm:px-6">
+            <div className="relative flex items-center justify-between gap-4 overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 py-3.5 pr-5 pl-4 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.12)] backdrop-blur-md dark:border-slate-800 dark:bg-[#0F172A]/95 dark:shadow-[0_16px_36px_-12px_rgba(0,0,0,0.45)]">
+              {/* Refined Right Vertical Accent Hairline */}
+              <div className={`absolute top-0 right-0 bottom-0 w-1 ${themeMap.bar}`} />
+              {/* Subtle Ambient Corner Glow */}
+              <div
+                className={`pointer-events-none absolute -top-12 right-4 h-28 w-28 rounded-full blur-2xl ${themeMap.glow}`}
+              />
+
+              <div className="relative z-10 flex min-w-0 flex-1 items-center gap-3.5">
+                <div
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${themeMap.iconBox}`}
+                >
+                  <BannerIcon className="h-[18px] w-[18px]" />
                 </div>
+
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${themeMap.badge}`}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${themeMap.badge}`}
                     >
                       <span className={`h-1.5 w-1.5 animate-pulse rounded-full ${themeMap.dot}`} />
                       {themeMap.badgeText}
                     </span>
-                    <span className="font-heading text-sm font-black">{announcement.title}</span>
+                    <span className="font-heading text-sm font-bold tracking-tight text-slate-900 dark:text-slate-50">
+                      {announcement.title}
+                    </span>
                   </div>
                   {announcement.message && (
-                    <p className="mt-0.5 text-xs font-medium text-white/90 sm:text-sm">
+                    <p className="mt-0.5 truncate text-xs text-slate-600 sm:text-[13px] dark:text-slate-400">
                       {announcement.message}
                     </p>
                   )}
                 </div>
               </div>
+
               <button
                 type="button"
                 onClick={() => setDismissedAt(announcement.updatedAt)}
                 aria-label="إغلاق التنبيه"
-                className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white transition hover:bg-white/25"
+                className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
               >
                 <X className="h-4 w-4" />
               </button>

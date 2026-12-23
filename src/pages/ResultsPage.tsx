@@ -1,25 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  BookOpen,
+  ArrowLeft,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
-  Code2,
-  Database,
-  FileCheck2,
   FileText,
   Home,
   Hourglass,
   Languages,
-  Layers,
   LayoutGrid,
   MessageSquare,
-  Network,
   RotateCcw,
-  Sigma,
   Sparkles,
   Target,
   Trophy,
@@ -31,51 +25,13 @@ import { useApp } from '../context/AppContext';
 import { translateText } from '../lib/translate';
 import type { AttemptAnswer, Folder, QuestionKey, StudentQuestion } from '../types/domain';
 
-const FOLDER_VISUALS: Record<
-  Folder['icon'],
-  {
-    icon: React.FC<{ className?: string }>;
-    tile: string;
-    border: string;
-    badge: string;
-  }
-> = {
-  code: {
-    icon: Code2,
-    tile: 'bg-gradient-to-br from-[#0080FF] to-[#0861C5] text-white shadow-blue-500/25',
-    border: 'border-r-[#0080FF]',
-    badge: 'bg-blue-50 text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300',
-  },
-  database: {
-    icon: Database,
-    tile: 'bg-gradient-to-br from-[#7C3AED] to-[#4F46E5] text-white shadow-purple-500/25',
-    border: 'border-r-purple-500',
-    badge: 'bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300',
-  },
-  sigma: {
-    icon: Sigma,
-    tile: 'bg-gradient-to-br from-[#10B981] to-[#059669] text-white shadow-emerald-500/25',
-    border: 'border-r-emerald-500',
-    badge: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
-  },
-  book: {
-    icon: BookOpen,
-    tile: 'bg-gradient-to-br from-[#F59E0B] to-[#D97706] text-white shadow-amber-500/25',
-    border: 'border-r-amber-500',
-    badge: 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
-  },
-  network: {
-    icon: Network,
-    tile: 'bg-gradient-to-br from-[#06B6D4] to-[#0284C7] text-white shadow-cyan-500/25',
-    border: 'border-r-cyan-500',
-    badge: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300',
-  },
-  layers: {
-    icon: Layers,
-    tile: 'bg-gradient-to-br from-[#F43F5E] to-[#E11D48] text-white shadow-rose-500/25',
-    border: 'border-r-rose-500',
-    badge: 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
-  },
+const SUBJECT_ACCENT: Record<Folder['icon'], { bar: string; mono: string }> = {
+  code: { bar: 'bg-[#0080FF]', mono: 'text-[#0080FF] dark:text-sky-400' },
+  database: { bar: 'bg-indigo-500', mono: 'text-indigo-600 dark:text-indigo-400' },
+  sigma: { bar: 'bg-emerald-500', mono: 'text-emerald-600 dark:text-emerald-400' },
+  book: { bar: 'bg-amber-500', mono: 'text-amber-600 dark:text-amber-400' },
+  network: { bar: 'bg-cyan-500', mono: 'text-cyan-600 dark:text-cyan-400' },
+  layers: { bar: 'bg-rose-500', mono: 'text-rose-600 dark:text-rose-400' },
 };
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -908,12 +864,12 @@ export const ResultsPage: React.FC = () => {
           لم تخض أي اختبار بعد. ابدأ من مجلدات المواد في الرئيسية!
         </div>
       ) : (
-        <div className="space-y-3.5">
+        <div className="space-y-3">
           {myAttempts.map((att) => {
             const exam = exams.find((e) => e.id === att.examId);
             const folder = exam ? folders.find((f) => f.id === exam.folderId) : undefined;
-            const visual = folder ? FOLDER_VISUALS[folder.icon] : null;
-            const SubjectIcon = visual?.icon ?? FileCheck2;
+            const accent = folder ? SUBJECT_ACCENT[folder.icon] : SUBJECT_ACCENT.code;
+            const monogram = (folder?.code ?? 'EX').replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'EX';
             const pct =
               att.score !== null && att.maxScore > 0
                 ? Math.round((att.score / att.maxScore) * 100)
@@ -921,16 +877,11 @@ export const ResultsPage: React.FC = () => {
             return (
               <div
                 key={att.id}
-                className={`app-card app-card-hover flex flex-wrap items-center justify-between gap-4 rounded-2xl border-r-4 p-5 ${
-                  visual?.border ?? 'border-r-[#0080FF]'
-                }`}
+                className="group relative flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/85 bg-white/95 px-5 py-4 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[0_14px_30px_-14px_rgba(15,23,42,0.14)] dark:border-slate-800/90 dark:bg-[#0F172A]/90 dark:hover:border-slate-700"
               >
-                <div className="flex items-start gap-4">
-                  <div
-                    className={`flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl shadow-md ${
-                      visual?.tile ?? 'bg-[#EAF4FF] text-[#0080FF]'
-                    }`}
-                  >
+                <div className="flex min-w-0 items-center gap-4">
+                  {/* Minimalist Architectural Subject Monogram / Cover Thumbnail */}
+                  <div className="relative flex h-12 w-12 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50 dark:border-white/10 dark:bg-white/[0.04]">
                     {folder?.coverImageUrl ? (
                       <img
                         src={folder.coverImageUrl}
@@ -938,43 +889,49 @@ export const ResultsPage: React.FC = () => {
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <SubjectIcon className="h-6 w-6" />
+                      <>
+                        <span className={`font-mono text-sm font-black tracking-wider ${accent.mono}`}>
+                          {monogram}
+                        </span>
+                        <span className={`mt-1 h-[2.5px] w-5 rounded-full ${accent.bar}`} />
+                      </>
                     )}
                   </div>
-                  <div>
-                    {folder && (
-                      <div className="mb-1 flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`rounded-lg px-2.5 py-0.5 text-[11px] font-extrabold ${
-                            visual?.badge ?? 'bg-blue-50 text-[#0080FF]'
-                          }`}
-                        >
-                          {folder.title}
-                        </span>
-                        <span className="font-mono text-[11px] font-bold text-slate-400">
-                          {folder.code}
-                        </span>
-                      </div>
-                    )}
-                    <div className="font-heading text-base font-extrabold text-slate-900 dark:text-white">
-                      {exam?.title ?? 'اختبار'}
+
+                  {/* Clean Editorial Typography Hierarchy */}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                      {folder && (
+                        <>
+                          <span className="font-semibold text-slate-700 dark:text-slate-300">
+                            {folder.title}
+                          </span>
+                          <span className="text-slate-300 dark:text-slate-600">·</span>
+                          <span className="font-mono text-[11px]">{folder.code}</span>
+                          <span className="text-slate-300 dark:text-slate-600">·</span>
+                        </>
+                      )}
+                      <span>المحاولة {att.attemptNumber}</span>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <span>المحاولة #{att.attemptNumber}</span>
-                      <span>•</span>
+
+                    <h3 className="mt-0.5 truncate font-heading text-[16px] font-bold tracking-tight text-slate-900 dark:text-slate-50">
+                      {exam?.title ?? 'اختبار'}
+                    </h3>
+
+                    <div className="mt-1 flex items-center gap-2 text-xs font-semibold">
                       {att.status === 'in_progress' ? (
-                        <span className="inline-flex items-center gap-1 font-bold text-[#0080FF] dark:text-[#48CFFF]">
-                          <Clock className="h-3.5 w-3.5" />
+                        <span className="inline-flex items-center gap-1.5 text-[#0080FF] dark:text-sky-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#0080FF] dark:bg-sky-400" />
                           قيد الحل
                         </span>
                       ) : att.needsManualGrading ? (
-                        <span className="inline-flex items-center gap-1 font-bold text-amber-600 dark:text-amber-400">
-                          <Hourglass className="h-3.5 w-3.5" />
+                        <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                           بانتظار تصحيح المقالي
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 font-bold text-emerald-600 dark:text-emerald-400">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                           مكتمل ({pct}%)
                         </span>
                       )}
@@ -982,25 +939,38 @@ export const ResultsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                {/* Score Readout + Refined Action */}
+                <div className="flex items-center gap-4">
                   {att.score !== null && (
-                    <span className="font-heading text-xl font-black text-[#0080FF] dark:text-[#48CFFF]">
-                      {att.score} / {att.maxScore}
-                    </span>
+                    <div className="text-left">
+                      <div className="font-mono text-base font-bold text-slate-900 dark:text-white">
+                        <span>{att.score}</span>
+                        <span className="text-xs font-normal text-slate-400"> / {att.maxScore}</span>
+                      </div>
+                      <div className="mt-1 h-1 w-16 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                        <div
+                          className={`h-full rounded-full ${accent.bar}`}
+                          style={{ width: `${Math.min(100, Math.max(4, pct ?? 0))}%` }}
+                        />
+                      </div>
+                    </div>
                   )}
+
                   {att.status === 'in_progress' ? (
                     <Link
                       to={`/exam/${att.examId}`}
-                      className="touch-target inline-flex items-center rounded-xl bg-[#1F8A4C] px-5 py-2.5 text-xs font-extrabold text-white"
+                      className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-700"
                     >
-                      استكمال الاختبار
+                      <span>استكمال</span>
+                      <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
                     </Link>
                   ) : (
                     <Link
                       to={`/results/${att.id}`}
-                      className="touch-target inline-flex items-center rounded-xl bg-[#0080FF] px-5 py-2.5 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+                      className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 transition hover:border-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-[#0080FF] dark:hover:bg-[#0080FF]"
                     >
-                      عرض النتيجة والمراجعة
+                      <span>عرض المراجعة</span>
+                      <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
                     </Link>
                   )}
                 </div>
