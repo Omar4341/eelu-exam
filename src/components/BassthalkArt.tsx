@@ -1,13 +1,18 @@
 import React from 'react';
 
 /**
- * 1. Playful Stacked-Books Mascot Logo (Bassthalk-inspired signature identity for EELU Exams)
+ * 1. Official EELU EXAMS Mascot Logo (using uploaded brand logo `/eelu-logo.png`)
  */
 export const EeluMascotLogo: React.FC<{
   theme?: 'on-blue' | 'on-light';
   size?: 'sm' | 'md' | 'lg';
 }> = ({ theme = 'on-blue', size = 'md' }) => {
-  const iconDim = size === 'lg' ? 'h-12 w-14' : size === 'sm' ? 'h-8 w-10' : 'h-10 w-12';
+  const imgBox =
+    size === 'lg'
+      ? 'h-14 w-14 p-1'
+      : size === 'sm'
+        ? 'h-9 w-9 p-0.5'
+        : 'h-11 w-11 p-0.5';
   const textCls =
     size === 'lg'
       ? 'text-2xl font-black'
@@ -19,61 +24,53 @@ export const EeluMascotLogo: React.FC<{
 
   return (
     <div className="inline-flex items-center gap-2.5 select-none">
-      <svg viewBox="0 0 72 60" className={`${iconDim} shrink-0`} aria-hidden="true">
-        {/* Peeking Eyes on top of books */}
-        <ellipse cx="30" cy="12" rx="5.5" ry="6" fill="#FFFFFF" stroke="#111827" strokeWidth="2.2" />
-        <ellipse cx="42" cy="12" rx="5.5" ry="6" fill="#FFFFFF" stroke="#111827" strokeWidth="2.2" />
-        <circle cx="29" cy="12.5" r="2.3" fill="#111827" />
-        <circle cx="41" cy="12.5" r="2.3" fill="#111827" />
-        <circle cx="28.2" cy="11.5" r="0.8" fill="#FFFFFF" />
-        <circle cx="40.2" cy="11.5" r="0.8" fill="#FFFFFF" />
-
-        {/* Top Book */}
-        <rect
-          x="13"
-          y="17"
-          width="46"
-          height="16"
-          rx="7"
-          fill="#1EB1FF"
-          stroke="#111827"
-          strokeWidth="2.4"
+      <div
+        className={`${imgBox} flex shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white shadow-sm ring-2 ${
+          theme === 'on-blue' ? 'ring-white/40' : 'ring-blue-100 dark:ring-slate-700'
+        }`}
+      >
+        <img
+          src="/eelu-logo.png"
+          alt="EELU EXAMS Logo"
+          className="h-full w-full object-contain"
         />
-        <rect x="17" y="21" width="36" height="8" rx="4" fill="#FFFFFF" />
-        <line x1="21" y1="25" x2="48" y2="25" stroke="#CBD5E1" strokeWidth="1.8" strokeLinecap="round" />
-        {/* Cyan/Mint Bookmark Ribbon */}
-        <path d="M24 28 V38 L27.5 35 L31 38 V28 Z" fill="#4BF7A1" stroke="#111827" strokeWidth="1.6" />
-
-        {/* Bottom Book */}
-        <rect
-          x="10"
-          y="35"
-          width="52"
-          height="17"
-          rx="7.5"
-          fill="#0E335D"
-          stroke="#111827"
-          strokeWidth="2.4"
-        />
-        <rect x="15" y="39" width="41" height="9" rx="4.5" fill="#FFFFFF" />
-        <line x1="20" y1="43.5" x2="51" y2="43.5" stroke="#CBD5E1" strokeWidth="1.8" strokeLinecap="round" />
-      </svg>
+      </div>
 
       <div className="flex flex-col leading-none">
         <span className={`font-heading tracking-tight ${textCls} ${labelColor}`}>
-          EELU Exams
+          EELU EXAMS
         </span>
         <span
           className={`mt-0.5 text-[10px] font-bold ${
-            theme === 'on-blue' ? 'text-blue-100/90' : 'text-slate-500 dark:text-slate-400'
+            theme === 'on-blue' ? 'text-blue-100/95' : 'text-slate-500 dark:text-slate-400'
           }`}
         >
-          بسطنالك المذاكرة والامتحان
+          منصة الامتحانات والكويزات
         </span>
       </div>
     </div>
   );
 };
+
+/**
+ * Hand-drawn curved golden underline accent for hero display headings
+ */
+export const HeroCurvedUnderline: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <svg
+    viewBox="0 0 420 22"
+    fill="none"
+    preserveAspectRatio="none"
+    className={`pointer-events-none mx-auto h-3.5 w-full max-w-[340px] sm:h-4 sm:max-w-[420px] ${className}`}
+    aria-hidden="true"
+  >
+    <path
+      d="M6 15.5C110 4.5 298 3.5 414 14.5"
+      stroke="#F5B82E"
+      strokeWidth="6"
+      strokeLinecap="round"
+    />
+  </svg>
+);
 
 /**
  * 2. Hero & Watermark Editorial Scene

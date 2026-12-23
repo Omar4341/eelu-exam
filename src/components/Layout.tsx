@@ -367,7 +367,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
                       <Sparkles className="h-4 w-4 text-emerald-500" />
-                      صفحة بسطتهالك التعريفية
+                      الصفحة التعريفية للمنصة
                     </Link>
 
                     <div className="my-1 border-t border-slate-100 pt-1 dark:border-slate-800">

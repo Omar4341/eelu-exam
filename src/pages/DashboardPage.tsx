@@ -17,6 +17,7 @@ import {
   BentoDiscussionCapArt,
   BentoNotebooksArt,
   BentoStudentDeskArt,
+  HeroCurvedUnderline,
   HeroIllustrationScene,
 } from '../components/BassthalkArt';
 import { useApp } from '../context/AppContext';
@@ -143,11 +144,29 @@ export const DashboardPage: React.FC = () => {
         </svg>
 
         <div className="relative z-10 mx-auto max-w-4xl px-4 text-center">
-          <h1 className="font-heading text-3xl leading-[1.35] font-black text-slate-900 sm:text-5xl dark:text-white">
-            أهلاً يا {firstName}! جاهز
-            <br />
-            <span className="text-[#0D549B] dark:text-[#83E2FF]">تتفوق في امتحاناتك؟</span>
+          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-blue-200/80 bg-white/90 px-4 py-1.5 text-xs font-extrabold text-[#0D549B] shadow-xs dark:border-slate-700 dark:bg-slate-900/80 dark:text-[#83E2FF]">
+            <span className="h-2 w-2 rounded-full bg-[#4BF7A1]" />
+            <span>أهلاً يا {firstName} • {yearShort}</span>
+          </div>
+
+          <h1 className="font-heading text-4xl leading-[1.3] font-black text-slate-900 sm:text-5xl lg:text-6xl dark:text-white">
+            <span className="block">مرحباً بك في</span>
+            <span className="relative mt-1 inline-block">
+              <span
+                dir="ltr"
+                className="bg-gradient-to-l from-[#0080FF] via-[#0D549B] to-[#0080FF] bg-clip-text font-black tracking-wide text-transparent dark:from-[#FACC15] dark:via-[#FDE047] dark:to-[#F59E0B]"
+              >
+                EELU EXAMS
+              </span>
+              <HeroCurvedUnderline className="-mt-1" />
+            </span>
           </h1>
+
+          <p className="mx-auto mt-3 max-w-2xl font-heading text-lg leading-relaxed font-extrabold text-[#0D549B] sm:text-2xl dark:text-[#93C5FD]">
+            تجميع شامل{' '}
+            <span className="text-[#0080FF] dark:text-[#FACC15]">للامتحانات السابقة</span>{' '}
+            والكويزات والاسايمنتات الحالية
+          </p>
 
           {activeAttempt && activeExam ? (
             <div className="mx-auto mt-4 max-w-xl">
@@ -273,7 +292,7 @@ export const DashboardPage: React.FC = () => {
                 onClick={() => setCardTheme((t) => (t === 'clean' ? 'vivid' : 'clean'))}
                 className="touch-target rounded-full border border-blue-200 bg-white px-3.5 py-1.5 text-xs font-bold text-[#0080FF] transition hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-[#83E2FF]"
               >
-                {cardTheme === 'clean' ? 'عرض بطاقات بسطتهالك الملونة' : 'عرض البطاقات الكلاسيكية'}
+                {cardTheme === 'clean' ? 'عرض البطاقات الملونة' : 'عرض البطاقات الكلاسيكية'}
               </button>
             </div>
           </div>
