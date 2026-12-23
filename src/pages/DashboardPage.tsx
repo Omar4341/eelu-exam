@@ -4,21 +4,16 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
-  ClipboardList,
   Code2,
   Database,
-  FileText,
   Folder as FolderIcon,
   Home,
-  Image as ImageIcon,
   Layers,
-  Link2,
   MessageSquare,
   Network,
   Sigma,
   Star,
   Trophy,
-  Video,
 } from 'lucide-react';
 import {
   BentoDiscussionCapArt,
@@ -40,7 +35,7 @@ const FOLDER_ICONS: Record<Folder['icon'], React.FC<{ className?: string }>> = {
   layers: Layers,
 };
 
-type ExplorerFilter = 'all' | 'exam' | 'pdf' | 'video' | 'image' | 'link' | 'favorites';
+type ExplorerFilter = 'all' | 'favorites';
 
 function formatArabicCount(count: number, singular = 'عنصر', dual = 'عنصران', plural = 'عناصر') {
   if (count === 0) return 'فارغ حالياً';
@@ -110,10 +105,6 @@ export const DashboardPage: React.FC = () => {
       .map((folder) => {
         const folderExams = exams.filter((e) => e.folderId === folder.id && e.isPublished);
         const folderRes = resources.filter((r) => r.folderId === folder.id && !r.isArchived);
-        const pdfCount = folderRes.filter((r) => r.resourceType === 'pdf').length;
-        const videoCount = folderRes.filter((r) => r.resourceType === 'video').length;
-        const imageCount = folderRes.filter((r) => r.resourceType === 'image').length;
-        const linkCount = folderRes.filter((r) => r.resourceType === 'link').length;
         const totalItems = folderExams.length + folderRes.length;
         const completedInFolder = folderExams.filter((e) =>
           myAttempts.some(
@@ -125,22 +116,12 @@ export const DashboardPage: React.FC = () => {
 
         return {
           folder,
-          examCount: folderExams.length,
-          pdfCount,
-          videoCount,
-          imageCount,
-          linkCount,
           totalItems,
           progressPct,
         };
       })
       .filter((item) => {
         if (filter === 'favorites') return Boolean(item.folder.isFavorite);
-        if (filter === 'exam') return item.examCount > 0;
-        if (filter === 'pdf') return item.pdfCount > 0;
-        if (filter === 'video') return item.videoCount > 0;
-        if (filter === 'image') return item.imageCount > 0;
-        if (filter === 'link') return item.linkCount > 0;
         return true;
       })
       .filter(({ folder }) => {
@@ -159,12 +140,7 @@ export const DashboardPage: React.FC = () => {
     label: string;
     icon?: React.FC<{ className?: string }>;
   }> = [
-    { id: 'all', label: 'الكل' },
-    { id: 'exam', label: 'امتحانات', icon: ClipboardList },
-    { id: 'pdf', label: 'PDF', icon: FileText },
-    { id: 'video', label: 'فيديوهات', icon: Video },
-    { id: 'image', label: 'صور', icon: ImageIcon },
-    { id: 'link', label: 'روابط', icon: Link2 },
+    { id: 'all', label: 'كل المواد' },
     { id: 'favorites', label: 'المفضلة', icon: Star },
   ];
 
@@ -305,26 +281,20 @@ export const DashboardPage: React.FC = () => {
           </Link>
         </section>
 
-        {/* 3. Animated Subject Folder Explorer (Upgraded Base44-style Folder System) */}
+        {/* 3. Animated Subject Folder Explorer (Resource-Type Filters Live Inside Each Folder) */}
         <section className="space-y-6">
-          {/* Explorer Breadcrumb & Resource-Type Filter Toolbar */}
-          <div className="app-card space-y-4 rounded-3xl p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-2 rounded-2xl bg-[#EAF4FF] px-4 py-2 font-heading text-sm font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-[#83E2FF]">
-                  <Home className="h-4 w-4" />
-                  <span>مجلدات {yearShort}</span>
-                </span>
-                <span className="text-xs font-bold text-slate-400">
-                  ({folderSummaries.length} مادة)
-                </span>
-              </div>
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                اضغط على أي مجلد لفتح امتحاناته وملفاته
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-2 rounded-2xl bg-[#EAF4FF] px-4 py-2 font-heading text-sm font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-[#83E2FF]">
+                <Home className="h-4 w-4" />
+                <span>مجلدات {yearShort}</span>
+              </span>
+              <span className="text-xs font-bold text-slate-400">
+                ({folderSummaries.length} مادة)
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
               {filterButtons.map((btn) => {
                 const Icon = btn.icon;
                 const active = filter === btn.id;
@@ -333,13 +303,13 @@ export const DashboardPage: React.FC = () => {
                     key={btn.id}
                     type="button"
                     onClick={() => setFilter(btn.id)}
-                    className={`touch-target inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
+                    className={`touch-target inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-extrabold transition sm:text-sm ${
                       active
                         ? 'border-[#0E335D] bg-[#0E335D] text-white shadow-sm dark:border-[#0080FF] dark:bg-[#0080FF]'
                         : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
                     }`}
                   >
-                    {Icon && <Icon className="h-4 w-4" />}
+                    {Icon && <Icon className="h-3.5 w-3.5" />}
                     <span>{btn.label}</span>
                   </button>
                 );
@@ -350,30 +320,14 @@ export const DashboardPage: React.FC = () => {
           {/* 3D Animated Folder Grid */}
           {folderSummaries.length === 0 ? (
             <div className="app-card rounded-3xl p-10 text-center text-sm text-slate-500">
-              لا توجد مجلدات مواد تحتوي على هذا النوع حالياً.
+              لا توجد مجلدات مواد في المفضلة حالياً.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {folderSummaries.map(
-                ({ folder, examCount, pdfCount, videoCount, imageCount, linkCount, totalItems, progressPct }) => {
-                  const Icon = FOLDER_ICONS[folder.icon] ?? BookOpen;
-                  const targetUrl =
-                    filter !== 'all' && filter !== 'favorites'
-                      ? `/subjects/${folder.id}?type=${filter}`
-                      : `/subjects/${folder.id}`;
-
-                  const activeFilterCountLabel =
-                    filter === 'exam'
-                      ? formatArabicCount(examCount, 'اختبار', 'اختباران', 'اختبارات')
-                      : filter === 'pdf'
-                        ? formatArabicCount(pdfCount, 'ملف PDF', 'ملفان PDF', 'ملفات PDF')
-                        : filter === 'video'
-                          ? formatArabicCount(videoCount, 'فيديو', 'فيديوهان', 'فيديوهات')
-                          : filter === 'image'
-                            ? formatArabicCount(imageCount, 'صورة', 'صورتان', 'صور')
-                            : filter === 'link'
-                              ? formatArabicCount(linkCount, 'رابط', 'رابطان', 'روابط')
-                              : formatArabicCount(totalItems);
+              {folderSummaries.map(({ folder, totalItems, progressPct }) => {
+                const Icon = FOLDER_ICONS[folder.icon] ?? BookOpen;
+                const targetUrl = `/subjects/${folder.id}`;
+                const activeFilterCountLabel = formatArabicCount(totalItems);
 
                   return (
                     <div
@@ -475,8 +429,7 @@ export const DashboardPage: React.FC = () => {
                       </div>
                     </div>
                   );
-                }
-              )}
+                })}
             </div>
           )}
         </section>
