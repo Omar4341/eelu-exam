@@ -62,7 +62,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   useEffect(() => {
     const onScroll = () => {
-      setIsScrolled(window.scrollY > 24);
+      const y = window.scrollY;
+      setIsScrolled((prev) => {
+        if (!prev && y > 56) return true;
+        if (prev && y < 16) return false;
+        return prev;
+      });
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -87,23 +92,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   return (
     <div className="flex min-h-screen flex-col pb-20 md:pb-0">
-      {/* Floating Electric Blue Pill Navbar with Smooth Scroll-Shrink Animation */}
-      <header
-        className={`sticky top-0 z-40 px-2.5 transition-all duration-300 ease-out sm:px-6 ${
-          isScrolled ? 'pt-2' : 'pt-3.5 sm:pt-4'
-        }`}
-      >
+      {/* Fixed Floating Pill Navbar — GPU transform-only shrink (zero reflow, zero jitter) */}
+      <header className="pointer-events-none fixed top-0 right-0 left-0 z-40 px-2.5 pt-3 sm:px-6 sm:pt-4">
         <div
-          className={`bassthalk-nav-shadow mx-auto flex items-center justify-between gap-3 rounded-full bg-[#0080FF] text-white transition-all duration-300 ease-out ${
-            isScrolled
-              ? 'max-w-5xl min-h-[58px] px-4 py-1.5 sm:px-6'
-              : 'max-w-7xl min-h-[76px] px-4 py-3 sm:px-8'
+          className={`pointer-events-auto bassthalk-nav-shadow mx-auto flex min-h-[72px] max-w-7xl origin-top items-center justify-between gap-3 rounded-full bg-[#0080FF] px-4 py-2.5 text-white will-change-transform transition-transform duration-300 ease-out sm:px-7 ${
+            isScrolled ? 'scale-[0.91] -translate-y-1' : 'scale-100 translate-y-0'
           }`}
         >
           {/* Right: Official Mascot Brand + Theme Sun/Moon */}
           <div className="flex items-center gap-3 sm:gap-4">
             <Link to="/" className="transition hover:opacity-95">
-              <EeluMascotLogo theme="on-blue" size={isScrolled ? 'sm' : 'md'} />
+              <EeluMascotLogo theme="on-blue" size="md" />
             </Link>
 
             <button
@@ -111,9 +110,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               onClick={toggleDarkMode}
               title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
               aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
-              className={`touch-target flex items-center justify-center rounded-full bg-white/10 transition-all duration-300 hover:scale-105 hover:bg-white/20 ${
-                isScrolled ? 'h-9 w-9' : 'h-10 w-10'
-              }`}
+              className="touch-target flex h-10 w-10 items-center justify-center rounded-full bg-white/10 transition hover:scale-105 hover:bg-white/20"
             >
               {darkMode ? <Moon className="h-5 w-5 text-[#FFE866]" /> : <RadiatingSunIcon />}
             </button>
@@ -127,9 +124,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `rounded-full font-bold transition-all duration-300 ${
-                    isScrolled ? 'px-3.5 py-1.5 text-xs sm:text-sm' : 'px-4 py-2 text-sm'
-                  } ${
+                  `rounded-full px-4 py-2 text-sm font-bold transition-colors ${
                     isActive
                       ? 'bg-white text-[#0080FF] shadow-sm'
                       : 'text-white hover:bg-white/15'
@@ -143,9 +138,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <NavLink
                 to="/welcome"
                 className={({ isActive }) =>
-                  `rounded-full font-bold transition-all duration-300 ${
-                    isScrolled ? 'px-3 py-1.5 text-xs sm:text-sm' : 'px-3.5 py-2 text-sm'
-                  } ${
+                  `rounded-full px-3.5 py-2 text-sm font-bold transition-colors ${
                     isActive
                       ? 'bg-white text-[#0080FF] shadow-sm'
                       : 'text-blue-100 hover:bg-white/15 hover:text-white'
@@ -159,9 +152,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <NavLink
                 to="/admin"
                 className={({ isActive }) =>
-                  `flex items-center gap-1.5 rounded-full font-extrabold transition-all duration-300 ${
-                    isScrolled ? 'px-3.5 py-1.5 text-xs sm:text-sm' : 'px-4 py-2 text-sm'
-                  } ${
+                  `flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-extrabold transition-colors ${
                     isActive
                       ? 'bg-[#4BF7A1] text-[#0E335D] shadow-sm'
                       : 'bg-[#0E335D]/70 text-[#4BF7A1] hover:bg-[#0E335D]'
@@ -200,9 +191,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     setNotifOpen((v) => !v);
                     setProfileMenuOpen(false);
                   }}
-                  className={`touch-target relative flex items-center justify-center rounded-full bg-white/15 transition-all duration-300 hover:bg-white/25 ${
-                    isScrolled ? 'h-9 w-9' : 'h-10 w-10'
-                  }`}
+                  className="touch-target relative flex h-10 w-10 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25"
                   aria-label="الإشعارات"
                 >
                   <Bell className="h-4 w-4" />
@@ -263,9 +252,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     setProfileMenuOpen((v) => !v);
                     setNotifOpen(false);
                   }}
-                  className={`touch-target flex items-center gap-2 rounded-full bg-[#0E335D] font-bold text-white shadow-sm transition-all duration-300 hover:bg-[#092342] ${
-                    isScrolled ? 'px-3.5 py-1.5 text-xs' : 'px-4 py-2 text-xs sm:text-sm'
-                  }`}
+                  className="touch-target flex items-center gap-2 rounded-full bg-[#0E335D] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#092342] sm:text-sm"
                 >
                   <span className="h-2 w-2 rounded-full bg-[#4BF7A1]" />
                   <span className="max-w-[130px] truncate">
@@ -346,6 +333,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           )}
         </div>
       </header>
+
+      {/* Constant spacer so fixed navbar never overlaps content or shifts scrollY */}
+      <div className="h-[92px] sm:h-[98px]" aria-hidden="true" />
 
       {/* Main Content */}
       <main className="flex-1">{children}</main>
