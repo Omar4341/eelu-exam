@@ -269,47 +269,47 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
           </div>
         )}
 
-        {/* 2. Three KPI Cards (Dashboard Mode Only) */}
+        {/* 2. Three Static Animated KPI Cards (Dashboard Mode Only) */}
         {!isSubjectsOnly && (
         <section className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-          <Link
-            to="/results"
-            className="app-card-hover flex items-center justify-between rounded-2xl bg-[#0080FF] p-6 text-white shadow-md shadow-blue-500/20"
+          <div
+            style={{ animationDelay: '0ms' }}
+            className="kpi-stat-card flex items-center justify-between rounded-2xl bg-[#0080FF] p-6 text-white shadow-md shadow-blue-500/20"
           >
             <div>
               <div className="font-heading text-4xl font-black">{avgPercent}%</div>
               <div className="mt-1 text-sm font-bold text-blue-50">متوسط درجاتك</div>
             </div>
-            <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-white/20">
+            <div className="kpi-stat-icon flex h-13 w-13 items-center justify-center rounded-2xl bg-white/20">
               <Trophy className="h-7 w-7 text-white" />
             </div>
-          </Link>
+          </div>
 
-          <Link
-            to="/results"
-            className="app-card-hover flex items-center justify-between rounded-2xl bg-[#B5ECFF] p-6 text-slate-900 dark:bg-[#0861C5] dark:text-white"
+          <div
+            style={{ animationDelay: '70ms' }}
+            className="kpi-stat-card flex items-center justify-between rounded-2xl bg-[#B5ECFF] p-6 text-slate-900 dark:bg-[#0861C5] dark:text-white"
           >
             <div>
               <div className="font-heading text-4xl font-black">{completedAttempts.length}</div>
               <div className="mt-1 text-sm font-bold opacity-85">اختبار مكتمل</div>
             </div>
-            <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[#0080FF]/15 text-[#0D549B] dark:bg-white/15 dark:text-white">
+            <div className="kpi-stat-icon flex h-13 w-13 items-center justify-center rounded-2xl bg-[#0080FF]/15 text-[#0D549B] dark:bg-white/15 dark:text-white">
               <CheckCircle2 className="h-7 w-7" />
             </div>
-          </Link>
+          </div>
 
-          <Link
-            to="/tickets"
-            className="app-card-hover flex items-center justify-between rounded-2xl bg-[#CBEFD0] p-6 text-slate-900 dark:bg-[#14532D] dark:text-white"
+          <div
+            style={{ animationDelay: '140ms' }}
+            className="kpi-stat-card flex items-center justify-between rounded-2xl bg-[#CBEFD0] p-6 text-slate-900 dark:bg-[#14532D] dark:text-white"
           >
             <div>
               <div className="font-heading text-4xl font-black">{repliedTicketsCount}</div>
               <div className="mt-1 text-sm font-bold opacity-85">شكوى تم الرد عليها</div>
             </div>
-            <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-emerald-700/15 text-emerald-800 dark:bg-white/15 dark:text-emerald-200">
+            <div className="kpi-stat-icon flex h-13 w-13 items-center justify-center rounded-2xl bg-emerald-700/15 text-emerald-800 dark:bg-white/15 dark:text-emerald-200">
               <MessageSquare className="h-7 w-7" />
             </div>
-          </Link>
+          </div>
         </section>
         )}
 
