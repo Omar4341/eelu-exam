@@ -81,6 +81,7 @@ export interface StudentQuestion {
   matchingLeft?: { id: string; text: string }[];
   matchingRight?: { id: string; text: string }[];
   rawPoints: number;
+  unitTag?: string;
   sortOrder: number;
   archivedAt?: string | null;
 }

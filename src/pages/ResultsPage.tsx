@@ -1,14 +1,44 @@
-import React from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Clock, FileCheck2, Hourglass } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  FileCheck2,
+  Home,
+  Hourglass,
+  MessageSquare,
+  RotateCcw,
+  Target,
+  Trophy,
+  XCircle,
+} from 'lucide-react';
 import { MathBlock } from '../components/MathBlock';
 import { useApp } from '../context/AppContext';
 
+function formatDurationArabic(startedAt: string, submittedAt: string | null): string {
+  if (!submittedAt) return '—';
+  const diffSec = Math.max(
+    1,
+    Math.floor((new Date(submittedAt).getTime() - new Date(startedAt).getTime()) / 1000)
+  );
+  const mins = Math.floor(diffSec / 60);
+  const secs = diffSec % 60;
+  if (mins === 0) return `${secs} ث`;
+  return `${mins} د ${secs} ث`;
+}
+
 export const ResultsPage: React.FC = () => {
   const { attemptId } = useParams<{ attemptId?: string }>();
+  const navigate = useNavigate();
   const { currentUser, attempts, exams, getQuestionsForExam, getReviewKeyForAttempt } = useApp();
+  const [reviewFilter, setReviewFilter] = useState<'all' | 'correct' | 'wrong' | 'pending'>('all');
+  const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
 
-  // Detail Review View
+  // =========================================================================
+  // 1. Detail Result & Collapsible Question Review View (Matches Reference!)
+  // =========================================================================
   if (attemptId) {
     const attempt = attempts.find((a) => a.id === attemptId);
     const exam = attempt ? exams.find((e) => e.id === attempt.examId) : null;
@@ -28,159 +58,364 @@ export const ResultsPage: React.FC = () => {
       .map((id) => questions.find((q) => q.id === id))
       .filter((q): q is NonNullable<typeof q> => Boolean(q));
 
-    return (
-      <div className="mx-auto max-w-5xl space-y-6 px-4 pt-8 sm:px-6">
-        <div className="app-card rounded-3xl p-6 sm:p-8">
-          <Link
-            to="/results"
-            className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0080FF] hover:underline"
-          >
-            <ArrowRight className="h-4 w-4" />
-            العودة إلى نتائجي
-          </Link>
+    const earned = attempt.score ?? 0;
+    const maxScore = attempt.maxScore || 10;
+    const lost = Math.max(0, Math.round((maxScore - earned) * 100) / 100);
+    const pct = maxScore > 0 ? Math.round((earned / maxScore) * 100) : 0;
+    const timeTaken = formatDurationArabic(attempt.startedAt, attempt.submittedAt);
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h1 className="font-heading text-2xl font-black text-slate-900 dark:text-white">
-                {exam.title}
-              </h1>
-              <p className="mt-1 text-xs text-slate-500">
-                المحاولة #{attempt.attemptNumber} •{' '}
-                {attempt.submittedAt
-                  ? new Date(attempt.submittedAt).toLocaleString('ar-EG')
-                  : 'جارية'}
-              </p>
+    const accentBg = attempt.needsManualGrading
+      ? 'bg-amber-500'
+      : pct >= 60
+        ? 'bg-[#10B981]'
+        : 'bg-rose-500';
+    const scoreTextColor = attempt.needsManualGrading
+      ? 'text-amber-600 dark:text-amber-400'
+      : pct >= 60
+        ? 'text-[#059669] dark:text-emerald-400'
+        : 'text-rose-600 dark:text-rose-400';
+
+    const statusMessage = attempt.needsManualGrading
+      ? 'تم استلام إجاباتك — بانتظار تصحيح الأسئلة المقالية ⏳'
+      : pct >= 85
+        ? 'ممتاز جداً! أداء رائع 👏'
+        : pct >= 60
+          ? 'أحسنت! استمر في التقدم 👏'
+          : 'لا بأس — راجع أخطاءك وحاول مرة أخرى 💪';
+
+    const toggleCollapse = (qId: string) => {
+      setCollapsedIds((prev) => ({ ...prev, [qId]: !prev[qId] }));
+    };
+
+    const reviewItems = ordered.map((q, idx) => {
+      const ans = attempt.answers[q.id];
+      const key = getReviewKeyForAttempt(attempt.id, q.id);
+      const isEssay = q.questionType === 'essay';
+      const isPending =
+        isEssay && (ans?.manualRawScore === null || ans?.manualRawScore === undefined);
+      const isCorrect = !isPending && (ans?.weightedScore ?? 0) > 0 &&
+        (isEssay
+          ? (ans?.manualRawScore ?? 0) >= q.rawPoints * 0.5
+          : (ans?.autoRawScore ?? 0) >= q.rawPoints);
+
+      return { q, idx, ans, key, isEssay, isPending, isCorrect };
+    });
+
+    const filteredReview = reviewItems.filter((item) => {
+      if (reviewFilter === 'correct') return item.isCorrect;
+      if (reviewFilter === 'wrong') return !item.isCorrect && !item.isPending;
+      if (reviewFilter === 'pending') return item.isPending;
+      return true;
+    });
+
+    return (
+      <div className="mx-auto max-w-4xl space-y-6 px-4 pt-6 sm:px-6">
+        {/* Top Action Bar */}
+        <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4">
+          <div>
+            <h1 className="font-heading text-lg font-black text-slate-900 dark:text-white">
+              نتائج الاختبار
+            </h1>
+            <p className="text-xs font-semibold text-slate-500">{exam.title}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/tickets"
+              className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              تواصل مع الأدمن
+            </Link>
+            <button
+              type="button"
+              onClick={() => navigate(`/subjects/${exam.folderId}`)}
+              className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              اختبار آخر
+            </button>
+            <Link
+              to="/"
+              className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <Home className="h-3.5 w-3.5" />
+              الرئيسية
+            </Link>
+          </div>
+        </div>
+
+        {/* Centered Hero Score Card (Exact Layout from Reference Screenshot 1) */}
+        <div className="app-card overflow-hidden rounded-3xl">
+          <div className={`h-2 w-full ${accentBg}`} />
+          <div className="px-6 py-8 text-center sm:px-10 sm:py-10">
+            <div
+              className={`mx-auto flex h-20 w-20 items-center justify-center rounded-full ${accentBg} text-white shadow-lg`}
+            >
+              {attempt.needsManualGrading ? (
+                <Hourglass className="h-10 w-10" />
+              ) : (
+                <Trophy className="h-10 w-10" />
+              )}
             </div>
 
-            <div className="flex items-center gap-3">
-              {attempt.needsManualGrading && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3.5 py-1.5 text-xs font-extrabold text-amber-800">
-                  <Hourglass className="h-3.5 w-3.5" />
-                  بانتظار تصحيح المقالي
-                </span>
-              )}
-              <div className="rounded-2xl bg-[#0080FF] px-5 py-3 text-center text-white shadow-md shadow-blue-500/20">
-                <div className="font-heading text-2xl font-black">
-                  {attempt.score ?? 0} / {attempt.maxScore}
+            <div className={`mt-5 font-heading text-5xl font-black sm:text-6xl ${scoreTextColor}`}>
+              {pct}%
+            </div>
+            <div className="mt-2 text-base font-bold text-slate-700 dark:text-slate-200">
+              {earned} من {maxScore} درجات
+            </div>
+            <p className="mt-1.5 text-sm font-semibold text-slate-500 dark:text-slate-400">
+              {statusMessage}
+            </p>
+
+            {/* 3 Stat Mini-Cards */}
+            <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/60">
+                <Target className="mx-auto h-6 w-6 text-[#0080FF]" />
+                <div className="mt-2 font-heading text-2xl font-black text-slate-900 dark:text-white">
+                  {earned}
                 </div>
-                <div className="text-[11px] text-blue-100">
-                  {attempt.needsManualGrading ? 'الدرجة التلقائية حتى الآن' : 'الدرجة النهائية'}
+                <div className="text-xs font-semibold text-slate-500">الدرجات المكتسبة</div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/60">
+                <XCircle className="mx-auto h-6 w-6 text-rose-500" />
+                <div className="mt-2 font-heading text-2xl font-black text-slate-900 dark:text-white">
+                  {lost}
                 </div>
+                <div className="text-xs font-semibold text-slate-500">الدرجات المفقودة</div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/60">
+                <Clock className="mx-auto h-6 w-6 text-amber-500" />
+                <div className="mt-2 font-heading text-2xl font-black text-slate-900 dark:text-white">
+                  {timeTaken}
+                </div>
+                <div className="text-xs font-semibold text-slate-500">الوقت المستغرق</div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Question-by-Question Review */}
+        {/* Review Filter Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
+            مراجعة الأسئلة ({filteredReview.length})
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { id: 'all', label: `الكل (${reviewItems.length})` },
+              { id: 'correct', label: `صحيحة (${reviewItems.filter((i) => i.isCorrect).length})` },
+              {
+                id: 'wrong',
+                label: `خاطئة (${reviewItems.filter((i) => !i.isCorrect && !i.isPending).length})`,
+              },
+              ...(reviewItems.some((i) => i.isPending)
+                ? [
+                    {
+                      id: 'pending',
+                      label: `بانتظار التصحيح (${reviewItems.filter((i) => i.isPending).length})`,
+                    },
+                  ]
+                : []),
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setReviewFilter(f.id as typeof reviewFilter)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                  reviewFilter === f.id
+                    ? 'bg-[#0E335D] text-white dark:bg-[#0080FF]'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Collapsible Question Review Cards (Matches Reference Screenshot 2!) */}
         <div className="space-y-4">
-          {ordered.map((q, idx) => {
-            const ans = attempt.answers[q.id];
-            const key = getReviewKeyForAttempt(attempt.id, q.id);
-            const isEssay = q.questionType === 'essay';
-            const isPendingEssay = isEssay && (ans?.manualRawScore === null || ans?.manualRawScore === undefined);
+          {filteredReview.map(({ q, idx, ans, key, isPending, isCorrect }) => {
+            const isCollapsed = Boolean(collapsedIds[q.id]);
+            const optionLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
 
             return (
-              <div key={q.id} className="app-card rounded-2xl p-5 sm:p-6">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-[#0080FF] dark:text-blue-300">
-                    سؤال {idx + 1}
-                  </span>
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-extrabold ${
-                      isPendingEssay
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
-                    }`}
-                  >
-                    {isPendingEssay
-                      ? 'بانتظار تصحيح المدرّس'
-                      : `الدرجة الموزونة: ${ans?.weightedScore ?? 0}`}
-                  </span>
-                </div>
+              <div key={q.id} className="app-card overflow-hidden rounded-3xl">
+                {/* Accordion Header */}
+                <button
+                  type="button"
+                  onClick={() => toggleCollapse(q.id)}
+                  className="flex w-full items-center justify-between gap-3 p-5 text-right transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                >
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <span
+                      className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                        isPending
+                          ? 'bg-amber-100 text-amber-600'
+                          : isCorrect
+                            ? 'bg-emerald-100 text-emerald-600'
+                            : 'bg-rose-100 text-rose-600'
+                      }`}
+                    >
+                      {isPending ? (
+                        <Hourglass className="h-5 w-5" />
+                      ) : isCorrect ? (
+                        <CheckCircle2 className="h-5 w-5" />
+                      ) : (
+                        <XCircle className="h-5 w-5" />
+                      )}
+                    </span>
 
-                <h3 className="mt-2 font-heading text-base font-extrabold text-slate-900 dark:text-white">
-                  {q.prompt}
-                </h3>
-                {q.mathLatex && <MathBlock latex={q.mathLatex} />}
-                {q.codeSnippet && (
-                  <pre className="code-block my-3 overflow-x-auto rounded-xl bg-slate-900 p-3 text-xs text-slate-100">
-                    <code>{q.codeSnippet}</code>
-                  </pre>
-                )}
-
-                <div className="mt-3 rounded-xl bg-slate-50 p-3.5 text-sm dark:bg-slate-800/60">
-                  <div className="text-xs font-bold text-slate-500">إجابتك:</div>
-                  <div className="mt-1 font-semibold text-slate-900 dark:text-white">
-                    {(() => {
-                      if (!ans) return 'لم تُجب';
-                      const p = ans.payload;
-                      switch (p.type) {
-                        case 'single_choice':
-                          return q.options?.find((o) => o.id === p.optionId)?.text ?? '—';
-                        case 'multiple_choice':
-                          return (
-                            p.optionIds
-                              .map((id) => q.options?.find((o) => o.id === id)?.text)
-                              .filter(Boolean)
-                              .join(' ، ') || '—'
-                          );
-                        case 'true_false':
-                          return p.value === true ? 'صح' : p.value === false ? 'خطأ' : '—';
-                        case 'fill_blank':
-                          return p.text || '—';
-                        case 'matching':
-                          return (
-                            Object.entries(p.pairs)
-                              .map(
-                                ([l, r]) =>
-                                  `${q.matchingLeft?.find((x) => x.id === l)?.text} ← ${
-                                    q.matchingRight?.find((x) => x.id === r)?.text
-                                  }`
-                              )
-                              .join(' | ') || '—'
-                          );
-                        case 'essay':
-                          return p.text || '—';
-                      }
-                    })()}
+                    <div className="min-w-0">
+                      <div className="font-heading text-base font-extrabold text-slate-900 dark:text-white">
+                        {idx + 1}. {q.prompt}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500">
+                        <span>
+                          {isPending
+                            ? 'بانتظار تصحيح المدرّس'
+                            : `الدرجة الموزونة: ${ans?.weightedScore ?? 0}`}
+                        </span>
+                        {q.unitTag && (
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] dark:bg-slate-800">
+                            {q.unitTag}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  {ans?.payload.type === 'essay' && ans.payload.attachmentDataUrl && (
-                    <img
-                      src={ans.payload.attachmentDataUrl}
-                      alt={ans.payload.attachmentName ?? 'مرفق المقالي'}
-                      className="mt-3 max-h-48 rounded-xl object-contain"
-                    />
+
+                  {isCollapsed ? (
+                    <ChevronDown className="h-5 w-5 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronUp className="h-5 w-5 shrink-0 text-slate-400" />
                   )}
-                </div>
+                </button>
 
-                {ans?.graderFeedback && (
-                  <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                    <span className="font-extrabold">ملاحظة المدرّس: </span>
-                    {ans.graderFeedback}
-                  </div>
-                )}
+                {/* Accordion Body */}
+                {!isCollapsed && (
+                  <div className="space-y-4 border-t border-slate-100 px-5 pt-4 pb-6 dark:border-slate-800">
+                    {q.imageUrl && (
+                      <img
+                        src={q.imageUrl}
+                        alt="صورة السؤال"
+                        className="max-h-72 rounded-2xl border border-slate-200 object-contain dark:border-slate-700"
+                      />
+                    )}
+                    {q.mathLatex && <MathBlock latex={q.mathLatex} />}
+                    {q.codeSnippet && (
+                      <pre className="code-block overflow-x-auto rounded-2xl bg-slate-900 p-4 text-xs text-slate-100">
+                        <code>{q.codeSnippet}</code>
+                      </pre>
+                    )}
 
-                {key && (
-                  <div className="mt-3 rounded-xl border border-emerald-200 bg-[#CBEFD0]/45 p-3.5 text-xs text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
-                    {key.correctAnswer !== null && (
-                      <div className="font-extrabold">
-                        الإجابة الصحيحة:{' '}
-                        {q.questionType === 'single_choice'
-                          ? q.options?.find((o) => o.id === key.correctAnswer)?.text
-                          : q.questionType === 'true_false'
-                            ? key.correctAnswer
-                              ? 'صح'
-                              : 'خطأ'
-                            : Array.isArray(key.correctAnswer)
-                              ? key.correctAnswer
-                                  .map((id) => q.options?.find((o) => o.id === id)?.text)
-                                  .join(' ، ')
-                              : typeof key.correctAnswer === 'object'
-                                ? 'تم التحقق وفق أزواج التوصيل المعتمدة'
-                                : String(key.correctAnswer)}
+                    {/* 2x2 Option Grid with A/B/C/D Circular Badges for Single/Multiple Choice */}
+                    {(q.questionType === 'single_choice' || q.questionType === 'multiple_choice') &&
+                      q.options && (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          {q.options.map((opt, optIdx) => {
+                            const letter = optionLetters[optIdx] ?? String(optIdx + 1);
+                            const studentPicked =
+                              ans?.payload.type === 'single_choice'
+                                ? ans.payload.optionId === opt.id
+                                : ans?.payload.type === 'multiple_choice'
+                                  ? ans.payload.optionIds.includes(opt.id)
+                                  : false;
+                            const isRightOption =
+                              key &&
+                              (Array.isArray(key.correctAnswer)
+                                ? key.correctAnswer.includes(opt.id)
+                                : key.correctAnswer === opt.id);
+
+                            const cardCls = isRightOption
+                              ? 'border-emerald-400 bg-emerald-50/80 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
+                              : studentPicked && !isRightOption
+                                ? 'border-rose-400 bg-rose-50/80 text-rose-950 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200'
+                                : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300';
+
+                            const badgeCls = isRightOption
+                              ? 'bg-[#10B981] text-white'
+                              : studentPicked && !isRightOption
+                                ? 'bg-rose-500 text-white'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+
+                            return (
+                              <div
+                                key={opt.id}
+                                className={`flex items-center justify-between gap-3 rounded-2xl border-2 px-4 py-3.5 text-sm font-bold ${cardCls}`}
+                              >
+                                <div className="flex items-center gap-3">
+                                  <span
+                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-black ${badgeCls}`}
+                                  >
+                                    {letter}
+                                  </span>
+                                  <span>{opt.text}</span>
+                                </div>
+                                {isRightOption && (
+                                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                                )}
+                                {studentPicked && !isRightOption && (
+                                  <XCircle className="h-5 w-5 shrink-0 text-rose-500" />
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                    {/* Other Question Types Summary Box */}
+                    {q.questionType !== 'single_choice' && q.questionType !== 'multiple_choice' && (
+                      <div className="rounded-2xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60">
+                        <div className="text-xs font-bold text-slate-500">إجابتك:</div>
+                        <div className="mt-1 font-bold text-slate-900 dark:text-white">
+                          {(() => {
+                            if (!ans) return 'لم تُجب';
+                            const p = ans.payload;
+                            if (p.type === 'true_false')
+                              return p.value === true ? 'صح ✓' : p.value === false ? 'خطأ ✗' : '—';
+                            if (p.type === 'fill_blank') return p.text || '—';
+                            if (p.type === 'matching')
+                              return (
+                                Object.entries(p.pairs)
+                                  .map(
+                                    ([l, r]) =>
+                                      `${q.matchingLeft?.find((x) => x.id === l)?.text} ← ${
+                                        q.matchingRight?.find((x) => x.id === r)?.text
+                                      }`
+                                  )
+                                  .join(' | ') || '—'
+                              );
+                            if (p.type === 'essay') return p.text || '—';
+                            return '—';
+                          })()}
+                        </div>
+                        {ans?.payload.type === 'essay' && ans.payload.attachmentDataUrl && (
+                          <img
+                            src={ans.payload.attachmentDataUrl}
+                            alt={ans.payload.attachmentName ?? 'مرفق المقالي'}
+                            className="mt-3 max-h-48 rounded-xl object-contain"
+                          />
+                        )}
                       </div>
                     )}
-                    {key.explanation && <div className="mt-1 font-medium">{key.explanation}</div>}
+
+                    {ans?.graderFeedback && (
+                      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                        <span className="font-extrabold">ملاحظة المدرّس: </span>
+                        {ans.graderFeedback}
+                      </div>
+                    )}
+
+                    {key?.explanation && (
+                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
+                        <span className="font-extrabold">الشرح: </span>
+                        {key.explanation}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -191,7 +426,9 @@ export const ResultsPage: React.FC = () => {
     );
   }
 
-  // Results List View
+  // =========================================================================
+  // 2. Results List View (/results)
+  // =========================================================================
   const myAttempts = attempts.filter((a) => a.userId === currentUser?.userId);
 
   return (
@@ -201,24 +438,28 @@ export const ResultsPage: React.FC = () => {
           نتائجي ومحاولاتي
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          تابع درجاتك وراجع إجاباتك وشروحات الأسئلة بعد التسليم.
+          اضغط على أي محاولة لعرض بطاقة النتيجة التفصيلية ومراجعة كل سؤال وإجابته.
         </p>
       </div>
 
       {myAttempts.length === 0 ? (
         <div className="app-card rounded-3xl p-10 text-center text-sm text-slate-500">
-          لم تخض أي اختبار بعد. ابدأ من المواد الدراسية في الرئيسية!
+          لم تخض أي اختبار بعد. ابدأ من مجلدات المواد في الرئيسية!
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3.5">
           {myAttempts.map((att) => {
             const exam = exams.find((e) => e.id === att.examId);
+            const pct =
+              att.score !== null && att.maxScore > 0
+                ? Math.round((att.score / att.maxScore) * 100)
+                : null;
             return (
               <div
                 key={att.id}
-                className="app-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5"
+                className="app-card app-card-hover flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5"
               >
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-3.5">
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EAF4FF] text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300">
                     <FileCheck2 className="h-6 w-6" />
                   </div>
@@ -242,7 +483,7 @@ export const ResultsPage: React.FC = () => {
                       ) : (
                         <span className="inline-flex items-center gap-1 font-bold text-emerald-600">
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          مكتمل ومصحح
+                          مكتمل ({pct}%)
                         </span>
                       )}
                     </div>
@@ -258,16 +499,16 @@ export const ResultsPage: React.FC = () => {
                   {att.status === 'in_progress' ? (
                     <Link
                       to={`/exam/${att.examId}`}
-                      className="touch-target inline-flex items-center rounded-xl bg-[#1F8A4C] px-4 py-2 text-xs font-extrabold text-white"
+                      className="touch-target inline-flex items-center rounded-xl bg-[#1F8A4C] px-5 py-2.5 text-xs font-extrabold text-white"
                     >
-                      استكمال
+                      استكمال الاختبار
                     </Link>
                   ) : (
                     <Link
                       to={`/results/${att.id}`}
-                      className="touch-target inline-flex items-center rounded-xl bg-[#EAF4FF] px-4 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:bg-blue-950/50 dark:text-blue-300"
+                      className="touch-target inline-flex items-center rounded-xl bg-[#0080FF] px-5 py-2.5 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
                     >
-                      مراجعة الإجابات
+                      عرض النتيجة والمراجعة
                     </Link>
                   )}
                 </div>

@@ -261,6 +261,7 @@ export const SEED_QUESTIONS: StudentQuestion[] = [
       { id: 'd', text: 'لا يطبع شيئاً' },
     ],
     rawPoints: 2,
+    unitTag: 'الوراثة وتعدد الأشكال',
     sortOrder: 1,
   },
   {
@@ -275,6 +276,7 @@ export const SEED_QUESTIONS: StudentQuestion[] = [
       { id: 'd', text: 'المتغيرات داخل Interface تكون public static final تلقائياً' },
     ],
     rawPoints: 2,
+    unitTag: 'الواجهات (Interfaces)',
     sortOrder: 2,
   },
   {
@@ -283,6 +285,7 @@ export const SEED_QUESTIONS: StudentQuestion[] = [
     questionType: 'true_false',
     prompt: 'في لغة Java، يمكن للفئة (Class) أن ترث (extends) من أكثر من فئة أب في نفس الوقت.',
     rawPoints: 1,
+    unitTag: 'الوراثة وتعدد الأشكال',
     sortOrder: 3,
   },
   {
@@ -291,6 +294,7 @@ export const SEED_QUESTIONS: StudentQuestion[] = [
     questionType: 'fill_blank',
     prompt: 'الكلمة المحجوزة المستخدمة في Java لمنع وراثة فئة (Class) هي ________.',
     rawPoints: 1,
+    unitTag: 'أسئلة الكويزات',
     sortOrder: 4,
   },
   {
@@ -309,6 +313,7 @@ export const SEED_QUESTIONS: StudentQuestion[] = [
       { id: 'r3', text: 'تنفيذ نفس الدالة بسلوك مختلف حسب نوع الكائن الفعلي' },
     ],
     rawPoints: 2,
+    unitTag: 'أسئلة الكويزات',
     sortOrder: 5,
   },
   {
@@ -317,6 +322,7 @@ export const SEED_QUESTIONS: StudentQuestion[] = [
     questionType: 'essay',
     prompt: 'اشرح باختصار الفرق بين Overloading و Overriding مع مثال برمجي بسيط (يمكنك إرفاق صورة للحل إن أردت).',
     rawPoints: 4,
+    unitTag: 'أسئلة مقالية',
     sortOrder: 6,
   },
   // Equal-weight 7.5/10 demo exam questions
@@ -334,6 +340,7 @@ export const SEED_QUESTIONS: StudentQuestion[] = [
       { id: 'd', text: 'CROSS' },
     ],
     rawPoints: 2,
+    unitTag: 'الوراثة وتعدد الأشكال',
     sortOrder: 1,
   },
   {
@@ -358,6 +365,7 @@ export const SEED_QUESTIONS: StudentQuestion[] = [
       { id: 'd', text: 'p → q' },
     ],
     rawPoints: 2,
+    unitTag: 'الوراثة وتعدد الأشكال',
     sortOrder: 1,
   },
   {
@@ -367,6 +375,7 @@ export const SEED_QUESTIONS: StudentQuestion[] = [
     prompt: 'عدد المجموعات الجزئية لمجموعة تحتوي على 4 عناصر يساوي 16 مجموعة جزئية.',
     mathLatex: '|P(A)| = 2^4 = 16',
     rawPoints: 2,
+    unitTag: 'الواجهات (Interfaces)',
     sortOrder: 2,
   },
   // Human rights
@@ -376,6 +385,7 @@ export const SEED_QUESTIONS: StudentQuestion[] = [
     questionType: 'true_false',
     prompt: 'صدر الإعلان العالمي لحقوق الإنسان عن الجمعية العامة للأمم المتحدة عام 1948.',
     rawPoints: 2,
+    unitTag: 'الوراثة وتعدد الأشكال',
     sortOrder: 1,
   },
 ];
