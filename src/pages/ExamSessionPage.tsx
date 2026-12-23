@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -71,8 +73,9 @@ export const ExamSessionPage: React.FC = () => {
   >({});
   const [syncState, setSyncState] = useState<SyncState>('saved');
   const [lastSavedTime, setLastSavedTime] = useState<string>(() =>
-    new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
+    new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   );
+  const [justSavedFeedback, setJustSavedFeedback] = useState(false);
   const [simulateOffline, setSimulateOffline] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -173,7 +176,11 @@ export const ExamSessionPage: React.FC = () => {
         dirtyRef.current = false;
         setSyncState('saved');
         setLastSavedTime(
-          new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
+          new Date().toLocaleTimeString('ar-EG', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
         );
       } else {
         setSyncState('error');
@@ -275,6 +282,20 @@ export const ExamSessionPage: React.FC = () => {
     }
   };
 
+  const handleManualSave = () => {
+    if (attemptId) {
+      try {
+        localStorage.setItem(`eelu_draft_${attemptId}`, JSON.stringify(latestAnswersRef.current));
+        localStorage.setItem(`eelu_idx_${attemptId}`, String(currentIndex));
+      } catch {
+        // Ignore
+      }
+    }
+    syncNow(true);
+    setJustSavedFeedback(true);
+    window.setTimeout(() => setJustSavedFeedback(false), 2200);
+  };
+
   const handleSaveAndExit = () => {
     syncNow(true);
     if (attemptId) {
@@ -351,13 +372,24 @@ export const ExamSessionPage: React.FC = () => {
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto max-w-5xl px-4 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Right: Exam Title & Student Name */}
-            <div>
-              <h1 className="font-heading text-base font-black text-slate-900 sm:text-lg dark:text-white">
-                {exam.title}
-              </h1>
-              <div className="text-xs font-semibold text-slate-500">
-                {currentUser?.fullName ?? 'طالب'}
+            {/* Right: Subtle Back Button + Exam Title & Student Name */}
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleSaveAndExit}
+                title="العودة للرئيسية (مع حفظ التقدم)"
+                aria-label="العودة للرئيسية"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                <ArrowRight className="h-4 w-4" />
+              </button>
+              <div>
+                <h1 className="font-heading text-base font-black text-slate-900 sm:text-lg dark:text-white">
+                  {exam.title}
+                </h1>
+                <div className="text-xs font-semibold text-slate-500">
+                  {currentUser?.fullName ?? 'طالب'}
+                </div>
               </div>
             </div>
 
@@ -378,11 +410,24 @@ export const ExamSessionPage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={handleSaveAndExit}
-                className="touch-target inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                onClick={handleManualSave}
+                className={`touch-target inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-extrabold transition ${
+                  justSavedFeedback
+                    ? 'border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                }`}
               >
-                <Save className="h-3.5 w-3.5 text-[#0080FF]" />
-                <span>حفظ التقدم</span>
+                {justSavedFeedback ? (
+                  <>
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>تم الحفظ</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="h-3.5 w-3.5 text-[#0080FF]" />
+                    <span>حفظ التقدم</span>
+                  </>
+                )}
               </button>
 
               <button
@@ -431,16 +476,18 @@ export const ExamSessionPage: React.FC = () => {
                 style={{ width: `${Math.max(progressPct, 3)}%` }}
               />
             </div>
-            <span className="shrink-0 text-[11px] font-bold text-slate-400">
+            <span className="shrink-0 text-[11px] font-bold text-slate-500 dark:text-slate-400">
               {syncState === 'offline_local' ? (
                 <span className="inline-flex items-center gap-1 text-amber-600">
                   <CloudOff className="h-3 w-3" />
-                  محفوظ على جهازك (بدون نت)
+                  محفوظ على جهازك (بدون نت) — {lastSavedTime}
                 </span>
               ) : syncState === 'syncing' ? (
                 'جاري الحفظ...'
               ) : (
-                `تم الحفظ ${lastSavedTime}`
+                <span className={justSavedFeedback ? 'text-emerald-600 dark:text-emerald-400' : ''}>
+                  آخر حفظ: {lastSavedTime}
+                </span>
               )}
             </span>
           </div>
