@@ -1,17 +1,15 @@
-import React, { useMemo, useRef, useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   BookOpen,
   ClipboardCheck,
-  Clock,
   GraduationCap,
   Home,
   LogOut,
   MessageSquare,
   MessageSquareWarning,
   Moon,
-  Search,
   ShieldCheck,
   Sparkles,
   User,
@@ -22,7 +20,15 @@ import { ACADEMIC_YEARS } from '../data/seedData';
 
 const RadiatingSunIcon: React.FC = () => (
   <svg viewBox="0 0 28 28" className="h-6 w-6 text-[#FFE866]" fill="none" aria-hidden="true">
-    <circle cx="14" cy="14" r="5.2" stroke="currentColor" strokeWidth="2.4" fill="#FFE866" fillOpacity="0.25" />
+    <circle
+      cx="14"
+      cy="14"
+      r="5.2"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      fill="#FFE866"
+      fillOpacity="0.25"
+    />
     <path
       d="M14 2.5V5.5M14 22.5V25.5M2.5 14H5.5M22.5 14H25.5M5.8 5.8L8 8M20 20L22.2 22.2M22.2 5.8L20 8M8 20L5.8 22.2"
       stroke="currentColor"
@@ -37,10 +43,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     currentUser,
     darkMode,
     toggleDarkMode,
-    searchQuery,
-    setSearchQuery,
-    folders,
-    exams,
     notifications,
     markAllNotificationsRead,
     signOut,
@@ -50,8 +52,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const navigate = useNavigate();
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [searchFocused, setSearchFocused] = useState(false);
-  const searchWrapRef = useRef<HTMLDivElement>(null);
+  const [isScrolled, setIsScrolled] = useState(false);
 
   const isExamScreen = location.pathname.startsWith('/exam/');
   const isAuthScreen = location.pathname === '/login' || location.pathname === '/register';
@@ -60,32 +61,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     ACADEMIC_YEARS.find((y) => y.id === currentUser?.academicYearId)?.shortLabel ?? 'الفرقة 2';
 
   useEffect(() => {
-    const onClickOutside = (e: MouseEvent) => {
-      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
-        setSearchFocused(false);
-      }
+    const onScroll = () => {
+      setIsScrolled(window.scrollY > 24);
     };
-    document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
-
-  const liveSearchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return { matchedFolders: [], matchedExams: [] };
-    const matchedFolders = folders
-      .filter(
-        (f) =>
-          !f.isArchived &&
-          (f.title.toLowerCase().includes(q) ||
-            f.code.toLowerCase().includes(q) ||
-            f.description.toLowerCase().includes(q))
-      )
-      .slice(0, 4);
-    const matchedExams = exams
-      .filter((e) => e.isPublished && e.title.toLowerCase().includes(q))
-      .slice(0, 4);
-    return { matchedFolders, matchedExams };
-  }, [searchQuery, folders, exams]);
 
   const navItems = currentUser
     ? [
@@ -105,13 +87,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   return (
     <div className="flex min-h-screen flex-col pb-20 md:pb-0">
-      {/* Bassthalk Electric Dodger-Blue Floating Pill Navbar */}
-      <header className="sticky top-0 z-40 px-2.5 pt-3 sm:px-6 sm:pt-4">
-        <div className="bassthalk-nav-shadow mx-auto flex min-h-[72px] max-w-7xl items-center justify-between gap-3 rounded-full bg-[#0080FF] px-4 py-2.5 text-white sm:px-7">
-          {/* Right: Mascot Brand + Theme Sun/Moon + Search Pill */}
+      {/* Floating Electric Blue Pill Navbar with Smooth Scroll-Shrink Animation */}
+      <header
+        className={`sticky top-0 z-40 px-2.5 transition-all duration-300 ease-out sm:px-6 ${
+          isScrolled ? 'pt-2' : 'pt-3.5 sm:pt-4'
+        }`}
+      >
+        <div
+          className={`bassthalk-nav-shadow mx-auto flex items-center justify-between gap-3 rounded-full bg-[#0080FF] text-white transition-all duration-300 ease-out ${
+            isScrolled
+              ? 'max-w-5xl min-h-[58px] px-4 py-1.5 sm:px-6'
+              : 'max-w-7xl min-h-[76px] px-4 py-3 sm:px-8'
+          }`}
+        >
+          {/* Right: Official Mascot Brand + Theme Sun/Moon */}
           <div className="flex items-center gap-3 sm:gap-4">
             <Link to="/" className="transition hover:opacity-95">
-              <EeluMascotLogo theme="on-blue" size="md" />
+              <EeluMascotLogo theme="on-blue" size={isScrolled ? 'sm' : 'md'} />
             </Link>
 
             <button
@@ -119,87 +111,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               onClick={toggleDarkMode}
               title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
               aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
-              className="touch-target flex h-10 w-10 items-center justify-center rounded-full bg-white/10 transition hover:scale-105 hover:bg-white/20"
+              className={`touch-target flex items-center justify-center rounded-full bg-white/10 transition-all duration-300 hover:scale-105 hover:bg-white/20 ${
+                isScrolled ? 'h-9 w-9' : 'h-10 w-10'
+              }`}
             >
               {darkMode ? <Moon className="h-5 w-5 text-[#FFE866]" /> : <RadiatingSunIcon />}
             </button>
-
-            {/* Search Pill with Instant Dropdown */}
-            <div ref={searchWrapRef} className="relative hidden lg:block">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600" />
-              <input
-                type="search"
-                value={searchQuery}
-                onFocus={() => setSearchFocused(true)}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setSearchFocused(true);
-                }}
-                placeholder="ابحث في الموقع..."
-                className="w-56 rounded-full bg-[#DCE8F8] py-2 pr-4 pl-9 text-sm font-medium text-slate-900 placeholder:text-slate-600 transition focus:w-68 focus:bg-white focus:outline-none focus:ring-2 focus:ring-white"
-              />
-
-              {searchFocused && searchQuery.trim().length > 0 && (
-                <div className="absolute right-0 mt-2.5 w-80 rounded-2xl border border-slate-200 bg-white p-3 text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-white">
-                  {liveSearchResults.matchedFolders.length === 0 &&
-                  liveSearchResults.matchedExams.length === 0 ? (
-                    <div className="py-4 text-center text-xs text-slate-500">
-                      لا توجد نتائج مطابقة لـ «{searchQuery}»
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {liveSearchResults.matchedFolders.length > 0 && (
-                        <div>
-                          <div className="mb-1 px-2 text-[11px] font-bold text-slate-400">
-                            المواد الدراسية
-                          </div>
-                          {liveSearchResults.matchedFolders.map((f) => (
-                            <button
-                              key={f.id}
-                              type="button"
-                              onClick={() => {
-                                setSearchFocused(false);
-                                navigate(currentUser ? `/subjects/${f.id}` : '/login');
-                              }}
-                              className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-right text-xs font-bold hover:bg-blue-50 dark:hover:bg-slate-800"
-                            >
-                              <span>{f.title}</span>
-                              <span className="rounded-md bg-blue-100 px-2 py-0.5 text-[10px] text-[#0080FF] dark:bg-blue-950 dark:text-blue-300">
-                                {f.code}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {liveSearchResults.matchedExams.length > 0 && (
-                        <div>
-                          <div className="mb-1 px-2 text-[11px] font-bold text-slate-400">
-                            الاختبارات
-                          </div>
-                          {liveSearchResults.matchedExams.map((ex) => (
-                            <button
-                              key={ex.id}
-                              type="button"
-                              onClick={() => {
-                                setSearchFocused(false);
-                                navigate(currentUser ? `/subjects/${ex.folderId}` : '/login');
-                              }}
-                              className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-right text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-slate-800"
-                            >
-                              <span className="truncate">{ex.title}</span>
-                              <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-400">
-                                <Clock className="h-3 w-3" />
-                                {ex.durationMinutes ? `${ex.durationMinutes} د` : 'مفتوح'}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
           </div>
 
           {/* Center Nav Links (Desktop) */}
@@ -210,7 +127,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `rounded-full px-4 py-2 text-sm font-bold transition ${
+                  `rounded-full font-bold transition-all duration-300 ${
+                    isScrolled ? 'px-3.5 py-1.5 text-xs sm:text-sm' : 'px-4 py-2 text-sm'
+                  } ${
                     isActive
                       ? 'bg-white text-[#0080FF] shadow-sm'
                       : 'text-white hover:bg-white/15'
@@ -224,7 +143,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <NavLink
                 to="/welcome"
                 className={({ isActive }) =>
-                  `rounded-full px-3.5 py-2 text-sm font-bold transition ${
+                  `rounded-full font-bold transition-all duration-300 ${
+                    isScrolled ? 'px-3 py-1.5 text-xs sm:text-sm' : 'px-3.5 py-2 text-sm'
+                  } ${
                     isActive
                       ? 'bg-white text-[#0080FF] shadow-sm'
                       : 'text-blue-100 hover:bg-white/15 hover:text-white'
@@ -238,7 +159,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <NavLink
                 to="/admin"
                 className={({ isActive }) =>
-                  `flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-extrabold transition ${
+                  `flex items-center gap-1.5 rounded-full font-extrabold transition-all duration-300 ${
+                    isScrolled ? 'px-3.5 py-1.5 text-xs sm:text-sm' : 'px-4 py-2 text-sm'
+                  } ${
                     isActive
                       ? 'bg-[#4BF7A1] text-[#0E335D] shadow-sm'
                       : 'bg-[#0E335D]/70 text-[#4BF7A1] hover:bg-[#0E335D]'
@@ -277,7 +200,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     setNotifOpen((v) => !v);
                     setProfileMenuOpen(false);
                   }}
-                  className="touch-target relative flex h-10 w-10 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25"
+                  className={`touch-target relative flex items-center justify-center rounded-full bg-white/15 transition-all duration-300 hover:bg-white/25 ${
+                    isScrolled ? 'h-9 w-9' : 'h-10 w-10'
+                  }`}
                   aria-label="الإشعارات"
                 >
                   <Bell className="h-4 w-4" />
@@ -338,7 +263,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     setProfileMenuOpen((v) => !v);
                     setNotifOpen(false);
                   }}
-                  className="touch-target flex items-center gap-2 rounded-full bg-[#0E335D] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#092342] sm:text-sm"
+                  className={`touch-target flex items-center gap-2 rounded-full bg-[#0E335D] font-bold text-white shadow-sm transition-all duration-300 hover:bg-[#092342] ${
+                    isScrolled ? 'px-3.5 py-1.5 text-xs' : 'px-4 py-2 text-xs sm:text-sm'
+                  }`}
                 >
                   <span className="h-2 w-2 rounded-full bg-[#4BF7A1]" />
                   <span className="max-w-[130px] truncate">
@@ -423,7 +350,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Main Content */}
       <main className="flex-1">{children}</main>
 
-      {/* Bassthalk-Style Clean Footer */}
+      {/* Clean Footer */}
       <footer className="mt-16 border-t border-slate-200/80 bg-white px-6 pt-12 pb-24 md:px-14 md:pb-12 dark:border-slate-800 dark:bg-[#0D1526]">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-10 md:flex-row md:items-center">
           <div className="space-y-4 md:w-1/2">
@@ -433,7 +360,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               مع حفظ تلقائي للإجابات وتصحيح فوري عادل.
             </p>
             <div className="text-xs font-extrabold text-slate-900 dark:text-slate-200">
-              جميع الحقوق محفوظة © 2026 — EELU Exams
+              جميع الحقوق محفوظة © 2026 — EELU EXAMS
             </div>
           </div>
 
@@ -489,7 +416,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
       </footer>
 
-      {/* Floating Bassthalk Support Pill Button (Bottom-Left) */}
+      {/* Floating Support Pill Button (Bottom-Left) */}
       <Link
         to={currentUser ? '/tickets' : '/login'}
         className="touch-target fixed bottom-20 left-4 z-30 flex items-center gap-2.5 rounded-full bg-[#0E64D2] px-5 py-3 text-sm font-bold text-white shadow-[0_10px_25px_rgba(0,100,210,0.42)] transition hover:scale-105 hover:bg-[#0080FF] md:bottom-6 md:left-6"
