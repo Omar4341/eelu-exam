@@ -152,6 +152,15 @@ interface AppContextValue {
     role: UserRole;
     academicYearId: number | null;
   }) => { ok: boolean; error?: string };
+  updateUserProfile: (
+    userId: string,
+    patch: {
+      fullName?: string;
+      email?: string;
+      academicYearId?: number | null;
+      role?: UserRole;
+    }
+  ) => void;
   createFolder: (folder: Omit<Folder, 'id'>) => void;
   updateFolder: (folderId: string, patch: Partial<Omit<Folder, 'id'>>) => void;
   updateFolderCover: (folderId: string, coverImageUrl: string | undefined) => void;
@@ -724,6 +733,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
+  const updateUserProfile = useCallback(
+    (
+      userId: string,
+      patch: {
+        fullName?: string;
+        email?: string;
+        academicYearId?: number | null;
+        role?: UserRole;
+      }
+    ) => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') {
+        return;
+      }
+      commitState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.userId === userId
+            ? {
+                ...u,
+                ...(patch.fullName !== undefined ? { fullName: patch.fullName.trim() || u.fullName } : {}),
+                ...(patch.email !== undefined ? { email: patch.email.trim().toLowerCase() || u.email } : {}),
+                ...(patch.academicYearId !== undefined ? { academicYearId: patch.academicYearId } : {}),
+                ...(patch.role !== undefined ? { role: patch.role } : {}),
+              }
+            : u
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'USER_PROFILE_UPDATED',
+          'user',
+          userId,
+          `تحديث بيانات بروفايل المستخدم إدارياً`
+        ),
+      }));
+    },
+    [commitState]
+  );
+
   const createFolder = useCallback(
     (folder: Omit<Folder, 'id'>) => {
       if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
@@ -1209,11 +1256,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ],
       };
 
-      commitState((prev) => ({
-        ...prev,
-        tickets: [newTicket, ...prev.tickets],
-        auditLogs: appendAudit(prev, 'TICKET_CREATED', 'ticket', newTicket.id, `تذكرة جديدة: ${subject}`),
-      }));
+      commitState((prev) => {
+        const adminNotifs: AppNotification[] = prev.users
+          .filter((u) => u.role === 'admin' && u.userId !== actor.userId)
+          .map((adm) => ({
+            id: `ntf-${Date.now()}-${adm.userId}`,
+            userId: adm.userId,
+            title: `شكوى جديدة من ${actor.fullName}`,
+            body: subject,
+            link: '/tickets',
+            isRead: false,
+            createdAt: now,
+          }));
+
+        return {
+          ...prev,
+          tickets: [newTicket, ...prev.tickets],
+          notifications: [...adminNotifs, ...prev.notifications],
+          auditLogs: appendAudit(prev, 'TICKET_CREATED', 'ticket', newTicket.id, `تذكرة جديدة: ${subject}`),
+        };
+      });
       return { ok: true };
     },
     [commitState]
@@ -1330,6 +1392,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     announcement: state.announcement ?? null,
     setAnnouncement,
     addUser,
+    updateUserProfile,
     createFolder,
     updateFolder,
     updateFolderCover,

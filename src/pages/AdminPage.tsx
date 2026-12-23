@@ -12,15 +12,14 @@ import {
   FolderPlus,
   Image as ImageIcon,
   Mail,
-  MessageSquare,
   Plus,
   Search,
-  Send,
   Shield,
   ShieldAlert,
   Sparkles,
   Trash2,
   Upload,
+  User,
   UserPlus,
   Users,
   X,
@@ -28,12 +27,13 @@ import {
 import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import { AdminSocTab } from '../components/admin/AdminSocTab';
 import { AdminTestsTab } from '../components/admin/AdminTestsTab';
+import { AdminUserProfileModal } from '../components/admin/AdminUserProfileModal';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
 import { isAllowedImageUpload } from '../lib/grading';
-import type { Folder, ResourceType, TicketStatus, UserRole } from '../types/domain';
+import type { Folder, ResourceType, UserRole } from '../types/domain';
 
-type AdminTab = 'overview' | 'folders' | 'tests' | 'grading' | 'tickets' | 'users' | 'soc';
+type AdminTab = 'overview' | 'folders' | 'tests' | 'grading' | 'users' | 'soc';
 
 export const AdminPage: React.FC = () => {
   const {
@@ -43,14 +43,12 @@ export const AdminPage: React.FC = () => {
     exams,
     attempts,
     users,
-    tickets,
     getQuestionsForExam,
     createFolder,
     updateFolder,
     updateFolderCover,
     addFolderResource,
     gradeEssayAnswer,
-    replyToTicket,
     updateAcademicYear,
     updateUserRole,
     addUser,
@@ -87,15 +85,10 @@ export const AdminPage: React.FC = () => {
     Record<string, { score: string; feedback: string; reason: string }>
   >({});
 
-  // Tickets Tab State (Image 7)
-  const [ticketStatusFilter, setTicketStatusFilter] = useState<'all' | TicketStatus>('all');
-  const [replyingTicketId, setReplyingTicketId] = useState<string | null>(null);
-  const [replyBody, setReplyBody] = useState('');
-  const [replyStatus, setReplyStatus] = useState<TicketStatus>('replied');
-
-  // Users Tab State (Image 8)
+  // Users Tab State (Image 8) + Full Profile Modal
   const [userSearch, setUserSearch] = useState('');
   const [userYearFilter, setUserYearFilter] = useState<number>(0);
+  const [inspectingUserId, setInspectingUserId] = useState<string | null>(null);
   const [addUserModalOpen, setAddUserModalOpen] = useState(false);
   const [newUserName, setNewUserName] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
@@ -160,17 +153,9 @@ export const AdminPage: React.FC = () => {
     [attempts]
   );
 
-  const openTicketsCount = useMemo(
-    () => tickets.filter((t) => t.status === 'open').length,
-    [tickets]
-  );
-
-  const filteredTickets = useMemo(
-    () =>
-      tickets.filter(
-        (t) => ticketStatusFilter === 'all' || t.status === ticketStatusFilter
-      ),
-    [tickets, ticketStatusFilter]
+  const inspectingUser = useMemo(
+    () => users.find((u) => u.userId === inspectingUserId) ?? null,
+    [users, inspectingUserId]
   );
 
   const filteredUsers = useMemo(() => {
@@ -299,7 +284,6 @@ export const AdminPage: React.FC = () => {
     { id: 'folders', label: 'المجلدات', icon: FolderIcon },
     { id: 'tests', label: 'الاختبارات', icon: FileText },
     { id: 'grading', label: 'التصحيح', icon: FileCheck2, badge: pendingEssayCount },
-    { id: 'tickets', label: 'الطلبات', icon: MessageSquare, badge: openTicketsCount },
     { id: 'users', label: 'المستخدمون', icon: Users },
     { id: 'soc', label: 'SOC', icon: Shield, accent: true },
   ];
@@ -661,124 +645,7 @@ export const AdminPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 5: Student Contact Requests / Tickets (Image 7) */}
-      {tab === 'tickets' && (
-        <div className="space-y-5">
-          <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-3xl p-5">
-            <div>
-              <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
-                طلبات تواصل الطلبة
-              </h2>
-              <p className="text-xs font-semibold text-slate-500">{filteredTickets.length} طلب</p>
-            </div>
-
-            <select
-              value={ticketStatusFilter}
-              onChange={(e) => setTicketStatusFilter(e.target.value as typeof ticketStatusFilter)}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-extrabold dark:border-slate-700 dark:bg-slate-900"
-            >
-              <option value="all">كل الطلبات</option>
-              <option value="open">مفتوحة</option>
-              <option value="replied">تم الرد</option>
-              <option value="closed">مغلقة</option>
-            </select>
-          </div>
-
-          <div className="app-card overflow-hidden rounded-3xl">
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-slate-50 text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
-                  <tr>
-                    <th className="p-3.5 font-extrabold">الطالب</th>
-                    <th className="p-3.5 font-extrabold">الاختبار</th>
-                    <th className="p-3.5 font-extrabold">الرسالة</th>
-                    <th className="p-3.5 font-extrabold">الصورة</th>
-                    <th className="p-3.5 font-extrabold">التاريخ</th>
-                    <th className="p-3.5 font-extrabold">الحالة</th>
-                    <th className="p-3.5 font-extrabold">الإجراءات</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredTickets.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="p-10 text-center text-sm text-slate-400">
-                        لا توجد طلبات
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredTickets.map((t) => {
-                      const exam = exams.find((e) => e.id === t.relatedExamId);
-                      const firstMsg = t.messages[0];
-                      return (
-                        <tr key={t.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                          <td className="p-3.5 font-bold text-slate-900 dark:text-white">
-                            {t.studentName}
-                          </td>
-                          <td className="p-3.5 text-slate-500">{exam?.title ?? 'عام'}</td>
-                          <td className="max-w-xs p-3.5">
-                            <div className="font-bold text-slate-900 dark:text-white">{t.subject}</div>
-                            <div className="line-clamp-1 text-slate-500">{firstMsg?.body}</div>
-                          </td>
-                          <td className="p-3.5">
-                            {firstMsg?.attachmentDataUrl ? (
-                              <a
-                                href={firstMsg.attachmentDataUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="font-bold text-[#0080FF] hover:underline"
-                              >
-                                عرض المرفق
-                              </a>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="p-3.5 text-slate-500">
-                            {new Date(t.createdAt).toLocaleDateString('ar-EG')}
-                          </td>
-                          <td className="p-3.5">
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 font-extrabold ${
-                                t.status === 'open'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : t.status === 'replied'
-                                    ? 'bg-emerald-100 text-emerald-700'
-                                    : 'bg-slate-100 text-slate-500'
-                              }`}
-                            >
-                              {t.status === 'open'
-                                ? 'مفتوحة'
-                                : t.status === 'replied'
-                                  ? 'تم الرد'
-                                  : 'مغلقة'}
-                            </span>
-                          </td>
-                          <td className="p-3.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReplyingTicketId(t.id);
-                                setReplyBody('');
-                                setReplyStatus('replied');
-                              }}
-                              className="inline-flex items-center gap-1 rounded-xl bg-[#0080FF] px-3 py-1.5 font-extrabold text-white hover:bg-[#0861C5]"
-                            >
-                              <Send className="h-3.5 w-3.5" />
-                              رد
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 6: User & Role Management (Image 8) */}
+      {/* TAB 5: User & Role Management (Image 8 + Full Student Profile Modal) */}
       {tab === 'users' && (
         <div className="space-y-5">
           <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-3xl p-5">
@@ -880,26 +747,37 @@ export const AdminPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="p-3.5">
-                        {u.userId === currentUser.userId ? (
-                          <span className="text-[11px] font-bold text-slate-400">حسابك الحالي</span>
-                        ) : u.role === 'admin' ? (
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => updateUserRole(u.userId, 'student')}
-                            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-1.5 font-extrabold text-rose-600 hover:bg-rose-600 hover:text-white"
+                            onClick={() => setInspectingUserId(u.userId)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
                           >
-                            إلغاء صلاحية الأدمن
+                            <User className="h-3.5 w-3.5" />
+                            البروفايل والتعديل
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => updateUserRole(u.userId, 'admin')}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E335D] px-3.5 py-1.5 font-extrabold text-white transition hover:bg-[#0080FF]"
-                          >
-                            <Crown className="h-3.5 w-3.5 text-[#FFE866]" />
-                            منح صلاحية أدمن
-                          </button>
-                        )}
+
+                          {u.userId === currentUser.userId ? (
+                            <span className="text-[11px] font-bold text-slate-400">حسابك الحالي</span>
+                          ) : u.role === 'admin' ? (
+                            <button
+                              type="button"
+                              onClick={() => updateUserRole(u.userId, 'student')}
+                              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 font-extrabold text-rose-600 hover:bg-rose-600 hover:text-white dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                            >
+                              إلغاء الأدمن
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => updateUserRole(u.userId, 'admin')}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E335D] px-3 py-1.5 font-extrabold text-white transition hover:bg-[#0080FF]"
+                            >
+                              <Crown className="h-3.5 w-3.5 text-[#FFE866]" />
+                              منح أدمن
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1045,53 +923,12 @@ export const AdminPage: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL: Reply to Ticket */}
-      {replyingTicketId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
-          <div className="app-card w-full max-w-md space-y-4 rounded-3xl p-6">
-            <div className="flex items-center justify-between">
-              <h3 className="font-heading text-base font-black">الرد على طلب الطالب</h3>
-              <button type="button" onClick={() => setReplyingTicketId(null)}>
-                <X className="h-4 w-4 text-slate-400" />
-              </button>
-            </div>
-            <textarea
-              rows={3}
-              value={replyBody}
-              onChange={(e) => setReplyBody(e.target.value)}
-              placeholder="اكتب ردك هنا (سيصل إشعار وإيميل للطالب)..."
-              className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-            />
-            <select
-              value={replyStatus}
-              onChange={(e) => setReplyStatus(e.target.value as TicketStatus)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-            >
-              <option value="replied">تم الرد</option>
-              <option value="closed">إغلاق الطلب</option>
-            </select>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setReplyingTicketId(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!replyBody.trim()) return;
-                  replyToTicket(replyingTicketId, replyBody.trim(), replyStatus);
-                  setReplyingTicketId(null);
-                }}
-                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white"
-              >
-                إرسال الرد
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* MODAL: Full Student Profile Inspector & Editor */}
+      {inspectingUser && (
+        <AdminUserProfileModal
+          user={inspectingUser}
+          onClose={() => setInspectingUserId(null)}
+        />
       )}
 
       {/* MODAL: Add User */}

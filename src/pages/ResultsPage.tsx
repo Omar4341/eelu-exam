@@ -1,19 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Code2,
+  Database,
   FileCheck2,
   FileText,
   Home,
   Hourglass,
   Languages,
+  Layers,
   LayoutGrid,
   MessageSquare,
+  Network,
   RotateCcw,
+  Sigma,
   Sparkles,
   Target,
   Trophy,
@@ -23,7 +29,54 @@ import {
 import { MathBlock } from '../components/MathBlock';
 import { useApp } from '../context/AppContext';
 import { translateText } from '../lib/translate';
-import type { AttemptAnswer, QuestionKey, StudentQuestion } from '../types/domain';
+import type { AttemptAnswer, Folder, QuestionKey, StudentQuestion } from '../types/domain';
+
+const FOLDER_VISUALS: Record<
+  Folder['icon'],
+  {
+    icon: React.FC<{ className?: string }>;
+    tile: string;
+    border: string;
+    badge: string;
+  }
+> = {
+  code: {
+    icon: Code2,
+    tile: 'bg-gradient-to-br from-[#0080FF] to-[#0861C5] text-white shadow-blue-500/25',
+    border: 'border-r-[#0080FF]',
+    badge: 'bg-blue-50 text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300',
+  },
+  database: {
+    icon: Database,
+    tile: 'bg-gradient-to-br from-[#7C3AED] to-[#4F46E5] text-white shadow-purple-500/25',
+    border: 'border-r-purple-500',
+    badge: 'bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300',
+  },
+  sigma: {
+    icon: Sigma,
+    tile: 'bg-gradient-to-br from-[#10B981] to-[#059669] text-white shadow-emerald-500/25',
+    border: 'border-r-emerald-500',
+    badge: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+  },
+  book: {
+    icon: BookOpen,
+    tile: 'bg-gradient-to-br from-[#F59E0B] to-[#D97706] text-white shadow-amber-500/25',
+    border: 'border-r-amber-500',
+    badge: 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
+  },
+  network: {
+    icon: Network,
+    tile: 'bg-gradient-to-br from-[#06B6D4] to-[#0284C7] text-white shadow-cyan-500/25',
+    border: 'border-r-cyan-500',
+    badge: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300',
+  },
+  layers: {
+    icon: Layers,
+    tile: 'bg-gradient-to-br from-[#F43F5E] to-[#E11D48] text-white shadow-rose-500/25',
+    border: 'border-r-rose-500',
+    badge: 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
+  },
+};
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
@@ -94,7 +147,7 @@ function getShortCorrectAnswerLabel(q: StudentQuestion, key: QuestionKey | null)
 export const ResultsPage: React.FC = () => {
   const { attemptId } = useParams<{ attemptId?: string }>();
   const navigate = useNavigate();
-  const { currentUser, isGuest, attempts, exams, getQuestionsForExam, getReviewKeyForAttempt } =
+  const { currentUser, isGuest, attempts, exams, folders, getQuestionsForExam, getReviewKeyForAttempt } =
     useApp();
   const [reviewFilter, setReviewFilter] = useState<'all' | 'correct' | 'wrong' | 'pending'>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -858,6 +911,9 @@ export const ResultsPage: React.FC = () => {
         <div className="space-y-3.5">
           {myAttempts.map((att) => {
             const exam = exams.find((e) => e.id === att.examId);
+            const folder = exam ? folders.find((f) => f.id === exam.folderId) : undefined;
+            const visual = folder ? FOLDER_VISUALS[folder.icon] : null;
+            const SubjectIcon = visual?.icon ?? FileCheck2;
             const pct =
               att.score !== null && att.maxScore > 0
                 ? Math.round((att.score / att.maxScore) * 100)
@@ -865,31 +921,59 @@ export const ResultsPage: React.FC = () => {
             return (
               <div
                 key={att.id}
-                className="app-card app-card-hover flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5"
+                className={`app-card app-card-hover flex flex-wrap items-center justify-between gap-4 rounded-2xl border-r-4 p-5 ${
+                  visual?.border ?? 'border-r-[#0080FF]'
+                }`}
               >
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EAF4FF] text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300">
-                    <FileCheck2 className="h-6 w-6" />
+                <div className="flex items-start gap-4">
+                  <div
+                    className={`flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl shadow-md ${
+                      visual?.tile ?? 'bg-[#EAF4FF] text-[#0080FF]'
+                    }`}
+                  >
+                    {folder?.coverImageUrl ? (
+                      <img
+                        src={folder.coverImageUrl}
+                        alt={folder.title}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <SubjectIcon className="h-6 w-6" />
+                    )}
                   </div>
                   <div>
+                    {folder && (
+                      <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-lg px-2.5 py-0.5 text-[11px] font-extrabold ${
+                            visual?.badge ?? 'bg-blue-50 text-[#0080FF]'
+                          }`}
+                        >
+                          {folder.title}
+                        </span>
+                        <span className="font-mono text-[11px] font-bold text-slate-400">
+                          {folder.code}
+                        </span>
+                      </div>
+                    )}
                     <div className="font-heading text-base font-extrabold text-slate-900 dark:text-white">
                       {exam?.title ?? 'اختبار'}
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                       <span>المحاولة #{att.attemptNumber}</span>
                       <span>•</span>
                       {att.status === 'in_progress' ? (
-                        <span className="inline-flex items-center gap-1 font-bold text-[#0080FF]">
+                        <span className="inline-flex items-center gap-1 font-bold text-[#0080FF] dark:text-[#48CFFF]">
                           <Clock className="h-3.5 w-3.5" />
                           قيد الحل
                         </span>
                       ) : att.needsManualGrading ? (
-                        <span className="inline-flex items-center gap-1 font-bold text-amber-600">
+                        <span className="inline-flex items-center gap-1 font-bold text-amber-600 dark:text-amber-400">
                           <Hourglass className="h-3.5 w-3.5" />
                           بانتظار تصحيح المقالي
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 font-bold text-emerald-600">
+                        <span className="inline-flex items-center gap-1 font-bold text-emerald-600 dark:text-emerald-400">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           مكتمل ({pct}%)
                         </span>

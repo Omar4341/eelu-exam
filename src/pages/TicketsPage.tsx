@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { Navigate } from 'react-router-dom';
 import { MessageSquarePlus, Send, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { isAllowedImageUpload } from '../lib/grading';
@@ -23,13 +22,16 @@ export const TicketsPage: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | TicketStatus>('all');
 
-  // Admin manages and replies to all tickets exclusively inside Admin Dashboard
-  if (currentUser?.role === 'admin') {
-    return <Navigate to="/admin?tab=tickets" replace />;
-  }
-
-  const visibleTickets = tickets.filter((t) => t.userId === currentUser?.userId);
+  const isAdmin = currentUser?.role === 'admin';
+  const baseTickets = isAdmin
+    ? tickets
+    : tickets.filter((t) => t.userId === currentUser?.userId);
+  const visibleTickets = baseTickets.filter(
+    (t) => statusFilter === 'all' || t.status === statusFilter
+  );
+  const openCount = baseTickets.filter((t) => t.status === 'open').length;
 
   const selectedTicket =
     visibleTickets.find((t) => t.id === selectedId) ?? visibleTickets[0] ?? null;
@@ -75,20 +77,56 @@ export const TicketsPage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 pt-8 sm:px-6">
-      <div>
-        <h1 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
-          الشكاوى والدعم الفني
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          أرسل استفسارك أو شكواك وتابع رد الإدارة — سيصلك إشعار داخل المنصة وبريد إلكتروني بالرابط
-          عند الرد.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
+            {isAdmin ? 'محادثات شكاوى الطلاب' : 'الشكاوى والدعم الفني'}
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            {isAdmin
+              ? `تابع شكاوى الطلاب ورد عليهم مباشرة بنظام المحادثة — لديك ${openCount} شكوى مفتوحة بانتظار الرد.`
+              : 'أرسل استفسارك أو شكواك وتابع رد الإدارة — سيصلك إشعار داخل المنصة وبريد إلكتروني بالرابط عند الرد.'}
+          </p>
+        </div>
+
+        {isAdmin && (
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: 'all', label: `الكل (${baseTickets.length})` },
+                { id: 'open', label: `مفتوحة (${openCount})` },
+                {
+                  id: 'replied',
+                  label: `تم الرد (${baseTickets.filter((t) => t.status === 'replied').length})`,
+                },
+                {
+                  id: 'closed',
+                  label: `مغلقة (${baseTickets.filter((t) => t.status === 'closed').length})`,
+                },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setStatusFilter(f.id)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                  statusFilter === f.id
+                    ? 'bg-[#0080FF] text-white'
+                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* New Ticket Form (Students) + Ticket List */}
+        {/* New Ticket Form (Students Only) + Ticket List */}
         <div className="space-y-5 lg:col-span-5">
-          <form onSubmit={handleCreate} className="app-card space-y-3 rounded-3xl p-5">
+          {!isAdmin && (
+            <form onSubmit={handleCreate} className="app-card space-y-3 rounded-3xl p-5">
               <div className="flex items-center gap-2 font-heading text-base font-bold">
                 <MessageSquarePlus className="h-5 w-5 text-[#1565C0]" />
                 تذكرة جديدة
@@ -142,6 +180,7 @@ export const TicketsPage: React.FC = () => {
               </div>
               {formError && <p className="text-xs font-semibold text-rose-600">{formError}</p>}
             </form>
+          )}
 
           {/* Tickets List */}
           <div className="space-y-2.5">
@@ -240,6 +279,15 @@ export const TicketsPage: React.FC = () => {
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm dark:border-slate-700 dark:bg-slate-800"
                   />
                   <div className="flex flex-wrap items-center justify-end gap-2">
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleReply(e, 'closed')}
+                        className="touch-target rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        رد وإغلاق التذكرة
+                      </button>
+                    )}
                     <button
                       type="submit"
                       className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[#1565C0] px-5 py-2 text-xs font-bold text-white hover:bg-[#0F4EA0]"

@@ -49,6 +49,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     darkMode,
     toggleDarkMode,
     announcement,
+    tickets,
     notifications,
     markAllNotificationsRead,
     signOut,
@@ -64,6 +65,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const isExamScreen = location.pathname.startsWith('/exam/');
   const isAuthScreen = location.pathname === '/login' || location.pathname === '/register';
   const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const openTicketsCount =
+    currentUser?.role === 'admin' ? tickets.filter((t) => t.status === 'open').length : 0;
   const yearLabel =
     ACADEMIC_YEARS.find((y) => y.id === currentUser?.academicYearId)?.shortLabel ?? 'الفرقة 2';
 
@@ -81,15 +84,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  const navItems = currentUser
+  const navItems: Array<{
+    to: string;
+    label: string;
+    icon: React.FC<{ className?: string }>;
+    end?: boolean;
+    badge?: number;
+  }> = currentUser
     ? [
         { to: '/', label: 'الرئيسية', icon: Home, end: true },
         { to: '/subjects', label: 'المواد', icon: BookOpen },
         { to: '/results', label: 'نتائجي', icon: ClipboardCheck },
-        // Admin replies to tickets inside Admin Dashboard -> no duplicate Tickets link in navbar
-        ...(currentUser.role !== 'admin'
-          ? [{ to: '/tickets', label: 'الشكاوى', icon: MessageSquareWarning }]
-          : []),
+        {
+          to: '/tickets',
+          label: 'الشكاوى',
+          icon: MessageSquareWarning,
+          badge: openTicketsCount,
+        },
       ]
     : [
         { to: '/', label: 'الرئيسية', icon: Home, end: true },
@@ -134,14 +145,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `rounded-full px-4 py-2 text-sm font-bold transition-colors ${
+                  `relative inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold transition-colors ${
                     isActive
                       ? 'bg-white text-[#0080FF] shadow-sm'
                       : 'text-white hover:bg-white/15'
                   }`
                 }
               >
-                {item.label}
+                <span>{item.label}</span>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[11px] font-black text-white shadow-sm">
+                    {item.badge}
+                  </span>
+                )}
               </NavLink>
             ))}
             {currentUser && (

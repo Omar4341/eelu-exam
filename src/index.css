@@ -52,6 +52,27 @@
     scroll-behavior: smooth;
   }
 
+  /* Guarantee crisp text contrast for all form controls in both Light and Dark mode */
+  input,
+  select,
+  textarea {
+    color: var(--text-primary);
+  }
+
+  select option {
+    background-color: var(--surface-card);
+    color: var(--text-primary);
+  }
+
+  ::placeholder {
+    color: var(--text-secondary);
+    opacity: 0.72;
+  }
+
+  .app-card {
+    color: var(--text-primary);
+  }
+
   body {
     min-height: 100vh;
     background-color: var(--surface-page);
