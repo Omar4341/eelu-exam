@@ -26,7 +26,7 @@ export const SubjectDetailPage: React.FC = () => {
   const { folderId } = useParams<{ folderId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { currentUser, folders, resources, exams, attempts, getQuestionsForExam } = useApp();
+  const { currentUser, isGuest, folders, resources, exams, attempts, getQuestionsForExam } = useApp();
 
   const initialTab = (searchParams.get('type') as ResourceFilterTab) || 'all';
   const [tab, setTab] = useState<ResourceFilterTab>(initialTab);
@@ -185,16 +185,18 @@ export const SubjectDetailPage: React.FC = () => {
             >
               {folderExams.map((exam) => {
                 const examQuestions = getQuestionsForExam(exam.id);
-                const userAttempts = attempts.filter(
-                  (a) => a.examId === exam.id && a.userId === currentUser?.userId
-                );
+                const userAttempts = isGuest
+                  ? []
+                  : attempts.filter(
+                      (a) => a.examId === exam.id && a.userId === currentUser?.userId
+                    );
                 const active = userAttempts.find((a) => a.status === 'in_progress');
                 const completedList = userAttempts.filter(
                   (a) => a.status === 'graded' || a.status === 'submitted'
                 );
                 const lastCompleted = completedList[0];
                 const canStartNew =
-                  userAttempts.length < exam.maxAttempts || currentUser?.role === 'admin';
+                  isGuest || userAttempts.length < exam.maxAttempts || currentUser?.role === 'admin';
 
                 const activeAnswered = active ? Object.keys(active.answers).length : 0;
                 const activeTotal = active ? active.questionOrder.length : examQuestions.length;
@@ -327,7 +329,7 @@ export const SubjectDetailPage: React.FC = () => {
                               </>
                             ) : (
                               <>
-                                <span>بدء الاختبار الآن</span>
+                                <span>{isGuest ? 'تجربة الاختبار كزائر (بدون حفظ)' : 'بدء الاختبار الآن'}</span>
                                 <ArrowLeft className="h-4 w-4" />
                               </>
                             )}

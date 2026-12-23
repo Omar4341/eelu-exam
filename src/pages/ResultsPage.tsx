@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Check,
@@ -11,8 +11,10 @@ import {
   Home,
   Hourglass,
   Languages,
+  LayoutGrid,
   MessageSquare,
   RotateCcw,
+  Sparkles,
   Target,
   Trophy,
   X,
@@ -92,11 +94,53 @@ function getShortCorrectAnswerLabel(q: StudentQuestion, key: QuestionKey | null)
 export const ResultsPage: React.FC = () => {
   const { attemptId } = useParams<{ attemptId?: string }>();
   const navigate = useNavigate();
-  const { currentUser, attempts, exams, getQuestionsForExam, getReviewKeyForAttempt } = useApp();
+  const { currentUser, isGuest, attempts, exams, getQuestionsForExam, getReviewKeyForAttempt } =
+    useApp();
   const [reviewFilter, setReviewFilter] = useState<'all' | 'correct' | 'wrong' | 'pending'>('all');
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  const [highlightedQId, setHighlightedQId] = useState<string | null>(null);
   const [translatedExplanations, setTranslatedExplanations] = useState<Record<string, string>>({});
   const [translatingKey, setTranslatingKey] = useState<string | null>(null);
+  const [animatedPct, setAnimatedPct] = useState<number>(0);
+
+  const activeDetailAttempt = attemptId ? attempts.find((a) => a.id === attemptId) : undefined;
+  const targetDetailPct =
+    activeDetailAttempt && activeDetailAttempt.maxScore > 0
+      ? Math.round(((activeDetailAttempt.score ?? 0) / activeDetailAttempt.maxScore) * 100)
+      : 0;
+
+  useEffect(() => {
+    if (!attemptId) return;
+    let frameId = 0;
+    const duration = 680;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setAnimatedPct(Math.round(targetDetailPct * eased));
+      if (progress < 1) {
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+    setAnimatedPct(0);
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [attemptId, targetDetailPct]);
+
+  const jumpToQuestion = (qId: string) => {
+    setReviewFilter('all');
+    setCollapsedIds((prev) => ({ ...prev, [qId]: false }));
+    setHighlightedQId(qId);
+    setTimeout(() => {
+      const el = document.getElementById(`review-q-${qId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 60);
+    setTimeout(() => {
+      setHighlightedQId((prev) => (prev === qId ? null : prev));
+    }, 2000);
+  };
 
   const handleTranslateExplanation = async (qId: string, originalText: string) => {
     if (translatedExplanations[qId]) {
@@ -154,7 +198,7 @@ export const ResultsPage: React.FC = () => {
 
     const ringRadius = 64;
     const ringCircumference = 2 * Math.PI * ringRadius;
-    const ringOffset = ringCircumference * (1 - Math.min(100, Math.max(0, pct)) / 100);
+    const ringOffset = ringCircumference * (1 - Math.min(100, Math.max(0, animatedPct)) / 100);
 
     const statusMessage = attempt.needsManualGrading
       ? 'تم استلام إجاباتك بنجاح — بانتظار تصحيح الأسئلة المقالية من المدرّس'
@@ -191,8 +235,28 @@ export const ResultsPage: React.FC = () => {
       return true;
     });
 
+    const correctCount = reviewItems.filter((i) => i.isCorrect).length;
+    const wrongCount = reviewItems.filter((i) => !i.isCorrect && !i.isPending).length;
+    const pendingCount = reviewItems.filter((i) => i.isPending).length;
+    const totalCount = Math.max(1, reviewItems.length);
+
     return (
       <div className="mx-auto max-w-4xl space-y-6 px-4 pt-6 sm:px-6">
+        {/* Guest Ephemeral Result Notice */}
+        {isGuest && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            <span>
+              أنت تشاهد نتيجتك في <strong>وضع الزائر</strong> — هذه النتيجة مؤقتة وستُمسح تلقائياً بمجرد الخروج أو تحديث الصفحة.
+            </span>
+            <Link
+              to="/register"
+              className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-extrabold text-white transition hover:bg-amber-700"
+            >
+              إنشاء حساب لحفظ درجاتك
+            </Link>
+          </div>
+        )}
+
         {/* Top Action Bar */}
         <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4">
           <div>
@@ -203,13 +267,15 @@ export const ResultsPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to="/tickets"
-              className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
-            >
-              <MessageSquare className="h-3.5 w-3.5" />
-              تواصل مع الأدمن
-            </Link>
+            {!isGuest && (
+              <Link
+                to="/tickets"
+                className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                تواصل مع الأدمن
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => navigate(`/subjects/${exam.folderId}`)}
@@ -228,14 +294,27 @@ export const ResultsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Modern Gradient Hero Score Card with SVG Circular Gauge */}
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-l from-[#0E335D] via-[#0952A8] to-[#0080FF] p-6 text-white shadow-[0_24px_50px_-16px_rgba(0,100,210,0.45)] sm:p-9">
-          <div className="pointer-events-none absolute -top-20 -left-20 h-64 w-64 rounded-full bg-[#4BF7A1]/15 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-24 right-10 h-64 w-64 rounded-full bg-sky-300/15 blur-3xl" />
+        {/* Interactive Modern Gradient Hero Score Card */}
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-l from-[#0B2A4D] via-[#0952A8] to-[#0080FF] p-6 text-white shadow-[0_24px_50px_-16px_rgba(0,100,210,0.45)] sm:p-9">
+          <div className="pointer-events-none absolute -top-20 -left-20 h-64 w-64 rounded-full bg-[#4BF7A1]/20 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 right-10 h-64 w-64 rounded-full bg-sky-300/20 blur-3xl" />
+
+          {pct >= 80 && !attempt.needsManualGrading && (
+            <div className="pointer-events-none absolute top-5 left-6 flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-extrabold text-[#FFE866] backdrop-blur-sm">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>أداء متميز!</span>
+            </div>
+          )}
 
           <div className="relative z-10 flex flex-col items-center gap-8 md:flex-row md:justify-between">
-            <div className="relative flex h-44 w-44 shrink-0 items-center justify-center">
-              <svg viewBox="0 0 156 156" className="h-full w-full -rotate-90">
+            {/* Animated Interactive Circular Gauge */}
+            <button
+              type="button"
+              onClick={() => setReviewFilter('all')}
+              title="اضغط لعرض كل الأسئلة"
+              className="group relative flex h-44 w-44 shrink-0 items-center justify-center rounded-full transition-transform duration-300 hover:scale-105 focus:outline-none"
+            >
+              <svg viewBox="0 0 156 156" className="h-full w-full -rotate-90 drop-shadow-[0_0_14px_rgba(75,247,161,0.3)]">
                 <circle
                   cx="78"
                   cy="78"
@@ -254,18 +333,21 @@ export const ResultsPage: React.FC = () => {
                   strokeLinecap="round"
                   strokeDasharray={ringCircumference}
                   strokeDashoffset={ringOffset}
-                  className="transition-all duration-700 ease-out"
+                  className="transition-[stroke-dashoffset] duration-150 ease-out"
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                 <span className="font-heading text-4xl font-black tracking-tight text-white">
-                  {pct}%
+                  {animatedPct}%
                 </span>
                 <span className="mt-0.5 text-xs font-bold text-blue-100">
                   {earned} / {maxScore}
                 </span>
+                <span className="mt-1 text-[10px] font-bold text-blue-200/80 opacity-0 transition group-hover:opacity-100">
+                  عرض الكل
+                </span>
               </div>
-            </div>
+            </button>
 
             <div className="flex-1 space-y-5 text-center md:text-right">
               <div className="space-y-2">
@@ -291,24 +373,51 @@ export const ResultsPage: React.FC = () => {
                 <p className="text-sm font-medium text-blue-100/95">{statusMessage}</p>
               </div>
 
+              {/* Interactive Clickable Stat Tiles (Click to Filter Review!) */}
               <div className="grid grid-cols-3 gap-3">
-                <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReviewFilter((prev) => (prev === 'correct' ? 'all' : 'correct'))
+                  }
+                  className={`rounded-2xl border p-3.5 text-right backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:bg-white/20 ${
+                    reviewFilter === 'correct'
+                      ? 'border-[#4BF7A1] bg-[#4BF7A1]/20 ring-2 ring-[#4BF7A1]/40'
+                      : 'border-white/15 bg-white/10'
+                  }`}
+                >
                   <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-blue-100 md:justify-start">
                     <Target className="h-4 w-4 text-[#4BF7A1]" />
                     <span>المكتسبة</span>
                   </div>
-                  <div className="mt-1.5 font-heading text-2xl font-black text-white">{earned}</div>
-                </div>
+                  <div className="mt-1.5 flex items-baseline justify-between">
+                    <span className="font-heading text-2xl font-black text-white">{earned}</span>
+                    <span className="text-[11px] font-bold text-[#4BF7A1]">{correctCount} صح</span>
+                  </div>
+                </button>
 
-                <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReviewFilter((prev) => (prev === 'wrong' ? 'all' : 'wrong'))
+                  }
+                  className={`rounded-2xl border p-3.5 text-right backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:bg-white/20 ${
+                    reviewFilter === 'wrong'
+                      ? 'border-rose-300 bg-rose-400/25 ring-2 ring-rose-300/40'
+                      : 'border-white/15 bg-white/10'
+                  }`}
+                >
                   <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-blue-100 md:justify-start">
                     <XCircle className="h-4 w-4 text-rose-300" />
                     <span>المفقودة</span>
                   </div>
-                  <div className="mt-1.5 font-heading text-2xl font-black text-white">{lost}</div>
-                </div>
+                  <div className="mt-1.5 flex items-baseline justify-between">
+                    <span className="font-heading text-2xl font-black text-white">{lost}</span>
+                    <span className="text-[11px] font-bold text-rose-200">{wrongCount} خطأ</span>
+                  </div>
+                </button>
 
-                <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
+                <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 text-right backdrop-blur-md">
                   <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-blue-100 md:justify-start">
                     <Clock className="h-4 w-4 text-[#FFE866]" />
                     <span>الوقت</span>
@@ -318,9 +427,103 @@ export const ResultsPage: React.FC = () => {
                   </div>
                 </div>
               </div>
+
+              {/* Segmented Accuracy Distribution Bar */}
+              <div className="space-y-1.5">
+                <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/15">
+                  {correctCount > 0 && (
+                    <div
+                      className="h-full bg-[#4BF7A1] transition-all duration-500"
+                      style={{ width: `${(correctCount / totalCount) * 100}%` }}
+                    />
+                  )}
+                  {pendingCount > 0 && (
+                    <div
+                      className="h-full bg-[#FACC15] transition-all duration-500"
+                      style={{ width: `${(pendingCount / totalCount) * 100}%` }}
+                    />
+                  )}
+                  {wrongCount > 0 && (
+                    <div
+                      className="h-full bg-rose-400 transition-all duration-500"
+                      style={{ width: `${(wrongCount / totalCount) * 100}%` }}
+                    />
+                  )}
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-bold text-blue-100/85">
+                  <span>اضغط على «المكتسبة» أو «المفقودة» لفلترة الأسئلة بالأسفل</span>
+                  <span>
+                    {correctCount} صحيح • {wrongCount} خطأ
+                    {pendingCount > 0 ? ` • ${pendingCount} مقالي` : ''}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
+
+        {/* Answer Summary Grid ("ملخص الإجابات" — Interactive Click-to-Jump Cards) */}
+        <section className="app-card space-y-4 rounded-3xl p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <LayoutGrid className="h-5 w-5 text-[#0080FF]" />
+              <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                ملخص الإجابات
+              </h2>
+            </div>
+            <span className="text-xs font-bold text-slate-400">
+              اضغط على أي سؤال للانتقال إلى شرحه مباشرة
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+            {reviewItems.map(({ q, idx, ans, key, isPending, isCorrect }) => {
+              const shortAns = getShortStudentAnswerLabel(q, ans);
+              const displayStudentAns = shortAns === 'لم تُجب' ? '-' : shortAns;
+              const shortCorrect = getShortCorrectAnswerLabel(q, key);
+
+              const cardStyle = isPending
+                ? 'border-amber-200 bg-amber-50/70 hover:border-amber-400 dark:border-amber-800/70 dark:bg-amber-950/25'
+                : isCorrect
+                  ? 'border-emerald-200 bg-emerald-50/70 hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/25'
+                  : 'border-rose-200 bg-rose-50/70 hover:border-rose-400 dark:border-rose-800/70 dark:bg-rose-950/25';
+
+              const answerColor = isPending
+                ? 'text-amber-600 dark:text-amber-400'
+                : isCorrect
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400';
+
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => jumpToQuestion(q.id)}
+                  className={`flex flex-col items-center justify-between rounded-2xl border p-3.5 text-center transition duration-200 hover:-translate-y-0.5 hover:shadow-md ${cardStyle}`}
+                >
+                  <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                    السؤال {idx + 1}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    {isPending
+                      ? 'تصحيح مقالي'
+                      : shortCorrect
+                        ? `الإجابة الصحيحة: ${shortCorrect}`
+                        : 'مراجعة الشرح'}
+                  </div>
+                  <div
+                    className={`my-2 line-clamp-1 font-heading text-lg font-black ${answerColor}`}
+                  >
+                    {displayStudentAns}
+                  </div>
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    إجابتك
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
         {/* Review Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -369,7 +572,13 @@ export const ResultsPage: React.FC = () => {
             const translatedExp = translatedExplanations[q.id];
 
             return (
-              <div key={q.id} className="app-card overflow-hidden rounded-3xl">
+              <div
+                key={q.id}
+                id={`review-q-${q.id}`}
+                className={`app-card overflow-hidden rounded-3xl transition-all duration-300 ${
+                  highlightedQId === q.id ? 'ring-2 ring-[#0080FF] ring-offset-2' : ''
+                }`}
+              >
                 {/* Accordion Header: "إجابتك: ... | الصحيحة: ..." (No confusing weighted label) */}
                 <button
                   type="button"

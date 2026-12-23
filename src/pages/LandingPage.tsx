@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { BookOpen, Clock, Code2, Database, Layers, Network, Sigma } from 'lucide-react';
 import {
   BentoDiscussionCapArt,
-  BentoNotebooksArt,
+  BentoExamsLibraryArt,
+  BentoSelectYearArt,
   BentoStudentDeskArt,
   HeroCurvedUnderline,
   HeroIllustrationScene,
@@ -36,11 +37,6 @@ export const LandingPage: React.FC = () => {
       {/* 1. Bassthalk Hero Section with Sky Wash & Full Vector Editorial Scene */}
       <section className="hero-sky-bg relative -mt-4 overflow-hidden pt-12 sm:pt-16">
         <div className="mx-auto max-w-4xl px-4 text-center">
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-blue-200/80 bg-white/90 px-4 py-1.5 text-xs font-extrabold text-[#0D549B] shadow-xs dark:border-slate-700 dark:bg-slate-900/80 dark:text-[#83E2FF]">
-            <span className="h-2 w-2 rounded-full bg-[#4BF7A1]" />
-            <span>منصة طلاب الجامعة المصرية للتعلم الإلكتروني الأهلية</span>
-          </div>
-
           <h1 className="font-heading text-4xl leading-[1.3] font-black text-slate-900 sm:text-5xl lg:text-6xl dark:text-white">
             <span className="block">مرحباً بك في</span>
             <span className="relative mt-1 inline-block">
@@ -81,16 +77,12 @@ export const LandingPage: React.FC = () => {
                 >
                   ابدأ رحلتك
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => {
-                    signInAsDemo('stu-ahmed-1');
-                    navigate('/');
-                  }}
+                <Link
+                  to="/subjects"
                   className="touch-target rounded-xl border-2 border-[#0E335D] bg-white/90 px-6 py-3.5 font-heading text-sm font-extrabold text-[#0E335D] transition hover:bg-[#0E335D] hover:text-white dark:border-[#83E2FF] dark:bg-slate-900 dark:text-[#83E2FF]"
                 >
-                  تجربة فورية كطالب
-                </button>
+                  تصفح وجرّب الامتحانات كزائر
+                </Link>
               </>
             )}
           </div>
@@ -113,74 +105,72 @@ export const LandingPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-4">
-          {/* Card 1: Vibrant Dodger Blue (#0080FF) */}
-          <div className="relative flex min-h-[240px] flex-col justify-between overflow-hidden rounded-2xl bg-[#0080FF] p-7 text-white shadow-sm">
-            <div className="font-heading text-5xl font-black">1</div>
-            <div className="mt-10 space-y-2">
-              <h3 className="font-heading text-xl font-extrabold">اختار فرقتك ومادتك</h3>
-              <p className="text-sm leading-relaxed text-blue-50">
-                أول حاجة، بتختار فرقتك الدراسية (الأولى حتى الرابعة) وبعدين بتفتح المادة اللي
-                عايز تذاكرها أو تمتحن فيها.
-              </p>
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          {/* Card 1: Vibrant Dodger Blue (#0080FF) + Select Year/Subject Vector */}
+          <div className="relative flex min-h-[250px] flex-col justify-between overflow-hidden rounded-2xl bg-[#0080FF] text-white shadow-sm sm:flex-row">
+            <div className="flex flex-1 flex-col justify-between p-7">
+              <div className="font-heading text-5xl font-black">1</div>
+              <div className="mt-6 space-y-2">
+                <h3 className="font-heading text-xl font-extrabold">اختار فرقتك ومادتك</h3>
+                <p className="text-sm leading-relaxed text-blue-50">
+                  أول حاجة، بتختار فرقتك الدراسية (الأولى حتى الرابعة) وبعدين بتفتح المادة اللي
+                  عايز تذاكرها أو تمتحن فيها.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-end justify-end p-3 sm:w-5/12">
+              <BentoSelectYearArt />
             </div>
           </div>
 
-          {/* Card 2: Soft Sky Blue (#B5ECFF) */}
-          <div className="relative flex min-h-[240px] flex-col justify-between overflow-hidden rounded-2xl bg-[#B5ECFF] p-7 text-slate-900 shadow-sm dark:bg-[#0861C5] dark:text-white">
-            <div className="font-heading text-5xl font-black">2</div>
-            <div className="mt-10 space-y-2">
-              <h3 className="font-heading text-xl font-extrabold">شوف الملخصات والفيديوهات</h3>
-              <p className="text-sm leading-relaxed opacity-90">
-                هتلاقي داخل كل مادة ملفات PDF، محاضرات فيديو، صور خرائط ذهنية، وروابط مراجعة
-                مرتبة بوضوح.
-              </p>
+          {/* Card 2: Soft Sky Blue (#B5ECFF) + Exams & Optional Summaries/Videos Vector */}
+          <div className="relative flex min-h-[250px] flex-col justify-between overflow-hidden rounded-2xl bg-[#B5ECFF] text-slate-900 shadow-sm sm:flex-row dark:bg-[#0861C5] dark:text-white">
+            <div className="flex flex-1 flex-col justify-between p-7">
+              <div className="font-heading text-5xl font-black">2</div>
+              <div className="mt-6 space-y-2">
+                <h3 className="font-heading text-xl font-extrabold">
+                  شوف الامتحانات ولو متاح فيديوهات وملخصات
+                </h3>
+                <p className="text-sm leading-relaxed opacity-90">
+                  هتلاقي داخل كل مادة الامتحانات السابقة والكويزات المرتبة، ولو متاح للمادة
+                  فيديوهات شرح أو ملخصات PDF هتلاقيها جاهزة جواها.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-end justify-end p-3 sm:w-5/12">
+              <BentoExamsLibraryArt />
             </div>
           </div>
 
-          {/* Card 3 (2-col wide): Pastel Mint Green (#CBEFD0) + Flush-Left Notebooks SVG */}
-          <div className="relative flex min-h-[250px] flex-col justify-between overflow-hidden rounded-2xl bg-[#CBEFD0] text-slate-900 shadow-sm sm:flex-row md:col-span-2 dark:bg-[#14532D] dark:text-white">
+          {/* Card 3: Vivid Turquoise Aqua (#4EE6DF) — Merged Instant Auto-Grading + AI Essay & Features */}
+          <div className="relative flex min-h-[260px] flex-col justify-between overflow-hidden rounded-2xl bg-[#4EE6DF] text-slate-950 shadow-sm sm:flex-row dark:bg-[#0E7490] dark:text-white">
             <div className="flex flex-1 flex-col justify-between p-7">
               <div className="font-heading text-5xl font-black">3</div>
-              <div className="mt-8 space-y-2">
-                <h3 className="font-heading text-xl font-extrabold">افتح الامتحان بأمان</h3>
+              <div className="mt-6 space-y-2">
+                <h3 className="font-heading text-xl font-extrabold">
+                  افتح الامتحان وتصحيح تلقائي فوري بالـ AI
+                </h3>
                 <p className="text-sm leading-relaxed opacity-90">
-                  دوس «ابدأ الاختبار الآن» من الموبايل أو اللابتوب — إجاباتك بتتحفظ فوراً ولو النت
-                  قطع تكمل من نفس السؤال!
+                  حل أسئلة الاختيار، الكود، المعادلات، التوصيل، والمقالي المدعوم بتصحيح الذكاء
+                  الاصطناعي (AI) — التصحيح تلقائي وبتعرف وقتها الإجابة الصحيحة وشرحها وترجمتها
+                  فوراً مع حفظ تلقائي لو النت قطع!
                 </p>
               </div>
             </div>
             <div className="flex items-end justify-end sm:w-5/12">
-              <BentoNotebooksArt />
-            </div>
-          </div>
-
-          {/* Card 4 (2-col wide): Vivid Turquoise Aqua (#4EE6DF) + Student at Desk SVG */}
-          <div className="relative flex min-h-[270px] flex-col justify-between overflow-hidden rounded-2xl bg-[#4EE6DF] text-slate-950 shadow-sm sm:flex-row md:col-span-2 dark:bg-[#0E7490] dark:text-white">
-            <div className="flex flex-1 flex-col justify-between p-7">
-              <div className="font-heading text-5xl font-black">4</div>
-              <div className="mt-8 space-y-2">
-                <h3 className="font-heading text-xl font-extrabold">ذاكر واتمرّن وراجع درجاتك</h3>
-                <p className="text-sm leading-relaxed opacity-90">
-                  حل أسئلة الاختيار، الكود، المعادلات، التوصيل، والمقالي، وشوف درجتك وشرح كل سؤال
-                  بمجرد التسليم.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-end justify-end sm:w-6/12">
               <BentoStudentDeskArt />
             </div>
           </div>
 
-          {/* Card 5 (2-col wide): Soft Seafoam Mint (#D2F2DF) + Chat Window & Graduation Cap SVG */}
-          <div className="relative flex min-h-[270px] flex-col justify-between overflow-hidden rounded-2xl bg-[#D2F2DF] text-slate-900 shadow-sm sm:flex-row md:col-span-2 dark:bg-[#134E4A] dark:text-white">
+          {/* Card 4: Soft Seafoam Mint (#D2F2DF) — Platform Admin Support */}
+          <div className="relative flex min-h-[260px] flex-col justify-between overflow-hidden rounded-2xl bg-[#D2F2DF] text-slate-900 shadow-sm sm:flex-row dark:bg-[#134E4A] dark:text-white">
             <div className="flex flex-1 flex-col justify-between p-7">
-              <div className="font-heading text-5xl font-black">5</div>
-              <div className="mt-8 space-y-2">
-                <h3 className="font-heading text-xl font-extrabold">اسأل، تابع، وتواصل مع المدرّس</h3>
+              <div className="font-heading text-5xl font-black">4</div>
+              <div className="mt-6 space-y-2">
+                <h3 className="font-heading text-xl font-extrabold">تواصل مع أدمن المنصة</h3>
                 <p className="text-sm leading-relaxed opacity-90">
-                  ابعت أي استفسار أو طلب مراجعة درجة في نظام التذاكر، وهيوصلك إشعار فوري أول ما
-                  الدكتور يرد عليك.
+                  لو واجهتك أي مشكلة تقنية أو استفسار في المنصة، ابعتلنا في نظام التذاكر وهنحلها
+                  في أقرب وقت وهيوصلك إشعار فوري بالرد.
                 </p>
               </div>
             </div>
@@ -269,12 +259,10 @@ export const LandingPage: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() =>
-                      navigate(currentUser ? `/subjects/${folder.id}` : '/login')
-                    }
+                    onClick={() => navigate(`/subjects/${folder.id}`)}
                     className="touch-target w-full rounded-xl bg-white py-2.5 font-heading text-sm font-extrabold text-[#0084FF] transition hover:bg-[#4BF7A1] hover:text-[#0E335D]"
                   >
-                    اعرف أكتر
+                    افتح المادة
                   </button>
                 </div>
               );

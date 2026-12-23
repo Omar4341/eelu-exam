@@ -83,7 +83,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       ]
     : [
         { to: '/', label: 'الرئيسية', icon: Home, end: true },
-        { to: '/welcome', label: 'المميزات والمواد', icon: Sparkles },
+        { to: '/subjects', label: 'المواد والامتحانات', icon: BookOpen },
       ];
 
   if (isExamScreen || isAuthScreen) {

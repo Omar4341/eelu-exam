@@ -30,44 +30,17 @@ const AppRoutes: React.FC = () => {
   return (
     <Layout>
       <Routes>
-        <Route path="/" element={currentUser ? <DashboardPage /> : <LandingPage />} />
+        <Route path="/" element={currentUser ? <DashboardPage mode="dashboard" /> : <LandingPage />} />
         <Route path="/welcome" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<LoginPage />} />
-        <Route
-          path="/subjects"
-          element={
-            <ProtectedRoute>
-              <DashboardPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/subjects/:folderId"
-          element={
-            <ProtectedRoute>
-              <SubjectDetailPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/exam/:examId"
-          element={
-            <ProtectedRoute>
-              <ExamSessionPage />
-            </ProtectedRoute>
-          }
-        />
+        {/* Accessible to BOTH Guests (ephemeral practice) and Logged-in Students */}
+        <Route path="/subjects" element={<DashboardPage mode="subjects" />} />
+        <Route path="/subjects/:folderId" element={<SubjectDetailPage />} />
+        <Route path="/exam/:examId" element={<ExamSessionPage />} />
+        <Route path="/results/:attemptId" element={<ResultsPage />} />
         <Route
           path="/results"
-          element={
-            <ProtectedRoute>
-              <ResultsPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/results/:attemptId"
           element={
             <ProtectedRoute>
               <ResultsPage />

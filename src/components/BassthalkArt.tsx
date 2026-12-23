@@ -511,3 +511,69 @@ export const LoginKeyholeArt: React.FC = () => (
     </g>
   </svg>
 );
+
+/**
+ * 7. Bento Card 1 Vector: Select Year & Subject Folder Stack
+ */
+export const BentoSelectYearArt: React.FC = () => (
+  <svg viewBox="0 0 210 175" className="h-36 w-full max-w-[195px] select-none" fill="none" aria-hidden="true">
+    {/* Floating Graduation Cap */}
+    <g transform="translate(112, 12) rotate(12)">
+      <polygon points="34,0 68,14 34,28 0,14" fill="#0E335D" />
+      <rect x="15" y="18" width="38" height="13" rx="4" fill="#4BF7A1" />
+      <path d="M62 14 Q70 23 68 36" stroke="#FFE866" strokeWidth="2.8" strokeLinecap="round" />
+      <circle cx="68" cy="38" r="3" fill="#FFE866" />
+    </g>
+
+    {/* Back Folder Card */}
+    <rect x="28" y="42" width="112" height="84" rx="14" fill="#0E335D" opacity="0.35" />
+    {/* Main Folder */}
+    <path d="M18 68 C18 60 24 54 32 54 H70 L82 66 H152 C160 66 166 72 166 80 V148 C166 156 160 162 152 162 H32 C24 162 18 156 18 148 V68 Z" fill="#FFFFFF" />
+    <rect x="34" y="84" width="116" height="18" rx="9" fill="#B5ECFF" />
+    <circle cx="48" cy="93" r="5" fill="#0080FF" />
+    <rect x="60" y="90" width="76" height="6" rx="3" fill="#0E335D" opacity="0.7" />
+
+    <rect x="34" y="110" width="116" height="18" rx="9" fill="#CBEFD0" />
+    <circle cx="48" cy="119" r="5" fill="#10B981" />
+    <rect x="60" y="116" width="60" height="6" rx="3" fill="#0E335D" opacity="0.7" />
+
+    {/* Floating Accent Pills */}
+    <rect x="132" y="132" width="56" height="24" rx="12" fill="#4BF7A1" />
+    <path d="M148 144 L156 151 L172 137" stroke="#0E335D" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+/**
+ * 8. Bento Card 2 Vector: Exams + Optional Videos & PDF Summaries
+ */
+export const BentoExamsLibraryArt: React.FC = () => (
+  <svg viewBox="0 0 215 175" className="h-36 w-full max-w-[205px] select-none" fill="none" aria-hidden="true">
+    {/* Exam Paper Sheet */}
+    <rect x="52" y="24" width="112" height="138" rx="16" fill="#FFFFFF" stroke="#0E335D" strokeWidth="2.5" />
+    <rect x="70" y="44" width="54" height="8" rx="4" fill="#0080FF" />
+    <rect x="70" y="64" width="76" height="7" rx="3.5" fill="#CBD5E1" />
+    <rect x="70" y="80" width="66" height="7" rx="3.5" fill="#CBD5E1" />
+
+    {/* Checkmarks Row */}
+    <circle cx="80" cy="108" r="10" fill="#4BF7A1" />
+    <path d="M75 108 L79 112 L86 104" stroke="#0E335D" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    <rect x="98" y="104" width="48" height="8" rx="4" fill="#0E335D" opacity="0.8" />
+
+    <circle cx="80" cy="134" r="10" fill="#0080FF" />
+    <path d="M75 134 L79 138 L86 130" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    <rect x="98" y="130" width="38" height="8" rx="4" fill="#94A3B8" />
+
+    {/* Floating Video Play Pill */}
+    <g transform="translate(12, 92)">
+      <rect x="0" y="0" width="66" height="44" rx="12" fill="#0E335D" />
+      <polygon points="27,13 45,22 27,31" fill="#4BF7A1" />
+    </g>
+
+    {/* Floating PDF Badge */}
+    <g transform="translate(136, 10) rotate(10)">
+      <rect x="0" y="0" width="56" height="36" rx="10" fill="#0080FF" />
+      <rect x="12" y="12" width="32" height="4.5" rx="2" fill="#FFFFFF" />
+      <rect x="12" y="21" width="20" height="4.5" rx="2" fill="#B5ECFF" />
+    </g>
+  </svg>
+);

@@ -63,6 +63,7 @@ export const ExamSessionPage: React.FC = () => {
   const navigate = useNavigate();
   const {
     currentUser,
+    isGuest,
     exams,
     attempts,
     getQuestionsForExam,
@@ -129,34 +130,36 @@ export const ExamSessionPage: React.FC = () => {
         seqRef.current = Math.max(seqRef.current, ans.clientSeq + 1);
       }
 
-      try {
-        const rawDraft = localStorage.getItem(localKey);
-        if (rawDraft) {
-          const parsed = JSON.parse(rawDraft) as Record<
-            string,
-            { payload: AnswerPayload; clientSeq: number }
-          >;
-          for (const [qId, item] of Object.entries(parsed)) {
-            // Respect locked answers from server attempt first!
-            if (res.attempt.answers[qId]?.locked) continue;
-            if (!hydrated[qId] || item.clientSeq > hydrated[qId].clientSeq) {
-              hydrated[qId] = item;
-              seqRef.current = Math.max(seqRef.current, item.clientSeq + 1);
-              dirtyRef.current = true;
+      if (!isGuest) {
+        try {
+          const rawDraft = localStorage.getItem(localKey);
+          if (rawDraft) {
+            const parsed = JSON.parse(rawDraft) as Record<
+              string,
+              { payload: AnswerPayload; clientSeq: number }
+            >;
+            for (const [qId, item] of Object.entries(parsed)) {
+              // Respect locked answers from server attempt first!
+              if (res.attempt.answers[qId]?.locked) continue;
+              if (!hydrated[qId] || item.clientSeq > hydrated[qId].clientSeq) {
+                hydrated[qId] = item;
+                seqRef.current = Math.max(seqRef.current, item.clientSeq + 1);
+                dirtyRef.current = true;
+              }
             }
           }
+          const savedIdx = Number(localStorage.getItem(idxKey));
+          if (!Number.isNaN(savedIdx) && savedIdx >= 0 && savedIdx < res.attempt.questionOrder.length) {
+            setCurrentIndex(savedIdx);
+          }
+        } catch {
+          // Ignore storage read errors
         }
-        const savedIdx = Number(localStorage.getItem(idxKey));
-        if (!Number.isNaN(savedIdx) && savedIdx >= 0 && savedIdx < res.attempt.questionOrder.length) {
-          setCurrentIndex(savedIdx);
-        }
-      } catch {
-        // Ignore storage read errors
       }
       latestAnswersRef.current = hydrated;
       setLocalAnswers(hydrated);
     }
-  }, [examId, startOrResumeAttempt]);
+  }, [examId, startOrResumeAttempt, isGuest]);
 
   const activeAttempt: Attempt | undefined = useMemo(
     () => attempts.find((a) => a.id === attemptId),
@@ -610,6 +613,20 @@ export const ExamSessionPage: React.FC = () => {
 
       {/* Centered Single-Column Exam Workspace */}
       <div className="mx-auto mt-6 max-w-3xl space-y-5 px-4">
+        {isGuest && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            <span>
+              أنت تمتحن الآن في <strong>وضع الزائر</strong> — إجاباتك ودرجتك مؤقتة وتُمسح فوراً بعد الخروج أو تحديث الصفحة.
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('/login')}
+              className="rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-extrabold text-white transition hover:bg-amber-700"
+            >
+              سجّل دخولك لحفظ تقدمك
+            </button>
+          </div>
+        )}
         {/* Unit Filter Pills */}
         {unitTags.length > 0 && (
           <div className="flex flex-wrap items-center justify-center gap-2">

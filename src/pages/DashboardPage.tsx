@@ -45,9 +45,12 @@ function formatArabicCount(count: number, singular = 'عنصر', dual = 'عنص�
   return `${count} ${singular}`;
 }
 
-export const DashboardPage: React.FC = () => {
+export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
+  mode = 'dashboard',
+}) => {
   const {
     currentUser,
+    isGuest,
     folders,
     resources,
     exams,
@@ -58,10 +61,18 @@ export const DashboardPage: React.FC = () => {
   } = useApp();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<ExplorerFilter>('all');
+  const [guestYearFilter, setGuestYearFilter] = useState<number>(
+    currentUser?.academicYearId ?? 2
+  );
+
+  const isSubjectsOnly = mode === 'subjects' || isGuest;
+  const activeYearId = isGuest ? guestYearFilter : currentUser?.academicYearId ?? 2;
 
   const firstName = currentUser?.fullName.split(' ')[0] ?? 'طالبنا';
   const yearShort =
-    ACADEMIC_YEARS.find((y) => y.id === currentUser?.academicYearId)?.shortLabel ?? 'الفرقة 2';
+    activeYearId === 0
+      ? 'كل الفرق'
+      : ACADEMIC_YEARS.find((y) => y.id === activeYearId)?.shortLabel ?? 'الفرقة 2';
 
   const myAttempts = useMemo(
     () => attempts.filter((a) => a.userId === currentUser?.userId),
@@ -100,7 +111,9 @@ export const DashboardPage: React.FC = () => {
       .filter(
         (f) =>
           !f.isArchived &&
-          (currentUser?.role === 'admin' || f.academicYearId === currentUser?.academicYearId)
+          (currentUser?.role === 'admin' ||
+            activeYearId === 0 ||
+            f.academicYearId === activeYearId)
       )
       .map((folder) => {
         const folderExams = exams.filter((e) => e.folderId === folder.id && e.isPublished);
@@ -146,8 +159,9 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-12">
-      {/* 1. Sky Hero + Stylized Headline + Active Exam Resume */}
-      <section className="hero-sky-bg relative -mt-4 overflow-hidden pb-10 pt-10 sm:pt-14">
+      {/* 1. Sky Hero + Stylized Headline + Active Exam Resume (Dashboard Mode Only) */}
+      {!isSubjectsOnly && (
+        <section className="hero-sky-bg relative -mt-4 overflow-hidden pb-10 pt-10 sm:pt-14">
         <svg
           viewBox="0 0 1200 320"
           className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.14] dark:opacity-[0.09]"
@@ -237,9 +251,26 @@ export const DashboardPage: React.FC = () => {
           )}
         </div>
       </section>
+      )}
 
-      <div className="mx-auto max-w-6xl space-y-12 px-4 sm:px-6">
-        {/* 2. Three KPI Cards */}
+      <div className={`mx-auto max-w-6xl space-y-12 px-4 sm:px-6 ${isSubjectsOnly ? 'pt-6' : ''}`}>
+        {/* Guest Banner on /subjects */}
+        {isGuest && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/80 px-5 py-3.5 text-sm font-bold text-[#0D549B] dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
+            <span>
+              أنت تتصفح المواد في <strong>وضع الزائر</strong> — يمكنك فتح أي مادة وتجربة الامتحانات، لكن درجاتك وإجاباتك لا تُحفظ وتُمسح تلقائياً بعد الخروج.
+            </span>
+            <Link
+              to="/login"
+              className="rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+            >
+              تسجيل الدخول لحفظ تقدمك
+            </Link>
+          </div>
+        )}
+
+        {/* 2. Three KPI Cards (Dashboard Mode Only) */}
+        {!isSubjectsOnly && (
         <section className="grid grid-cols-1 gap-5 sm:grid-cols-3">
           <Link
             to="/results"
@@ -280,6 +311,7 @@ export const DashboardPage: React.FC = () => {
             </div>
           </Link>
         </section>
+        )}
 
         {/* 3. Animated Subject Folder Explorer (Resource-Type Filters Live Inside Each Folder) */}
         <section className="space-y-6">
@@ -294,7 +326,21 @@ export const DashboardPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {(isGuest || currentUser?.role === 'admin') && (
+                <select
+                  value={guestYearFilter}
+                  onChange={(e) => setGuestYearFilter(Number(e.target.value))}
+                  className="touch-target rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-extrabold text-slate-700 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <option value={0}>كل الفرق</option>
+                  {ACADEMIC_YEARS.map((y) => (
+                    <option key={y.id} value={y.id}>
+                      {y.shortLabel}
+                    </option>
+                  ))}
+                </select>
+              )}
               {filterButtons.map((btn) => {
                 const Icon = btn.icon;
                 const active = filter === btn.id;
@@ -434,7 +480,8 @@ export const DashboardPage: React.FC = () => {
           )}
         </section>
 
-        {/* 4. Illustrated Bento Steps Section */}
+        {/* 4. Illustrated Bento Steps Section (Dashboard Mode Only) */}
+        {!isSubjectsOnly && (
         <section className="space-y-6 pt-2">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -458,9 +505,9 @@ export const DashboardPage: React.FC = () => {
               <div className="flex flex-1 flex-col justify-between p-5">
                 <span className="font-heading text-3xl font-black">1</span>
                 <div className="mt-4">
-                  <h3 className="font-heading text-base font-extrabold">ملخصات ومصادر</h3>
+                  <h3 className="font-heading text-base font-extrabold">امتحانات ومصادر</h3>
                   <p className="mt-1 text-xs leading-relaxed opacity-90">
-                    ملفات PDF وفيديوهات مرتبة لكل محاضرة في مادتك.
+                    شوف الامتحانات المرتبة ولو متاح فيديوهات أو ملخصات PDF هتلاقيها جوا المادة.
                   </p>
                 </div>
               </div>
@@ -473,9 +520,9 @@ export const DashboardPage: React.FC = () => {
               <div className="flex flex-1 flex-col justify-between p-5">
                 <span className="font-heading text-3xl font-black">2</span>
                 <div className="mt-4">
-                  <h3 className="font-heading text-base font-extrabold">ذاكر واتمرّن</h3>
+                  <h3 className="font-heading text-base font-extrabold">تصحيح تلقائي فوري</h3>
                   <p className="mt-1 text-xs leading-relaxed opacity-90">
-                    امتحانات تفاعلية تدعم الكود والمعادلات والحفظ بدون نت.
+                    اختيار وكود ومعادلات وتوصيل — تعرف الإجابة الصح وشرحها وقتها فوراً.
                   </p>
                 </div>
               </div>
@@ -488,9 +535,9 @@ export const DashboardPage: React.FC = () => {
               <div className="flex flex-1 flex-col justify-between p-5">
                 <span className="font-heading text-3xl font-black">3</span>
                 <div className="mt-4">
-                  <h3 className="font-heading text-base font-extrabold">راجع وتابع مع الدكتور</h3>
+                  <h3 className="font-heading text-base font-extrabold">تصحيح ومميزات بالـ AI</h3>
                   <p className="mt-1 text-xs leading-relaxed opacity-90">
-                    شوف شرح كل إجابة وابعت أي استفسار أو مراجعة درجة.
+                    تصحيح الأسئلة المقالية بالذكاء الاصطناعي (AI) مع ترجمة فورية للأسئلة والشرح ودعم أدمن المنصة.
                   </p>
                 </div>
               </div>
@@ -500,9 +547,10 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
         </section>
+        )}
 
         {/* 5. Subtle Watermark Banner Strip */}
-        <HeroIllustrationScene variant="watermark" />
+        {!isSubjectsOnly && <HeroIllustrationScene variant="watermark" />}
       </div>
     </div>
   );

@@ -57,6 +57,7 @@ interface PersistedState {
 }
 
 const STORAGE_KEY = 'eelu_exams_state_v2';
+export const GUEST_USER_ID = 'guest';
 
 function createSeedState(): PersistedState {
   return {
@@ -113,9 +114,11 @@ interface AppContextValue {
   getAdminQuestionKey: (questionId: string) => QuestionKey | undefined;
 
   // Auth & Profile
+  isGuest: boolean;
   signInAsDemo: (userId: string) => void;
   signInWithEmail: (email: string, fullName?: string, yearId?: number | null) => void;
   signOut: () => void;
+  clearGuestAttempts: () => void;
   updateAcademicYear: (userId: string, yearId: number) => void;
   updateUserRole: (userId: string, role: UserRole) => void;
   toggleFavoriteFolder: (folderId: string) => void;
@@ -200,7 +203,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     stateRef.current = state;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      // Guest attempts are strictly ephemeral in-memory and NEVER persisted to storage
+      const persistedCopy: PersistedState = {
+        ...state,
+        attempts: state.attempts.filter((a) => a.userId !== GUEST_USER_ID),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(persistedCopy));
     } catch {
       // Ignore quota errors in demo mode
     }
@@ -258,7 +266,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (currentUser?.role === 'admin') {
         return state.questionKeys[questionId] ?? null;
       }
-      if (attempt.userId !== currentUser?.userId) return null;
+      const actorId = currentUser?.userId ?? GUEST_USER_ID;
+      if (attempt.userId !== actorId) return null;
       // STRICT RULE: Answer keys NEVER leave the server while attempt is in_progress
       if (attempt.status === 'in_progress') return null;
       const exam = state.exams.find((e) => e.id === attempt.examId);
@@ -311,7 +320,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const signOut = useCallback(() => {
-    commitState((prev) => ({ ...prev, currentUserId: null }));
+    commitState((prev) => ({
+      ...prev,
+      currentUserId: null,
+      attempts: prev.attempts.filter((a) => a.userId !== GUEST_USER_ID),
+    }));
+  }, [commitState]);
+
+  const clearGuestAttempts = useCallback(() => {
+    commitState((prev) => ({
+      ...prev,
+      attempts: prev.attempts.filter((a) => a.userId !== GUEST_USER_ID),
+    }));
   }, [commitState]);
 
   const updateAcademicYear = useCallback(
@@ -363,30 +383,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
-  // StrictMode-safe synchronous start/resume using stateRef
+  // StrictMode-safe synchronous start/resume using stateRef (supports ephemeral Guest attempts)
   const startOrResumeAttempt = useCallback(
     (examId: string): { attempt?: Attempt; error?: string } => {
       const snap = stateRef.current;
       const actor = snap.users.find((u) => u.userId === snap.currentUserId);
-      if (!actor) return { error: 'يرجى تسجيل الدخول أولاً.' };
+      const isGuestActor = !actor;
+      const actorId = actor?.userId ?? GUEST_USER_ID;
 
       const exam = snap.exams.find((e) => e.id === examId);
-      if (!exam || (!exam.isPublished && actor.role !== 'admin')) {
+      if (!exam || (!exam.isPublished && actor?.role !== 'admin')) {
         return { error: 'الاختبار غير متاح حالياً.' };
       }
 
-      const existingActive = snap.attempts.find(
-        (a) => a.examId === examId && a.userId === actor.userId && a.status === 'in_progress'
-      );
-      if (existingActive) {
-        return { attempt: existingActive };
-      }
+      if (!isGuestActor) {
+        const existingActive = snap.attempts.find(
+          (a) => a.examId === examId && a.userId === actorId && a.status === 'in_progress'
+        );
+        if (existingActive) {
+          return { attempt: existingActive };
+        }
 
-      const userAttempts = snap.attempts.filter(
-        (a) => a.examId === examId && a.userId === actor.userId
-      );
-      if (userAttempts.length >= exam.maxAttempts && actor.role !== 'admin') {
-        return { error: `لقد استنفدت الحد الأقصى للمحاولات (${exam.maxAttempts}).` };
+        const userAttempts = snap.attempts.filter(
+          (a) => a.examId === examId && a.userId === actorId
+        );
+        if (userAttempts.length >= exam.maxAttempts && actor.role !== 'admin') {
+          return { error: `لقد استنفدت الحد الأقصى للمحاولات (${exam.maxAttempts}).` };
+        }
       }
 
       const version = snap.versions.find((v) => v.id === exam.currentVersionId);
@@ -403,12 +426,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? new Date(now.getTime() + exam.durationMinutes * 60 * 1000).toISOString()
         : null;
 
+      const priorCount = snap.attempts.filter(
+        (a) => a.examId === examId && a.userId === actorId
+      ).length;
+
       const newAttempt: Attempt = {
-        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: isGuestActor
+          ? `guest-att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+          : `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         examId: exam.id,
         examVersionId: exam.currentVersionId,
-        userId: actor.userId,
-        attemptNumber: userAttempts.length + 1,
+        userId: actorId,
+        attemptNumber: isGuestActor ? 1 : priorCount + 1,
         questionOrder: activeQuestionIds,
         status: 'in_progress',
         startedAt: now.toISOString(),
@@ -423,7 +452,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       commitState((prev) => ({
         ...prev,
-        attempts: [newAttempt, ...prev.attempts],
+        attempts: isGuestActor
+          ? [newAttempt, ...prev.attempts.filter((a) => a.userId !== GUEST_USER_ID)]
+          : [newAttempt, ...prev.attempts],
       }));
 
       return { attempt: newAttempt };
@@ -439,8 +470,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const serverNow = new Date().toISOString();
       const snap = stateRef.current;
       const actor = snap.users.find((u) => u.userId === snap.currentUserId);
+      const actorId = actor?.userId ?? GUEST_USER_ID;
       const target = snap.attempts.find((a) => a.id === attemptId);
-      if (!target || target.userId !== actor?.userId) {
+      if (!target || target.userId !== actorId) {
         return { ok: false, error: 'المحاولة غير موجودة.', serverNow };
       }
       if (target.status !== 'in_progress') {
@@ -488,9 +520,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const serverNow = new Date().toISOString();
       const snap = stateRef.current;
       const actor = snap.users.find((u) => u.userId === snap.currentUserId);
+      const actorId = actor?.userId ?? GUEST_USER_ID;
       const target = snap.attempts.find((a) => a.id === attemptId);
 
-      if (!target || target.userId !== actor?.userId) {
+      if (!target || target.userId !== actorId) {
         return { ok: false, error: 'المحاولة غير موجودة.' };
       }
       if (target.status !== 'in_progress') {
@@ -598,15 +631,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       commitState((prev) => ({
         ...prev,
         attempts: prev.attempts.map((a) => (a.id === attemptId ? submittedAttempt : a)),
-        auditLogs: appendAudit(
-          prev,
-          'ATTEMPT_SUBMITTED',
-          'attempt',
-          attemptId,
-          `تسليم اختبار "${exam.title}" — الدرجة: ${submittedAttempt.score}/${submittedAttempt.maxScore}${
-            submittedAttempt.needsManualGrading ? ' (بانتظار تصحيح المقالي)' : ''
-          }`
-        ),
+        auditLogs:
+          target.userId === GUEST_USER_ID
+            ? prev.auditLogs
+            : appendAudit(
+                prev,
+                'ATTEMPT_SUBMITTED',
+                'attempt',
+                attemptId,
+                `تسليم اختبار "${exam.title}" — الدرجة: ${submittedAttempt.score}/${submittedAttempt.maxScore}${
+                  submittedAttempt.needsManualGrading ? ' (بانتظار تصحيح المقالي)' : ''
+                }`
+              ),
       }));
 
       return { attempt: submittedAttempt };
@@ -1125,9 +1161,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     getQuestionsForExam,
     getReviewKeyForAttempt,
     getAdminQuestionKey,
+    isGuest: !currentUser,
     signInAsDemo,
     signInWithEmail,
     signOut,
+    clearGuestAttempts,
     updateAcademicYear,
     updateUserRole,
     toggleFavoriteFolder,
