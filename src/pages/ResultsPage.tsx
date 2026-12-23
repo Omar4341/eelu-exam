@@ -64,24 +64,28 @@ export const ResultsPage: React.FC = () => {
     const pct = maxScore > 0 ? Math.round((earned / maxScore) * 100) : 0;
     const timeTaken = formatDurationArabic(attempt.startedAt, attempt.submittedAt);
 
-    const accentBg = attempt.needsManualGrading
-      ? 'bg-amber-500'
+    const ringStroke = attempt.needsManualGrading
+      ? '#FACC15'
       : pct >= 60
-        ? 'bg-[#10B981]'
-        : 'bg-rose-500';
-    const scoreTextColor = attempt.needsManualGrading
-      ? 'text-amber-600 dark:text-amber-400'
+        ? '#4BF7A1'
+        : '#FB7185';
+    const badgeCls = attempt.needsManualGrading
+      ? 'bg-amber-400/20 text-amber-200 border-amber-300/30'
       : pct >= 60
-        ? 'text-[#059669] dark:text-emerald-400'
-        : 'text-rose-600 dark:text-rose-400';
+        ? 'bg-[#4BF7A1]/20 text-[#4BF7A1] border-[#4BF7A1]/30'
+        : 'bg-rose-400/20 text-rose-200 border-rose-300/30';
+
+    const ringRadius = 64;
+    const ringCircumference = 2 * Math.PI * ringRadius;
+    const ringOffset = ringCircumference * (1 - Math.min(100, Math.max(0, pct)) / 100);
 
     const statusMessage = attempt.needsManualGrading
-      ? 'تم استلام إجاباتك — بانتظار تصحيح الأسئلة المقالية ⏳'
+      ? 'تم استلام إجاباتك بنجاح — بانتظار تصحيح الأسئلة المقالية من المدرّس'
       : pct >= 85
-        ? 'ممتاز جداً! أداء رائع 👏'
+        ? 'أداء استثنائي! استمر على هذا المستوى الرائع'
         : pct >= 60
-          ? 'أحسنت! استمر في التقدم 👏'
-          : 'لا بأس — راجع أخطاءك وحاول مرة أخرى 💪';
+          ? 'نتيجة جيدة جداً! راجع تفاصيل الأسئلة لرفع مستواك أكثر'
+          : 'لا بأس — راجع أخطاءك بالأسفل وجرّب المحاولة مجدداً';
 
     const toggleCollapse = (qId: string) => {
       setCollapsedIds((prev) => ({ ...prev, [qId]: !prev[qId] }));
@@ -145,54 +149,99 @@ export const ResultsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Centered Hero Score Card (Exact Layout from Reference Screenshot 1) */}
-        <div className="app-card overflow-hidden rounded-3xl">
-          <div className={`h-2 w-full ${accentBg}`} />
-          <div className="px-6 py-8 text-center sm:px-10 sm:py-10">
-            <div
-              className={`mx-auto flex h-20 w-20 items-center justify-center rounded-full ${accentBg} text-white shadow-lg`}
-            >
-              {attempt.needsManualGrading ? (
-                <Hourglass className="h-10 w-10" />
-              ) : (
-                <Trophy className="h-10 w-10" />
-              )}
+        {/* Ultra-Modern Gradient Hero Score Card with SVG Circular Progress Ring */}
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-l from-[#0E335D] via-[#0952A8] to-[#0080FF] p-6 text-white shadow-[0_24px_50px_-16px_rgba(0,100,210,0.45)] sm:p-9">
+          {/* Subtle Modern Background Orbs */}
+          <div className="pointer-events-none absolute -top-20 -left-20 h-64 w-64 rounded-full bg-[#4BF7A1]/15 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 right-10 h-64 w-64 rounded-full bg-sky-300/15 blur-3xl" />
+
+          <div className="relative z-10 flex flex-col items-center gap-8 md:flex-row md:justify-between">
+            {/* Circular SVG Score Ring Gauge */}
+            <div className="relative flex h-44 w-44 shrink-0 items-center justify-center">
+              <svg viewBox="0 0 156 156" className="h-full w-full -rotate-90">
+                <circle
+                  cx="78"
+                  cy="78"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.14)"
+                  strokeWidth="12"
+                />
+                <circle
+                  cx="78"
+                  cy="78"
+                  r={ringRadius}
+                  fill="none"
+                  stroke={ringStroke}
+                  strokeWidth="12"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                  className="transition-all duration-700 ease-out"
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span className="font-heading text-4xl font-black tracking-tight text-white">
+                  {pct}%
+                </span>
+                <span className="mt-0.5 text-xs font-bold text-blue-100">
+                  {earned} / {maxScore}
+                </span>
+              </div>
             </div>
 
-            <div className={`mt-5 font-heading text-5xl font-black sm:text-6xl ${scoreTextColor}`}>
-              {pct}%
-            </div>
-            <div className="mt-2 text-base font-bold text-slate-700 dark:text-slate-200">
-              {earned} من {maxScore} درجات
-            </div>
-            <p className="mt-1.5 text-sm font-semibold text-slate-500 dark:text-slate-400">
-              {statusMessage}
-            </p>
+            {/* Right Info + 3 Frosted-Glass Stat Tiles */}
+            <div className="flex-1 space-y-5 text-center md:text-right">
+              <div className="space-y-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-extrabold ${badgeCls}`}
+                >
+                  {attempt.needsManualGrading ? (
+                    <>
+                      <Hourglass className="h-3.5 w-3.5" />
+                      بانتظار تصحيح المقالي
+                    </>
+                  ) : (
+                    <>
+                      <Trophy className="h-3.5 w-3.5" />
+                      تم التصحيح النهائي
+                    </>
+                  )}
+                </span>
 
-            {/* 3 Stat Mini-Cards */}
-            <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/60">
-                <Target className="mx-auto h-6 w-6 text-[#0080FF]" />
-                <div className="mt-2 font-heading text-2xl font-black text-slate-900 dark:text-white">
-                  {earned}
-                </div>
-                <div className="text-xs font-semibold text-slate-500">الدرجات المكتسبة</div>
+                <h2 className="font-heading text-2xl font-black sm:text-3xl">
+                  حصلت على {earned} من {maxScore} درجات
+                </h2>
+                <p className="text-sm font-medium text-blue-100/95">{statusMessage}</p>
               </div>
 
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/60">
-                <XCircle className="mx-auto h-6 w-6 text-rose-500" />
-                <div className="mt-2 font-heading text-2xl font-black text-slate-900 dark:text-white">
-                  {lost}
+              {/* 3 Frosted-Glass Stat Cards */}
+              <div className="grid grid-cols-3 gap-3">
+                <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
+                  <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-blue-100 md:justify-start">
+                    <Target className="h-4 w-4 text-[#4BF7A1]" />
+                    <span>المكتسبة</span>
+                  </div>
+                  <div className="mt-1.5 font-heading text-2xl font-black text-white">{earned}</div>
                 </div>
-                <div className="text-xs font-semibold text-slate-500">الدرجات المفقودة</div>
-              </div>
 
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/60">
-                <Clock className="mx-auto h-6 w-6 text-amber-500" />
-                <div className="mt-2 font-heading text-2xl font-black text-slate-900 dark:text-white">
-                  {timeTaken}
+                <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
+                  <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-blue-100 md:justify-start">
+                    <XCircle className="h-4 w-4 text-rose-300" />
+                    <span>المفقودة</span>
+                  </div>
+                  <div className="mt-1.5 font-heading text-2xl font-black text-white">{lost}</div>
                 </div>
-                <div className="text-xs font-semibold text-slate-500">الوقت المستغرق</div>
+
+                <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
+                  <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-blue-100 md:justify-start">
+                    <Clock className="h-4 w-4 text-[#FFE866]" />
+                    <span>الوقت</span>
+                  </div>
+                  <div className="mt-1.5 font-heading text-xl font-black text-white sm:text-2xl">
+                    {timeTaken}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
