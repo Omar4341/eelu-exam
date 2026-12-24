@@ -2,14 +2,18 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
+  GraduationCap,
   Headset,
   Image as ImageIcon,
   Lock,
   MessageSquare,
   Paperclip,
   Plus,
+  RotateCcw,
   Search,
   Send,
+  Tag,
+  User,
   X,
 } from 'lucide-react';
 import { NewTicketDrawer } from '../components/tickets/NewTicketDrawer';
@@ -89,17 +93,21 @@ export const TicketsPage: React.FC = () => {
     ticketMigrationWarning,
     listTickets,
     replyToTicket,
+    setTicketStatus,
     getTicketAttachmentUrl,
   } = useApp();
 
   const isAdmin = currentUser?.role === 'admin';
 
   const [statusFilter, setStatusFilter] = useState<'all' | TicketStatus>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | TicketCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [filteredList, setFilteredList] = useState<TicketListItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileShowChat, setMobileShowChat] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [togglingStatus, setTogglingStatus] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   // Reply box state
   const [replyText, setReplyText] = useState('');
@@ -119,6 +127,7 @@ export const TicketsPage: React.FC = () => {
     let active = true;
     void listTickets({
       status: statusFilter,
+      category: isAdmin ? categoryFilter : 'all',
       search: searchQuery,
     }).then((items) => {
       if (!active) return;
@@ -127,7 +136,14 @@ export const TicketsPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [tickets, statusFilter, searchQuery, listTickets]);
+  }, [tickets, statusFilter, categoryFilter, searchQuery, isAdmin, listTickets]);
+
+  const openTicketsTotal = useMemo(
+    () =>
+      tickets.filter((t) => (isAdmin || t.userId === currentUser?.userId) && t.status === 'open')
+        .length,
+    [tickets, isAdmin, currentUser?.userId]
+  );
 
   const selectedTicket = useMemo(
     () => filteredList.find((t) => t.id === selectedId) ?? filteredList[0] ?? null,
@@ -221,7 +237,19 @@ export const TicketsPage: React.FC = () => {
   const handleSelectTicket = (id: string) => {
     setSelectedId(id);
     setReplyError(null);
+    setStatusError(null);
     setMobileShowChat(true);
+  };
+
+  const handleToggleTicketStatus = async (nextStatus: 'open' | 'closed') => {
+    if (!selectedTicket || !isAdmin) return;
+    setTogglingStatus(true);
+    setStatusError(null);
+    const res = await setTicketStatus(selectedTicket.id, nextStatus);
+    setTogglingStatus(false);
+    if (!res.ok) {
+      setStatusError(res.error ?? 'تعذر تحديث حالة التذكرة.');
+    }
   };
 
   const statusTabs: Array<{ id: 'all' | TicketStatus; label: string }> = [
@@ -241,14 +269,16 @@ export const TicketsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Top Page Header (Right: Title & Subtitle | Left: "+ تذكرة جديدة") */}
+      {/* Top Page Header (Right: Title & Subtitle | Left: "+ تذكرة جديدة" or Admin Open Counter) */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
           <h1 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
-            الشكاوى والدعم الفني
+            {isAdmin ? 'إدارة شكاوى الطلاب' : 'الشكاوى والدعم الفني'}
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            أرسل استفسارك وتابع رد الإدارة من مكان واحد
+            {isAdmin
+              ? `راجع تذاكر جميع الطلاب، رد بالمرفقات، وأغلق أو أعد فتح التذاكر — ${openTicketsTotal} تذكرة مفتوحة حالياً`
+              : 'أرسل استفسارك وتابع رد الإدارة من مكان واحد'}
           </p>
         </div>
 
@@ -272,7 +302,7 @@ export const TicketsPage: React.FC = () => {
             mobileShowChat ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          {/* Search + Status Filter Tabs */}
+          {/* Search + Category Filter (Admin) + Status Filter Tabs */}
           <div className="space-y-3 border-b border-slate-200/80 p-4 dark:border-slate-800/90">
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -280,10 +310,33 @@ export const TicketsPage: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ابحث في التذاكر..."
+                placeholder={
+                  isAdmin
+                    ? 'ابحث برقم التذكرة، العنوان، أو اسم الطالب...'
+                    : 'ابحث في التذاكر...'
+                }
                 className="touch-target w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-10 pl-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-800 dark:bg-[#131E33] dark:text-white dark:focus:border-[#0080FF]"
               />
             </div>
+
+            {isAdmin && (
+              <div className="relative">
+                <Tag className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <select
+                  aria-label="فلترة حسب التصنيف"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value as 'all' | TicketCategory)}
+                  className="touch-target w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-10 pl-3 text-xs font-bold text-slate-800 focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-800 dark:bg-[#131E33] dark:text-slate-100"
+                >
+                  <option value="all">كل التصنيفات</option>
+                  {TICKET_CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.labelAr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="grid grid-cols-4 gap-1.5">
               {statusTabs.map((tab) => {
@@ -347,6 +400,28 @@ export const TicketsPage: React.FC = () => {
                       </span>
                     </div>
 
+                    {/* Admin Student Info Row (Student Name + Academic Year + Ticket Number) */}
+                    {isAdmin && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                        <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200">
+                          <User className="h-3 w-3 text-[#0080FF] dark:text-sky-400" />
+                          {ticket.studentName}
+                        </span>
+                        {ticket.studentAcademicYearLabel && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-[#0080FF] dark:bg-blue-500/15 dark:text-sky-300">
+                            <GraduationCap className="h-3 w-3" />
+                            {ticket.studentAcademicYearLabel}
+                          </span>
+                        )}
+                        <span
+                          dir="ltr"
+                          className="mr-auto font-mono text-[10px] font-bold text-slate-400 dark:text-slate-500"
+                        >
+                          #{ticket.ticketNumber}
+                        </span>
+                      </div>
+                    )}
+
                     {/* Preview Line */}
                     <p className="mt-1.5 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
                       {ticket.lastMessagePreview || 'لا توجد رسائل بعد'}
@@ -398,6 +473,20 @@ export const TicketsPage: React.FC = () => {
                       </span>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                      {isAdmin && (
+                        <>
+                          <span className="inline-flex items-center gap-1 font-bold text-slate-700 dark:text-slate-200">
+                            <User className="h-3.5 w-3.5 text-[#0080FF] dark:text-sky-400" />
+                            {selectedTicket.studentName}
+                          </span>
+                          {selectedTicket.studentAcademicYearLabel && (
+                            <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-extrabold text-[#0080FF] dark:bg-blue-500/15 dark:text-sky-300">
+                              {selectedTicket.studentAcademicYearLabel}
+                            </span>
+                          )}
+                          <span>•</span>
+                        </>
+                      )}
                       <span>{getCategoryLabel(selectedTicket.category)}</span>
                       <span>•</span>
                       <span>{formatArabicDate(selectedTicket.createdAt)}</span>
@@ -405,14 +494,46 @@ export const TicketsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <span
-                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-extrabold ${
-                    STATUS_META[selectedTicket.status].pillCls
-                  }`}
-                >
-                  {STATUS_META[selectedTicket.status].label}
-                </span>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+                      STATUS_META[selectedTicket.status].pillCls
+                    }`}
+                  >
+                    {STATUS_META[selectedTicket.status].label}
+                  </span>
+
+                  {isAdmin &&
+                    (selectedTicket.status === 'closed' ? (
+                      <button
+                        type="button"
+                        disabled={togglingStatus}
+                        onClick={() => void handleToggleTicketStatus('open')}
+                        className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-600 hover:text-white disabled:opacity-50 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-600 dark:hover:text-white"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>إعادة فتح</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={togglingStatus}
+                        onClick={() => void handleToggleTicketStatus('closed')}
+                        className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50 dark:border-slate-700 dark:bg-[#19263F] dark:text-slate-200 dark:hover:border-rose-500/40 dark:hover:bg-rose-950/50 dark:hover:text-rose-300"
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                        <span>إغلاق التذكرة</span>
+                      </button>
+                    ))}
+                </div>
               </div>
+
+              {statusError && (
+                <div className="flex shrink-0 items-center gap-2 border-b border-rose-200 bg-rose-50 px-5 py-2.5 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{statusError}</span>
+                </div>
+              )}
 
               {/* Scrollable Messages Body */}
               <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
@@ -508,9 +629,22 @@ export const TicketsPage: React.FC = () => {
               {/* Sticky Reply Box (Strictly contained inside rounded-2xl card via overflow-hidden) */}
               <div className="shrink-0 border-t border-slate-200/80 bg-slate-50/80 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-[#111B2E]">
                 {selectedTicket.status === 'closed' ? (
-                  <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-500 dark:border-slate-800 dark:bg-[#0D1526] dark:text-slate-400">
-                    <Lock className="h-4 w-4" />
-                    <span>هذه التذكرة مغلقة — لا يمكن إرسال ردود جديدة.</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-500 dark:border-slate-800 dark:bg-[#0D1526] dark:text-slate-400">
+                    <span className="inline-flex items-center gap-2">
+                      <Lock className="h-4 w-4" />
+                      <span>هذه التذكرة مغلقة — لا يمكن إرسال ردود جديدة.</span>
+                    </span>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        disabled={togglingStatus}
+                        onClick={() => void handleToggleTicketStatus('open')}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        إعادة فتح التذكرة
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <form onSubmit={(e) => void handleSendReply(e)} className="space-y-2.5">
