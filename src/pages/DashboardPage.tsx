@@ -525,7 +525,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                           <FolderCoverImage
                             src={folder.coverImageUrl}
                             alt={folder.title}
-                            fit={folder.coverFit ?? 'contain'}
+                            fit={folder.coverFit ?? 'auto'}
                           />
                         ) : (
                           <div

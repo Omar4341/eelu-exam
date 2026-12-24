@@ -5,6 +5,7 @@ import {
   Bell,
   BookOpen,
   CheckCheck,
+  ChevronDown,
   ClipboardCheck,
   GraduationCap,
   Home,
@@ -21,6 +22,69 @@ import { PlatformAnnouncementBar } from './PlatformAnnouncementBar';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
 
+const UserCircleAvatar: React.FC<{
+  role: 'student' | 'admin';
+  active?: boolean;
+}> = ({ role, active = false }) => {
+  const gradId = React.useId();
+
+  if (role === 'admin') {
+    return (
+      <span
+        className={`relative inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#EAF4FF] ring-2 transition-all duration-200 sm:h-10 sm:w-10 dark:bg-slate-800 ${
+          active
+            ? 'ring-[#0080FF] shadow-[0_0_0_3px_rgba(0,128,255,0.18)] dark:ring-sky-400 dark:shadow-[0_0_0_3px_rgba(56,189,248,0.22)]'
+            : 'ring-[#8EC5F6]/90 group-hover:ring-[#0080FF] dark:ring-sky-400/55 dark:group-hover:ring-sky-300'
+        }`}
+      >
+        <img
+          src="/admin-mascot.png"
+          alt="صورة الأدمن"
+          className="h-full w-full object-cover"
+        />
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={`relative inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#EAF4FF] ring-2 transition-all duration-200 sm:h-10 sm:w-10 dark:bg-[#E2EEFF] ${
+        active
+          ? 'ring-[#0080FF] shadow-[0_0_0_3px_rgba(0,128,255,0.18)] dark:ring-sky-400 dark:shadow-[0_0_0_3px_rgba(56,189,248,0.22)]'
+          : 'ring-[#93C5FD] group-hover:ring-[#0080FF] dark:ring-sky-300/75 dark:group-hover:ring-sky-300'
+      }`}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 40 40" className="h-full w-full" fill="none">
+        <defs>
+          <linearGradient id={gradId} x1="20" y1="8" x2="20" y2="36" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FCD34D" />
+            <stop offset="100%" stopColor="#F59E0B" />
+          </linearGradient>
+        </defs>
+        <circle cx="20" cy="20" r="20" fill="#EBF4FF" />
+        {/* Head */}
+        <circle
+          cx="20"
+          cy="14.5"
+          r="5.6"
+          fill={`url(#${gradId})`}
+          stroke="#1E3A5F"
+          strokeWidth="1.65"
+        />
+        {/* Shoulders */}
+        <path
+          d="M9.8 33.4c.7-5.5 4.8-8.9 10.2-8.9s9.5 3.4 10.2 8.9a1.4 1.4 0 0 1-1.38 1.6H11.18a1.4 1.4 0 0 1-1.38-1.6Z"
+          fill={`url(#${gradId})`}
+          stroke="#1E3A5F"
+          strokeWidth="1.65"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  );
+};
+
 const ThemePillToggle: React.FC<{
   darkMode: boolean;
   onToggle: (e: React.MouseEvent<HTMLButtonElement>) => void;
@@ -33,14 +97,14 @@ const ThemePillToggle: React.FC<{
     title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
     aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
     dir="ltr"
-    className="relative inline-flex h-10 w-[76px] shrink-0 cursor-pointer items-center rounded-full border border-[#a9cde9] bg-sky-100/95 p-1 shadow-inner transition-[background-color,border-color,box-shadow] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[#0080FF] hover:shadow-[0_0_0_3px_rgba(0,128,255,0.12)] focus:outline-none focus:ring-2 focus:ring-[#0080FF]/40 active:scale-[0.97] dark:border-sky-500/35 dark:bg-[#131F38] dark:hover:border-sky-400/70"
+    className="relative inline-flex h-9 w-[66px] shrink-0 cursor-pointer items-center rounded-full border border-[#a9cde9] bg-sky-100/95 p-1 shadow-inner transition-[background-color,border-color,box-shadow] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[#0080FF] hover:shadow-[0_0_0_3px_rgba(0,128,255,0.12)] focus:outline-none focus:ring-2 focus:ring-[#0080FF]/40 active:scale-[0.97] sm:h-10 sm:w-[76px] dark:border-sky-500/35 dark:bg-[#131F38] dark:hover:border-sky-400/70"
   >
     {/* Background Track Icons (Sun left, Moon+Star right) */}
-    <span className="pointer-events-none flex w-full items-center justify-between px-1.5">
+    <span className="pointer-events-none flex w-full items-center justify-between px-1 sm:px-1.5">
       {/* Sun Icon */}
       <svg
         viewBox="0 0 24 24"
-        className={`h-[18px] w-[18px] transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`h-4 w-4 transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] ${
           !darkMode ? 'scale-75 opacity-0' : 'scale-100 text-slate-400 opacity-85'
         }`}
         fill="none"
@@ -58,7 +122,7 @@ const ThemePillToggle: React.FC<{
       {/* Crescent Moon + 4-Point Sparkle Star */}
       <svg
         viewBox="0 0 24 24"
-        className={`h-[18px] w-[18px] transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`h-4 w-4 transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] ${
           darkMode ? 'scale-75 opacity-0' : 'scale-100 text-sky-700/65 opacity-90'
         }`}
         fill="none"
@@ -77,14 +141,14 @@ const ThemePillToggle: React.FC<{
 
     {/* Larger Sliding Circular Thumb with Crossfading & Rotating Sun/Moon */}
     <span
-      className={`pointer-events-none absolute top-1 left-1 flex h-8 w-8 items-center justify-center rounded-full bg-white shadow-[0_4px_12px_rgba(14,51,93,0.22)] transition-transform duration-500 ease-[cubic-bezier(0.34,1.28,0.64,1)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
-        darkMode ? 'translate-x-[36px]' : 'translate-x-0'
+      className={`pointer-events-none absolute top-1 left-1 flex h-7 w-7 items-center justify-center rounded-full bg-white shadow-[0_4px_12px_rgba(14,51,93,0.22)] transition-transform duration-500 ease-[cubic-bezier(0.34,1.28,0.64,1)] sm:h-8 sm:w-8 dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
+        darkMode ? 'translate-x-[30px] sm:translate-x-[36px]' : 'translate-x-0'
       }`}
     >
       {/* Moon inside thumb */}
       <svg
         viewBox="0 0 24 24"
-        className={`absolute h-[18px] w-[18px] text-[#0E335D] transition-all duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`absolute h-4 w-4 text-[#0E335D] transition-all duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] ${
           darkMode ? 'scale-100 rotate-0 opacity-100' : 'scale-50 -rotate-90 opacity-0'
         }`}
         fill="none"
@@ -103,7 +167,7 @@ const ThemePillToggle: React.FC<{
       {/* Sun inside thumb */}
       <svg
         viewBox="0 0 24 24"
-        className={`absolute h-[18px] w-[18px] text-[#F59E0B] transition-all duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`absolute h-4 w-4 text-[#F59E0B] transition-all duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] ${
           darkMode ? 'scale-50 rotate-90 opacity-0' : 'scale-100 rotate-0 opacity-100'
         }`}
         fill="none"
@@ -374,18 +438,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               : 'border-[#b9d7ee]/70 bg-[#e6f3fc]/86 shadow-[0_4px_20px_-14px_rgba(14,51,93,0.09)] dark:border-slate-800/60 dark:bg-[#0B1324]/84'
           }`}
         >
-        <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8 md:grid md:grid-cols-[1fr_auto_1fr]">
+        <div className="mx-auto flex min-h-[74px] max-w-7xl items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6 lg:px-8 xl:grid xl:grid-cols-[1fr_auto_1fr]">
           {/* Right (RTL Start): Official Mascot Brand Lockup */}
-          <div className="flex items-center gap-3 md:justify-self-start">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3 xl:justify-self-start">
             <Link to="/" className="transition-opacity hover:opacity-85">
-              <EeluMascotLogo layout="horizontal" size="md" />
+              <span className="sm:hidden">
+                <EeluMascotLogo layout="horizontal" size="sm" />
+              </span>
+              <span className="hidden sm:inline-flex">
+                <EeluMascotLogo layout="horizontal" size="md" />
+              </span>
             </Link>
           </div>
 
           {/* Center Nav Links (Desktop — Gliding Active Pill & Underline) */}
           <nav
             ref={desktopNavRef}
-            className="relative hidden items-center gap-1 md:flex md:justify-self-center"
+            className="relative hidden items-center gap-1 md:flex xl:justify-self-center"
             aria-label="التنقل الرئيسي"
           >
             {/* Gliding Active Highlight Pill + Bottom Bar */}
@@ -458,8 +527,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             )}
           </nav>
 
-          {/* Left (RTL End): Theme Toggle + Auth Buttons OR Notifications + User Pill */}
-          <div className="flex items-center gap-2 sm:gap-2.5 md:justify-self-end">
+          {/* Left (RTL End): Theme Toggle + Auth Buttons OR Clean Notifications Bell + Profile Avatar & Name */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5 xl:justify-self-end">
             <ThemePillToggle darkMode={darkMode} onToggle={handleThemeToggle} />
 
             {!currentUser ? (
@@ -478,46 +547,61 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 </Link>
               </div>
             ) : (
-              <div className="flex items-center gap-2">
-                {/* Notifications */}
-                <div className="relative" ref={notifContainerRef}>
+              <div className="relative flex items-center gap-1 sm:gap-2">
+                {/* Clean Outlined Notification Bell (No heavy box, No search icon) */}
+                <div className="sm:relative" ref={notifContainerRef}>
                   <button
                     type="button"
                     onClick={() => {
                       setNotifOpen((v) => !v);
                       setProfileMenuOpen(false);
                     }}
-                    className="touch-target relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/85 bg-white/80 text-slate-700 transition hover:border-blue-300 hover:text-[#0080FF] dark:border-slate-700/85 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-sky-500/50 dark:hover:text-sky-400"
+                    aria-expanded={notifOpen}
+                    aria-haspopup="menu"
                     aria-label="الإشعارات"
+                    title="الإشعارات"
+                    className={`touch-target relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition-all duration-200 active:scale-[0.95] ${
+                      notifOpen
+                        ? 'bg-[#0080FF]/12 text-[#0080FF] dark:bg-sky-400/15 dark:text-sky-300'
+                        : 'text-[#0E335D] hover:bg-[#0080FF]/10 hover:text-[#0080FF] dark:text-slate-100 dark:hover:bg-white/10 dark:hover:text-sky-300'
+                    }`}
                   >
-                    <Bell className="h-4 w-4" />
+                    <Bell className="h-[22px] w-[22px]" strokeWidth={2.05} />
                     {unreadCount > 0 && (
-                      <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white">
-                        {unreadCount}
+                      <span className="absolute top-1 right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white shadow-xs ring-2 ring-[#e6f3fc] dark:ring-[#0B1324]">
+                        {unreadCount > 9 ? '+9' : unreadCount}
                       </span>
                     )}
                   </button>
 
                   {notifOpen && (
-                    <div className="absolute left-0 mt-2.5 w-80 rounded-2xl border border-slate-200 bg-white p-3 text-slate-800 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-                      <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
-                        <span className="font-heading text-sm font-bold">
-                          الإشعارات{unreadCount > 0 ? ` (${unreadCount})` : ''}
-                        </span>
+                    <div className="nav-dropdown-enter absolute top-full left-0 mt-3 w-[320px] max-w-[calc(100vw-24px)] origin-top-left rounded-2xl border border-[#c8dff2] bg-white/98 p-3 text-slate-800 shadow-[0_24px_48px_-14px_rgba(14,51,93,0.24)] backdrop-blur-xl dark:border-slate-700/80 dark:bg-[#0D1526]/98 dark:text-slate-100 dark:shadow-[0_24px_54px_-12px_rgba(0,0,0,0.75)]">
+                      <div className="mb-2.5 flex items-center justify-between border-b border-slate-200/80 pb-2.5 dark:border-slate-700/70">
+                        <div className="flex items-center gap-2">
+                          <Bell className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
+                          <span className="font-heading text-sm font-extrabold text-slate-900 dark:text-white">
+                            الإشعارات{unreadCount > 0 ? ` (${unreadCount})` : ''}
+                          </span>
+                        </div>
                         {unreadCount > 0 && (
                           <button
                             type="button"
                             onClick={markAllNotificationsRead}
-                            className="text-xs font-bold text-[#0080FF] hover:underline dark:text-sky-400"
+                            className="cursor-pointer rounded-lg px-2 py-1 text-xs font-bold text-[#0080FF] transition hover:bg-blue-50 dark:text-sky-400 dark:hover:bg-sky-500/10"
                           >
                             تحديد الكل كمقروء
                           </button>
                         )}
                       </div>
                       {notifications.length === 0 ? (
-                        <p className="py-6 text-center text-xs text-slate-500">لا توجد إشعارات جديدة</p>
+                        <div className="py-8 text-center">
+                          <Bell className="mx-auto mb-2 h-7 w-7 text-slate-300 dark:text-slate-600" />
+                          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                            لا توجد إشعارات جديدة حالياً
+                          </p>
+                        </div>
                       ) : (
-                        <div className="max-h-64 space-y-2 overflow-y-auto">
+                        <div className="tickets-scroll max-h-72 space-y-2 overflow-y-auto pl-0.5">
                           {notifications.map((n) => (
                             <button
                               key={n.id}
@@ -529,10 +613,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                                 setNotifOpen(false);
                                 if (n.link) navigate(n.link);
                               }}
-                              className={`block w-full rounded-xl border p-2.5 text-right text-xs transition ${
+                              className={`block w-full cursor-pointer rounded-xl border p-2.5 text-right text-xs transition ${
                                 n.isRead
                                   ? 'border-slate-200/70 bg-slate-50/75 opacity-80 hover:opacity-100 dark:border-slate-800 dark:bg-slate-800/45'
-                                  : 'border-blue-200/90 bg-blue-50/90 font-semibold hover:bg-blue-100/70 dark:border-sky-500/35 dark:bg-sky-500/12 dark:hover:bg-sky-500/20'
+                                  : 'border-blue-200/90 bg-blue-50/85 font-semibold hover:bg-blue-100/70 dark:border-sky-500/35 dark:bg-sky-500/12 dark:hover:bg-sky-500/20'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
@@ -553,7 +637,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                                   </span>
                                 )}
                               </div>
-                              <div className="mt-1 text-slate-600 dark:text-slate-300">{n.body}</div>
+                              <div className="mt-1 leading-relaxed text-slate-600 dark:text-slate-300">
+                                {n.body}
+                              </div>
                             </button>
                           ))}
                         </div>
@@ -562,7 +648,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   )}
                 </div>
 
-                {/* User Pill */}
+                {/* Circular Profile Avatar + Visible Name Trigger & Clean RTL Dropdown */}
                 <div className="relative" ref={profileContainerRef}>
                   <button
                     type="button"
@@ -570,79 +656,225 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       setProfileMenuOpen((v) => !v);
                       setNotifOpen(false);
                     }}
-                    className="touch-target flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/90 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-xs transition hover:border-blue-300 hover:bg-blue-50/50 sm:text-sm dark:border-slate-700/90 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:border-sky-500/50"
+                    aria-expanded={profileMenuOpen}
+                    aria-haspopup="menu"
+                    className={`group touch-target flex cursor-pointer items-center gap-2 rounded-full py-1 pr-1 pl-2 transition-all duration-200 sm:gap-2.5 sm:pl-3 ${
+                      profileMenuOpen
+                        ? 'bg-[#0080FF]/12 dark:bg-white/10'
+                        : 'hover:bg-[#0080FF]/8 dark:hover:bg-white/7'
+                    }`}
                   >
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                    <span className="max-w-[125px] truncate">
-                      {currentUser.fullName.split(' ')[0]} •{' '}
-                      {currentUser.role === 'admin' ? 'أدمن' : yearLabel}
-                    </span>
+                    <div className="relative">
+                      <UserCircleAvatar role={currentUser.role} active={profileMenuOpen} />
+                      <span
+                        aria-hidden="true"
+                        className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-[#e6f3fc] dark:ring-[#0B1324]"
+                      />
+                    </div>
+
+                    <div className="flex flex-col text-right leading-tight">
+                      <span className="max-w-[76px] truncate text-xs font-extrabold text-[#0E335D] sm:max-w-[132px] sm:text-[13px] dark:text-white">
+                        {currentUser.role === 'admin'
+                          ? currentUser.fullName
+                          : currentUser.fullName.split(' ').slice(0, 2).join(' ')}
+                      </span>
+                      <span className="hidden text-[11px] font-semibold text-slate-500 sm:block dark:text-slate-400">
+                        {currentUser.role === 'admin' ? 'أدمن المنصة' : yearLabel}
+                      </span>
+                    </div>
+
+                    <ChevronDown
+                      className={`hidden h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 sm:block dark:text-slate-400 ${
+                        profileMenuOpen ? 'rotate-180 text-[#0080FF] dark:text-sky-400' : ''
+                      }`}
+                    />
                   </button>
 
                   {profileMenuOpen && (
-                    <div className="absolute left-0 mt-2.5 w-64 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-                      <div className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-                        <div className="text-sm font-bold">{currentUser.fullName}</div>
-                        <div className="text-xs text-slate-500">{currentUser.email}</div>
-                      </div>
+                    <div
+                      role="menu"
+                      className="nav-dropdown-enter absolute left-0 mt-3 w-[272px] max-w-[calc(100vw-24px)] origin-top-left rounded-2xl border border-[#c8dff2] bg-white/98 p-2.5 text-slate-800 shadow-[0_24px_48px_-14px_rgba(14,51,93,0.24)] backdrop-blur-xl dark:border-slate-700/80 dark:bg-[#0D1526]/98 dark:text-slate-100 dark:shadow-[0_24px_54px_-12px_rgba(0,0,0,0.78)]"
+                    >
+                      {/* Top Primary Link: الرئيسية */}
                       <Link
-                        to="/account"
+                        to="/"
+                        role="menuitem"
                         onClick={() => setProfileMenuOpen(false)}
-                        className="mt-1 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className={`touch-target flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-bold transition ${
+                          location.pathname === '/'
+                            ? 'bg-[#0080FF]/10 text-[#0066CC] dark:bg-sky-400/12 dark:text-white'
+                            : 'text-slate-800 hover:bg-slate-100/90 dark:text-slate-100 dark:hover:bg-white/[0.06]'
+                        }`}
                       >
-                        <User className="h-4 w-4 text-[#0080FF]" />
-                        حسابي وإعدادات الفرقة
-                      </Link>
-                      <Link
-                        to="/welcome"
-                        onClick={() => setProfileMenuOpen(false)}
-                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
-                      >
-                        <Sparkles className="h-4 w-4 text-emerald-500" />
-                        الصفحة التعريفية للمنصة
+                        <Home className="h-[19px] w-[19px] shrink-0 text-[#0080FF] dark:text-sky-400" />
+                        <span>الصفحة الرئيسية</span>
                       </Link>
 
-                      <div className="my-1 border-t border-slate-100 pt-1 dark:border-slate-800">
-                        <div className="px-3 py-1 text-[11px] font-bold text-slate-400">
-                          تبديل سريع (وضع التجربة)
+                      {/* Crisp Rounded Divider */}
+                      <div className="mx-3 my-2 h-[1.5px] rounded-full bg-slate-200/85 dark:bg-slate-700/70" />
+
+                      {/* Full Name Greeting */}
+                      <div className="px-3.5 pt-1 pb-2.5 text-right">
+                        <div className="font-heading text-[15px] leading-snug font-black text-slate-900 dark:text-white">
+                          أهلاً {currentUser.fullName}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            signInAsDemo('stu-ahmed-1');
-                            setProfileMenuOpen(false);
-                            navigate('/');
-                          }}
-                          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-right text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <GraduationCap className="h-4 w-4 text-[#0080FF]" />
-                          طالب (أحمد • الفرقة 2)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            signInAsDemo('admin-omar-1');
-                            setProfileMenuOpen(false);
-                            navigate('/admin');
-                          }}
-                          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-right text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <ShieldCheck className="h-4 w-4 text-amber-500" />
-                          أدمن (د. عمر حسن)
-                        </button>
+                        <div className="mt-0.5 truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          {currentUser.role === 'admin' ? 'مدير المنصة' : yearLabel} ·{' '}
+                          {currentUser.email}
+                        </div>
                       </div>
 
+                      {/* Main Menu Links */}
+                      <div className="space-y-0.5">
+                        <Link
+                          to="/account"
+                          role="menuitem"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className={`touch-target flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-bold transition ${
+                            location.pathname === '/account'
+                              ? 'bg-[#0080FF]/10 text-[#0066CC] dark:bg-sky-400/12 dark:text-white'
+                              : 'text-slate-800 hover:bg-slate-100/90 dark:text-slate-100 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <User className="h-[19px] w-[19px] shrink-0 text-[#0080FF] dark:text-sky-400" />
+                          <span>حسابي</span>
+                        </Link>
+
+                        <Link
+                          to="/subjects"
+                          role="menuitem"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className={`touch-target flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-bold transition ${
+                            location.pathname.startsWith('/subjects')
+                              ? 'bg-[#0080FF]/10 text-[#0066CC] dark:bg-sky-400/12 dark:text-white'
+                              : 'text-slate-800 hover:bg-slate-100/90 dark:text-slate-100 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <BookOpen className="h-[19px] w-[19px] shrink-0 text-[#0080FF] dark:text-sky-400" />
+                          <span>موادي</span>
+                        </Link>
+
+                        <Link
+                          to="/results"
+                          role="menuitem"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className={`touch-target flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-bold transition ${
+                            location.pathname.startsWith('/results')
+                              ? 'bg-[#0080FF]/10 text-[#0066CC] dark:bg-sky-400/12 dark:text-white'
+                              : 'text-slate-800 hover:bg-slate-100/90 dark:text-slate-100 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <ClipboardCheck className="h-[19px] w-[19px] shrink-0 text-[#0080FF] dark:text-sky-400" />
+                          <span>نتائجي</span>
+                        </Link>
+
+                        <Link
+                          to="/tickets"
+                          role="menuitem"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className={`touch-target flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-bold transition ${
+                            isTicketsScreen
+                              ? 'bg-[#0080FF]/10 text-[#0066CC] dark:bg-sky-400/12 dark:text-white'
+                              : 'text-slate-800 hover:bg-slate-100/90 dark:text-slate-100 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-3">
+                            <MessageSquareWarning className="h-[19px] w-[19px] shrink-0 text-[#0080FF] dark:text-sky-400" />
+                            <span>الشكاوى والدعم</span>
+                          </span>
+                          {openTicketsCount > 0 && (
+                            <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[11px] font-black text-white">
+                              {openTicketsCount}
+                            </span>
+                          )}
+                        </Link>
+
+                        <Link
+                          to="/welcome"
+                          role="menuitem"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className={`touch-target flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-bold transition ${
+                            location.pathname === '/welcome'
+                              ? 'bg-[#0080FF]/10 text-[#0066CC] dark:bg-sky-400/12 dark:text-white'
+                              : 'text-slate-800 hover:bg-slate-100/90 dark:text-slate-100 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <Sparkles className="h-[19px] w-[19px] shrink-0 text-[#0080FF] dark:text-sky-400" />
+                          <span>عن المنصة</span>
+                        </Link>
+
+                        {currentUser.role === 'admin' && (
+                          <Link
+                            to="/admin"
+                            role="menuitem"
+                            onClick={() => setProfileMenuOpen(false)}
+                            className={`touch-target flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-bold transition ${
+                              location.pathname.startsWith('/admin')
+                                ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                                : 'text-slate-800 hover:bg-slate-100/90 dark:text-slate-100 dark:hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            <ShieldCheck className="h-[19px] w-[19px] shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            <span>لوحة تحكم الأدمن</span>
+                          </Link>
+                        )}
+                      </div>
+
+                      {/* Compact Demo Role Switcher */}
+                      <div className="mx-3 my-2 h-px bg-slate-200/80 dark:bg-slate-800" />
+                      <div className="flex items-center justify-between gap-2 px-3 py-1">
+                        <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
+                          وضع التجربة
+                        </span>
+                        <div className="flex items-center gap-1 rounded-lg bg-slate-100/90 p-0.5 dark:bg-slate-800/80">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              signInAsDemo('stu-ahmed-1');
+                              setProfileMenuOpen(false);
+                              navigate('/');
+                            }}
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-extrabold transition ${
+                              currentUser.role === 'student'
+                                ? 'bg-[#0080FF] text-white shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                            }`}
+                          >
+                            <GraduationCap className="h-3 w-3" />
+                            طالب
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              signInAsDemo('admin-omar-1');
+                              setProfileMenuOpen(false);
+                              navigate('/admin');
+                            }}
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-extrabold transition ${
+                              currentUser.role === 'admin'
+                                ? 'bg-[#0080FF] text-white shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                            }`}
+                          >
+                            <ShieldCheck className="h-3 w-3" />
+                            أدمن
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Bottom Sign Out */}
                       <button
                         type="button"
+                        role="menuitem"
                         onClick={() => {
                           setProfileMenuOpen(false);
                           signOut();
                           navigate('/');
                         }}
-                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                        className="touch-target mt-1 flex w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-bold text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/12"
                       >
-                        <LogOut className="h-4 w-4" />
-                        تسجيل الخروج
+                        <LogOut className="h-[19px] w-[19px] shrink-0" />
+                        <span>تسجيل خروج</span>
                       </button>
                     </div>
                   )}

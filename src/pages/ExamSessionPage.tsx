@@ -1133,7 +1133,7 @@ export const ExamSessionPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Smooth Responsive Question Map (Bottom Sheet on Mobile, Spacious 8-Col Modal on Desktop) */}
+      {/* Smooth Bottom-Up Question Map Sheet (Matches Reference — Rises from Bottom on Desktop & Mobile) */}
       {questionMapOpen && (() => {
         const hasAnyWrong = orderedQuestions.some(
           (q) => activeAttempt?.answers[q.id]?.instantFeedback?.isCorrect === false
@@ -1145,19 +1145,19 @@ export const ExamSessionPage: React.FC = () => {
             aria-modal="true"
             aria-labelledby="question-map-title"
             onClick={() => setQuestionMapOpen(false)}
-            className="qmap-backdrop fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 backdrop-blur-[2px] sm:items-center sm:p-4"
+            className="qmap-backdrop fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 sm:px-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="qmap-sheet flex max-h-[84dvh] w-full flex-col overflow-hidden rounded-t-[26px] border border-slate-200/90 bg-white text-slate-900 shadow-2xl sm:max-w-[660px] sm:rounded-[26px] dark:border-slate-800 dark:bg-[#0E1627] dark:text-white"
+              className="qmap-sheet flex max-h-[82dvh] min-h-[340px] w-full flex-col overflow-hidden rounded-t-[24px] border border-b-0 border-slate-200/90 bg-white text-slate-900 shadow-[0_-16px_48px_-12px_rgba(15,23,42,0.28)] sm:max-w-[680px] sm:min-h-[380px] dark:border-slate-800 dark:bg-[#0E1627] dark:text-white dark:shadow-[0_-20px_56px_-12px_rgba(0,0,0,0.65)]"
             >
-              {/* Mobile Drag Handle */}
+              {/* Subtle Top Handle Pill (Mobile) */}
               <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
                 <div className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-700" />
               </div>
 
               {/* Pinned Header + Progress Bar */}
-              <div className="shrink-0 px-5 pt-4 pb-4 sm:px-6 sm:pt-5">
+              <div className="shrink-0 px-5 pt-4 pb-4 sm:px-7 sm:pt-6">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h3
@@ -1166,8 +1166,8 @@ export const ExamSessionPage: React.FC = () => {
                     >
                       خريطة الأسئلة
                     </h3>
-                    <p className="mt-0.5 text-xs font-semibold text-slate-500 sm:text-sm dark:text-slate-400">
-                      أجبت على {answeredCount} من {orderedQuestions.length} سؤال
+                    <p className="mt-0.5 text-xs font-medium text-slate-500 sm:text-sm dark:text-slate-400">
+                      تمت الإجابة على {answeredCount} من {orderedQuestions.length}
                     </p>
                   </div>
 
@@ -1175,38 +1175,38 @@ export const ExamSessionPage: React.FC = () => {
                     type="button"
                     onClick={() => setQuestionMapOpen(false)}
                     aria-label="إغلاق خريطة الأسئلة"
-                    className="touch-target flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-300/90 bg-white text-slate-600 transition hover:border-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-slate-700/80 bg-white text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:border-slate-500 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-4 w-4" strokeWidth={2.5} />
                   </button>
                 </div>
 
                 {/* Full-width Slim Progress Bar */}
                 <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                   <div
-                    className="h-full rounded-full bg-[#009670] transition-all duration-300 dark:bg-emerald-500"
+                    className="h-full rounded-full bg-[#009975] transition-all duration-300 dark:bg-emerald-500"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
               </div>
 
               {/* Smooth Scrollable Question Number Grid (5 cols on mobile, 8 cols on desktop) */}
-              <div className="tickets-scroll flex-1 overflow-y-auto overscroll-y-contain border-t border-slate-100 px-5 py-4 sm:px-6 sm:py-5 dark:border-slate-800/90">
+              <div className="tickets-scroll flex-1 overflow-y-auto overscroll-y-contain border-t border-slate-100 px-5 py-4 sm:px-7 sm:py-5 dark:border-slate-800/90">
                 <div className="grid grid-cols-5 gap-2.5 sm:grid-cols-8 sm:gap-2.5">
                   {orderedQuestions.map((q, idx) => {
                     const isCurrent = idx === currentIndex;
                     const ansObj = activeAttempt?.answers[q.id];
                     const fb = ansObj?.instantFeedback;
                     const hasAns = isQuestionAnswered(localAnswers[q.id]?.payload);
+                    const isWrong = fb?.isCorrect === false;
+                    const showCheck = !isCurrent && (fb?.isCorrect || (hasAns && !isWrong));
 
                     const tileCls = isCurrent
-                      ? 'border-[#009670] bg-[#009670] text-white shadow-md shadow-emerald-600/25 dark:border-emerald-500 dark:bg-emerald-500 dark:text-slate-950'
-                      : fb
-                        ? fb.isCorrect
-                          ? 'border-emerald-300 bg-emerald-50/90 text-emerald-700 hover:bg-emerald-100/80 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
-                          : 'border-rose-300 bg-rose-50/90 text-rose-700 hover:bg-rose-100/80 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300'
-                        : hasAns
-                          ? 'border-emerald-300 bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100/70 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
+                      ? 'border-[#009975] bg-[#009975] text-white shadow-sm shadow-emerald-700/20 dark:border-emerald-500 dark:bg-emerald-500 dark:text-slate-950'
+                      : isWrong
+                        ? 'border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100/80 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300'
+                        : showCheck
+                          ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857] hover:bg-[#D1FAE5] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
                           : 'border-slate-200/90 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700/85 dark:bg-[#131E33] dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-[#1A2844]';
 
                     return (
@@ -1216,9 +1216,13 @@ export const ExamSessionPage: React.FC = () => {
                         onClick={() => goToQuestion(idx)}
                         aria-label={`السؤال ${idx + 1}`}
                         aria-current={isCurrent ? 'step' : undefined}
-                        className={`flex aspect-square min-h-[46px] items-center justify-center rounded-2xl border font-mono text-sm font-extrabold transition-all duration-150 active:scale-95 ${tileCls}`}
+                        className={`flex aspect-square min-h-[48px] items-center justify-center gap-0.5 rounded-2xl border font-mono text-sm font-bold transition-all duration-150 active:scale-95 ${tileCls}`}
                       >
-                        {idx + 1}
+                        {showCheck && <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />}
+                        {!isCurrent && isWrong && (
+                          <X className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />
+                        )}
+                        <span>{idx + 1}</span>
                       </button>
                     );
                   })}
@@ -1226,29 +1230,31 @@ export const ExamSessionPage: React.FC = () => {
               </div>
 
               {/* Pinned Clean Legend Footer */}
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5 text-xs font-bold text-slate-500 sm:px-6 dark:border-slate-800/90 dark:bg-[#0B1220] dark:text-slate-400">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white px-5 py-3.5 text-xs font-semibold text-slate-500 sm:px-7 dark:border-slate-800/90 dark:bg-[#0B1220] dark:text-slate-400">
                 <div className="flex flex-wrap items-center gap-4">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-3.5 w-3.5 rounded-md bg-[#009670] dark:bg-emerald-500" />
+                    <span className="h-3.5 w-3.5 rounded-[5px] bg-[#009975] dark:bg-emerald-500" />
                     <span>الحالي</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-3.5 w-3.5 rounded-md border border-emerald-300 bg-emerald-50 dark:border-emerald-500/40 dark:bg-emerald-500/20" />
+                    <span className="h-3.5 w-3.5 rounded-[5px] border border-[#A7F3D0] bg-[#ECFDF5] dark:border-emerald-500/40 dark:bg-emerald-500/20" />
                     <span>تمت الإجابة</span>
                   </span>
                   {hasAnyWrong && (
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="h-3.5 w-3.5 rounded-md border border-rose-300 bg-rose-50 dark:border-rose-500/40 dark:bg-rose-500/20" />
-                      <span>إجابة خاطئة</span>
+                      <span className="h-3.5 w-3.5 rounded-[5px] border border-rose-200 bg-rose-50 dark:border-rose-500/40 dark:bg-rose-500/20" />
+                      <span>خطأ</span>
                     </span>
                   )}
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-3.5 w-3.5 rounded-md border border-slate-200 bg-white dark:border-slate-700 dark:bg-[#131E33]" />
+                    <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-slate-300 bg-white text-[9px] leading-none text-slate-400 dark:border-slate-600 dark:bg-[#131E33]">
+                      −
+                    </span>
                     <span>فارغ</span>
                   </span>
                 </div>
 
-                <span className="text-[11px] font-extrabold text-slate-400">
+                <span className="text-[11px] font-bold text-slate-400">
                   المتبقي: {orderedQuestions.length - answeredCount}
                 </span>
               </div>

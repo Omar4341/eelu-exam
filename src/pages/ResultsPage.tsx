@@ -1109,7 +1109,7 @@ export const ResultsPage: React.FC = () => {
                           <FolderCoverImage
                             src={folder.coverImageUrl}
                             alt={folder.title}
-                            fit={folder.coverFit ?? 'contain'}
+                            fit={folder.coverFit ?? 'auto'}
                             compact
                             zoomOnHover={false}
                           />

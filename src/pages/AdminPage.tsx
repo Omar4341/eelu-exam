@@ -88,7 +88,7 @@ export const AdminPage: React.FC = () => {
   const [fldCode, setFldCode] = useState('');
   const [fldYear, setFldYear] = useState(2);
   const [fldDesc, setFldDesc] = useState('');
-  const [fldCoverFit, setFldCoverFit] = useState<'contain' | 'cover'>('contain');
+  const [fldCoverFit, setFldCoverFit] = useState<'auto' | 'contain' | 'cover'>('auto');
   const [resourceModalOpen, setResourceModalOpen] = useState(false);
   const [resFolderId, setResFolderId] = useState(folders[0]?.id ?? '');
   const [resType, setResType] = useState<ResourceType>('pdf');
@@ -126,8 +126,8 @@ export const AdminPage: React.FC = () => {
   const [newUserRole, setNewUserRole] = useState<UserRole>('student');
   const [addUserError, setAddUserError] = useState<string | null>(null);
 
-  // Essay Queue Memo
-  const essayQueue = useMemo(() => {
+  // Unified Essay Grading Queue — single source of truth for BOTH badge count and rendered list
+  const allEssayItems = useMemo(() => {
     const items: Array<{
       attemptId: string;
       examId: string;
@@ -140,21 +140,23 @@ export const AdminPage: React.FC = () => {
       attachmentDataUrl?: string;
       manualRawScore: number | null;
       submittedAt: string | null;
+      isEmptyAnswer: boolean;
     }> = [];
 
     for (const att of attempts) {
-      if (att.status === 'in_progress') continue;
-      if (gradingExamFilter !== 'ALL' && att.examId !== gradingExamFilter) continue;
+      if (att.status !== 'submitted' && att.status !== 'graded') continue;
       const exam = exams.find((e) => e.id === att.examId);
-      const student = users.find((u) => u.userId === att.userId);
       if (!exam) continue;
+      const student = users.find((u) => u.userId === att.userId);
       const qs = getQuestionsForExam(exam.id).filter((q) => q.questionType === 'essay');
       for (const q of qs) {
         const ans = att.answers[q.id];
-        if (!ans || ans.payload.type !== 'essay') continue;
-        const isPending = ans.manualRawScore === null || ans.manualRawScore === undefined;
-        if (gradingStatusFilter === 'pending' && !isPending) continue;
-        if (gradingStatusFilter === 'graded' && isPending) continue;
+        const essayPayload = ans?.payload.type === 'essay' ? ans.payload : null;
+        const answerText = essayPayload?.text ?? '';
+        const attachmentDataUrl = essayPayload?.attachmentDataUrl;
+        const manualRawScore = ans?.manualRawScore ?? null;
+        // Skip only if attempt is already fully graded and this question has no record
+        if (att.status === 'graded' && !ans) continue;
         items.push({
           attemptId: att.id,
           examId: exam.id,
@@ -163,24 +165,38 @@ export const AdminPage: React.FC = () => {
           questionId: q.id,
           prompt: q.prompt,
           rawPoints: q.rawPoints,
-          answerText: ans.payload.text,
-          attachmentDataUrl: ans.payload.attachmentDataUrl,
-          manualRawScore: ans.manualRawScore ?? null,
+          answerText,
+          attachmentDataUrl,
+          manualRawScore,
           submittedAt: att.submittedAt,
+          isEmptyAnswer: !answerText.trim() && !attachmentDataUrl,
         });
       }
     }
 
-    if (gradingSort === 'newest') {
-      items.sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''));
-    }
     return items;
-  }, [attempts, exams, users, getQuestionsForExam, gradingExamFilter, gradingStatusFilter, gradingSort]);
+  }, [attempts, exams, users, getQuestionsForExam]);
+
+  const essayQueue = useMemo(() => {
+    const filtered = allEssayItems.filter((item) => {
+      if (gradingExamFilter !== 'ALL' && item.examId !== gradingExamFilter) return false;
+      const isPending = item.manualRawScore === null;
+      if (gradingStatusFilter === 'pending' && !isPending) return false;
+      if (gradingStatusFilter === 'graded' && isPending) return false;
+      return true;
+    });
+
+    if (gradingSort === 'newest') {
+      return [...filtered].sort((a, b) =>
+        (b.submittedAt ?? '').localeCompare(a.submittedAt ?? '')
+      );
+    }
+    return filtered;
+  }, [allEssayItems, gradingExamFilter, gradingStatusFilter, gradingSort]);
 
   const pendingEssayCount = useMemo(
-    () =>
-      attempts.filter((a) => a.status !== 'in_progress' && a.needsManualGrading).length,
-    [attempts]
+    () => allEssayItems.filter((item) => item.manualRawScore === null).length,
+    [allEssayItems]
   );
 
   const inspectingUser = useMemo(
@@ -241,7 +257,7 @@ export const AdminPage: React.FC = () => {
     setFldCode(parent ? `${parent.code}-SUB` : '');
     setFldYear(parent?.academicYearId ?? 2);
     setFldDesc('');
-    setFldCoverFit('contain');
+    setFldCoverFit('auto');
     setFolderModalOpen(true);
   };
 
@@ -252,7 +268,7 @@ export const AdminPage: React.FC = () => {
     setFldCode(f.code);
     setFldYear(f.academicYearId);
     setFldDesc(f.description);
-    setFldCoverFit(f.coverFit ?? 'contain');
+    setFldCoverFit(f.coverFit ?? 'auto');
     setFolderModalOpen(true);
   };
 
@@ -664,7 +680,7 @@ export const AdminPage: React.FC = () => {
                         <FolderCoverImage
                           src={selectedFolder.coverImageUrl}
                           alt={selectedFolder.title}
-                          fit={selectedFolder.coverFit ?? 'contain'}
+                          fit={selectedFolder.coverFit ?? 'auto'}
                           compact
                           zoomOnHover={false}
                         />
@@ -816,7 +832,7 @@ export const AdminPage: React.FC = () => {
                               <FolderCoverImage
                                 src={sub.coverImageUrl}
                                 alt={sub.title}
-                                fit={sub.coverFit ?? 'contain'}
+                                fit={sub.coverFit ?? 'auto'}
                               />
                             ) : (
                               <FolderIcon className="h-7 w-7 text-white/85 transition duration-300 group-hover:scale-110" />
@@ -1195,7 +1211,7 @@ export const AdminPage: React.FC = () => {
                       <FolderCoverImage
                         src={folder.coverImageUrl}
                         alt={folder.title}
-                        fit={folder.coverFit ?? 'contain'}
+                        fit={folder.coverFit ?? 'auto'}
                       />
                     ) : (
                       <FolderIcon className="h-9 w-9 text-white/85 transition duration-300 group-hover:scale-110" />
@@ -1396,9 +1412,32 @@ export const AdminPage: React.FC = () => {
                       <div className="text-xs font-bold text-slate-500">السؤال:</div>
                       <div className="mt-1 font-bold text-slate-900 dark:text-white">{item.prompt}</div>
                       <div className="mt-3 text-xs font-bold text-slate-500">إجابة الطالب:</div>
-                      <div className="mt-1 whitespace-pre-wrap text-slate-800 dark:text-slate-200">
-                        {item.answerText || '—'}
-                      </div>
+                      {item.isEmptyAnswer ? (
+                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs font-bold text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-300">
+                          <span>لم يكتب الطالب إجابة على هذا السؤال المقالي.</span>
+                          {item.manualRawScore === null && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                gradeEssayAnswer(
+                                  item.attemptId,
+                                  item.questionId,
+                                  0,
+                                  'لم يتم تقديم إجابة',
+                                  'إجابة مقالية فارغة'
+                                )
+                              }
+                              className="rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-extrabold text-white transition hover:bg-amber-700"
+                            >
+                              منح 0 وإغلاق
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="mt-1 whitespace-pre-wrap text-slate-800 dark:text-slate-200">
+                          {item.answerText || '—'}
+                        </div>
+                      )}
                       {item.attachmentDataUrl && (
                         <img
                           src={item.attachmentDataUrl}
@@ -1716,7 +1755,18 @@ export const AdminPage: React.FC = () => {
                           zoomOnHover={false}
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setFldCoverFit('auto')}
+                          className={`rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+                            fldCoverFit === 'auto'
+                              ? 'bg-[#0080FF] text-white'
+                              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          تلقائي ذكي
+                        </button>
                         <button
                           type="button"
                           onClick={() => setFldCoverFit('contain')}
@@ -1726,7 +1776,7 @@ export const AdminPage: React.FC = () => {
                               : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
                           }`}
                         >
-                          إظهار الصورة كاملة
+                          عرض كامل
                         </button>
                         <button
                           type="button"
@@ -1737,7 +1787,7 @@ export const AdminPage: React.FC = () => {
                               : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
                           }`}
                         >
-                          ملء الإطار (قص تلقائي)
+                          ملء الإطار
                         </button>
                       </div>
                     </>

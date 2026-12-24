@@ -262,7 +262,7 @@ export const SubjectDetailPage: React.FC = () => {
                       <FolderCoverImage
                         src={sub.coverImageUrl}
                         alt={sub.title}
-                        fit={sub.coverFit ?? 'contain'}
+                        fit={sub.coverFit ?? 'auto'}
                       />
                     ) : (
                       <FolderIcon className="h-9 w-9 text-white/85 transition duration-300 group-hover:scale-110" />
@@ -349,7 +349,7 @@ export const SubjectDetailPage: React.FC = () => {
                     {/* Optional Cover Image Header (Uncropped smart cover) */}
                     {exam.coverImageUrl && (
                       <div className="relative h-44 w-full overflow-hidden">
-                        <FolderCoverImage src={exam.coverImageUrl} alt={exam.title} fit="contain" />
+                        <FolderCoverImage src={exam.coverImageUrl} alt={exam.title} fit="auto" />
                         <div className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-slate-950/75 via-transparent to-slate-950/20" />
                         <div className="absolute top-3 right-3 z-20 flex flex-wrap gap-2">
                           <span className="inline-flex items-center gap-1 rounded-lg bg-white/95 px-2.5 py-1 text-xs font-extrabold text-slate-800 shadow-xs">

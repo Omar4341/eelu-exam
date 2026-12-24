@@ -544,7 +544,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
                   {exCover.trim() ? (
                     <div className="h-36 w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700">
-                      <FolderCoverImage src={exCover} alt="غلاف الامتحان" fit="contain" zoomOnHover={false} />
+                      <FolderCoverImage src={exCover} alt="غلاف الامتحان" fit="auto" zoomOnHover={false} />
                     </div>
                   ) : (
                     <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-4 py-5 text-center transition hover:border-[#0080FF] hover:bg-blue-50/40 dark:border-slate-700 dark:bg-[#111B2E] dark:hover:border-sky-400 dark:hover:bg-slate-800/70">

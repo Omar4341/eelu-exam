@@ -53,7 +53,7 @@ export interface Folder {
   description: string;
   icon: 'code' | 'database' | 'sigma' | 'book' | 'network' | 'layers';
   coverImageUrl?: string;
-  coverFit?: 'contain' | 'cover';
+  coverFit?: 'auto' | 'contain' | 'cover';
   isFavorite?: boolean;
   hasNewExams?: boolean;
   isArchived?: boolean;
