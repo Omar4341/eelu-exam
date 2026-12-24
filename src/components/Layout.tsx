@@ -276,6 +276,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     : [
         { to: '/', label: 'الرئيسية', icon: Home, end: true },
         { to: '/subjects', label: 'المواد والامتحانات', icon: BookOpen },
+        { to: '/welcome', label: 'عن المنصة', icon: Sparkles },
       ];
 
   const handleThemeToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -932,33 +933,33 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </Link>
       )}
 
-      {/* Mobile Bottom Navigation Bar */}
-      {currentUser && (
-        <nav
-          aria-label="التنقل السفلي للموبايل"
-          className="fixed right-0 bottom-0 left-0 z-40 flex items-center justify-around border-t border-[#b9d7ee] bg-[#e6f3fc]/95 px-2 py-1.5 backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-900/95"
-        >
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `touch-target flex flex-col items-center justify-center rounded-xl px-3 py-1 text-[11px] font-medium transition ${
-                    isActive
-                      ? 'font-extrabold text-[#0080FF] dark:text-[#48CFFF]'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }`
-                }
-              >
-                <Icon className="mb-0.5 h-5 w-5" />
-                {item.label}
-              </NavLink>
-            );
-          })}
-          {currentUser.role === 'admin' ? (
+      {/* Mobile Bottom Navigation Bar (Students, Admins & Guests) */}
+      <nav
+        aria-label="التنقل السفلي للموبايل"
+        className="fixed right-0 bottom-0 left-0 z-40 flex items-center justify-around border-t border-[#b9d7ee] bg-[#e6f3fc]/95 px-2 py-1.5 backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-900/95"
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) =>
+                `touch-target flex flex-col items-center justify-center rounded-xl px-2.5 py-1 text-[11px] font-medium transition ${
+                  isActive
+                    ? 'font-extrabold text-[#0080FF] dark:text-[#48CFFF]'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`
+              }
+            >
+              <Icon className="mb-0.5 h-5 w-5" />
+              {item.to === '/subjects' && !currentUser ? 'المواد' : item.label}
+            </NavLink>
+          );
+        })}
+        {currentUser ? (
+          currentUser.role === 'admin' ? (
             <NavLink
               to="/admin"
               className={({ isActive }) =>
@@ -982,9 +983,21 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <User className="mb-0.5 h-5 w-5" />
               حسابي
             </NavLink>
-          )}
-        </nav>
-      )}
+          )
+        ) : (
+          <NavLink
+            to="/login"
+            className={({ isActive }) =>
+              `touch-target flex flex-col items-center justify-center rounded-xl px-3 py-1 text-[11px] font-medium transition ${
+                isActive ? 'font-extrabold text-[#0080FF]' : 'text-slate-500 dark:text-slate-400'
+              }`
+            }
+          >
+            <User className="mb-0.5 h-5 w-5" />
+            دخول
+          </NavLink>
+        )}
+      </nav>
     </div>
   );
 };

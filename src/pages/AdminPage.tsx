@@ -16,8 +16,10 @@ import {
   Folder as FolderIcon,
   FolderOpen,
   FolderPlus,
+  Globe,
   Image as ImageIcon,
   Link2,
+  Lock,
   Mail,
   Plus,
   Search,
@@ -89,6 +91,7 @@ export const AdminPage: React.FC = () => {
   const [fldYear, setFldYear] = useState(2);
   const [fldDesc, setFldDesc] = useState('');
   const [fldCoverFit, setFldCoverFit] = useState<'auto' | 'contain' | 'cover'>('auto');
+  const [fldAllowGuest, setFldAllowGuest] = useState(false);
   const [resourceModalOpen, setResourceModalOpen] = useState(false);
   const [resFolderId, setResFolderId] = useState(folders[0]?.id ?? '');
   const [resType, setResType] = useState<ResourceType>('pdf');
@@ -98,6 +101,7 @@ export const AdminPage: React.FC = () => {
   const [feTimeLimit, setFeTimeLimit] = useState('30');
   const [feMaxScore, setFeMaxScore] = useState('10');
   const [fePublished, setFePublished] = useState(true);
+  const [feAllowGuest, setFeAllowGuest] = useState(false);
   const [resTitle, setResTitle] = useState('');
   const [resUrl, setResUrl] = useState('');
   const [resInputMode, setResInputMode] = useState<'file' | 'url'>('file');
@@ -258,6 +262,7 @@ export const AdminPage: React.FC = () => {
     setFldYear(parent?.academicYearId ?? 2);
     setFldDesc('');
     setFldCoverFit('auto');
+    setFldAllowGuest(false);
     setFolderModalOpen(true);
   };
 
@@ -269,6 +274,7 @@ export const AdminPage: React.FC = () => {
     setFldYear(f.academicYearId);
     setFldDesc(f.description);
     setFldCoverFit(f.coverFit ?? 'auto');
+    setFldAllowGuest(Boolean(f.allowGuest));
     setFolderModalOpen(true);
   };
 
@@ -282,6 +288,7 @@ export const AdminPage: React.FC = () => {
         academicYearId: fldYear,
         description: fldDesc.trim(),
         coverFit: fldCoverFit,
+        allowGuest: fldAllowGuest,
       });
     } else {
       createFolder({
@@ -291,6 +298,7 @@ export const AdminPage: React.FC = () => {
         academicYearId: fldYear,
         description: fldDesc.trim(),
         coverFit: fldCoverFit,
+        allowGuest: fldAllowGuest,
         icon: fldParentId ? 'layers' : 'book',
       });
     }
@@ -468,6 +476,7 @@ export const AdminPage: React.FC = () => {
       maxAttempts: 0,
       reviewPolicy: 'after_submit',
       isPublished: fePublished,
+      allowGuest: feAllowGuest,
       shuffleQuestions: false,
       allowInstantCheck: true,
     });
@@ -476,6 +485,7 @@ export const AdminPage: React.FC = () => {
     setFeTimeLimit('30');
     setFeMaxScore('10');
     setFePublished(true);
+    setFeAllowGuest(false);
     setFolderExamModalOpen(false);
   };
 
@@ -757,6 +767,30 @@ export const AdminPage: React.FC = () => {
 
                     <button
                       type="button"
+                      onClick={() =>
+                        updateFolder(selectedFolder.id, { allowGuest: !selectedFolder.allowGuest })
+                      }
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
+                        selectedFolder.allowGuest
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700/80 dark:bg-emerald-950/50 dark:text-emerald-300'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {selectedFolder.allowGuest ? (
+                        <>
+                          <Globe className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                          متاح للزوار ✓
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="h-3.5 w-3.5 text-slate-400" />
+                          مقفول عن الزوار
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setFolderExamModalOpen(true)}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
                     >
@@ -897,6 +931,26 @@ export const AdminPage: React.FC = () => {
                               </label>
                               <button
                                 type="button"
+                                onClick={() => updateFolder(sub.id, { allowGuest: !sub.allowGuest })}
+                                title={
+                                  sub.allowGuest
+                                    ? 'متاح للزوار (اضغط لقفل المجلد عن الزوار)'
+                                    : 'مقفول عن الزوار (اضغط لإتاحته للزوار)'
+                                }
+                                className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border transition ${
+                                  sub.allowGuest
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                    : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                {sub.allowGuest ? (
+                                  <Globe className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Lock className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => updateFolder(sub.id, { isArchived: !sub.isArchived })}
                                 title={sub.isArchived ? 'إظهار' : 'إخفاء'}
                                 className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
@@ -971,15 +1025,23 @@ export const AdminPage: React.FC = () => {
                               <h4 className="font-heading text-sm font-black text-slate-900 dark:text-white">
                                 {ex.title}
                               </h4>
-                              <span
-                                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                                  ex.isPublished
-                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                    : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                                }`}
-                              >
-                                {ex.isPublished ? 'منشور' : 'مسودة'}
-                              </span>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {ex.allowGuest && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-extrabold text-[#0080FF] dark:bg-sky-500/15 dark:text-sky-300">
+                                    <Globe className="h-3 w-3" />
+                                    للزوار
+                                  </span>
+                                )}
+                                <span
+                                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                                    ex.isPublished
+                                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                      : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                  }`}
+                                >
+                                  {ex.isPublished ? 'منشور' : 'مسودة'}
+                                </span>
+                              </div>
                             </div>
                             <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
                               <span>{qCount} سؤال</span>
@@ -994,6 +1056,27 @@ export const AdminPage: React.FC = () => {
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800">
+                            <button
+                              type="button"
+                              onClick={() => updateExam(ex.id, { allowGuest: !ex.allowGuest })}
+                              className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                                ex.allowGuest
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {ex.allowGuest ? (
+                                <>
+                                  <Globe className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                  متاح للزوار
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="h-3.5 w-3.5 text-slate-400" />
+                                  إتاحة للزوار
+                                </>
+                              )}
+                            </button>
                             <button
                               type="button"
                               onClick={() => updateExam(ex.id, { isPublished: !ex.isPublished })}
@@ -1237,6 +1320,25 @@ export const AdminPage: React.FC = () => {
                         <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                           {yr}
                         </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 ${
+                            folder.allowGuest
+                              ? 'bg-sky-50 text-[#0080FF] dark:bg-sky-500/15 dark:text-sky-300'
+                              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                          }`}
+                        >
+                          {folder.allowGuest ? (
+                            <>
+                              <Globe className="h-3 w-3" />
+                              متاح للزوار
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="h-3 w-3" />
+                              للمسجلين فقط
+                            </>
+                          )}
+                        </span>
                         {subCount > 0 && (
                           <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
                             {subCount} مجلد فرعي
@@ -1280,6 +1382,27 @@ export const AdminPage: React.FC = () => {
                           }}
                         />
                       </label>
+
+                      <button
+                        type="button"
+                        onClick={() => updateFolder(folder.id, { allowGuest: !folder.allowGuest })}
+                        title={
+                          folder.allowGuest
+                            ? 'متاح للزوار (اضغط لقفله عن الزوار)'
+                            : 'مقفول عن الزوار (اضغط لإتاحته للزوار بدون تسجيل)'
+                        }
+                        className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition ${
+                          folder.allowGuest
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            : 'border-slate-200 bg-white text-slate-400 hover:border-blue-300 hover:bg-blue-50 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-sky-300'
+                        }`}
+                      >
+                        {folder.allowGuest ? (
+                          <Globe className="h-4 w-4" />
+                        ) : (
+                          <Lock className="h-4 w-4" />
+                        )}
+                      </button>
 
                       <button
                         type="button"
@@ -1795,6 +1918,29 @@ export const AdminPage: React.FC = () => {
                 </div>
               );
             })()}
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-800/50">
+              <div className="flex items-center gap-2">
+                {fldAllowGuest ? (
+                  <Globe className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <Lock className="h-4 w-4 shrink-0 text-slate-400" />
+                )}
+                <div>
+                  <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                    إتاحة المجلد للزوار (بدون تسجيل)
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    لو مقفول هيظهر للزائر «سجّل دخولك لمشاهدة المادة»
+                  </div>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={fldAllowGuest}
+                onChange={(e) => setFldAllowGuest(e.target.checked)}
+                className="h-4 w-4 accent-[#0080FF]"
+              />
+            </label>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -1880,6 +2026,15 @@ export const AdminPage: React.FC = () => {
                 className="h-4 w-4 rounded accent-[#0080FF]"
               />
               <span>نشر الاختبار للطلاب فور الإنشاء</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={feAllowGuest}
+                onChange={(e) => setFeAllowGuest(e.target.checked)}
+                className="h-4 w-4 rounded accent-emerald-600"
+              />
+              <span>إتاحة الاختبار للزوار (تجربة بدون تسجيل دخول)</span>
             </label>
             <div className="flex justify-end gap-2">
               <button

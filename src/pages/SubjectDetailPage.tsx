@@ -8,11 +8,13 @@ import {
   ExternalLink,
   FileText,
   Folder as FolderIcon,
+  Globe,
   Home,
   Image as ImageIcon,
   LayoutGrid,
   Link2,
   List,
+  Lock,
   PlayCircle,
   RotateCcw,
   Sparkles,
@@ -79,13 +81,15 @@ export const SubjectDetailPage: React.FC = () => {
     [folders, folderId, currentUser?.role]
   );
 
-  const folderExams = useMemo(
-    () =>
-      exams.filter(
-        (e) => e.folderId === folderId && (e.isPublished || currentUser?.role === 'admin')
-      ),
-    [exams, folderId, currentUser]
-  );
+  const folderExams = useMemo(() => {
+    const list = exams.filter(
+      (e) => e.folderId === folderId && (e.isPublished || currentUser?.role === 'admin')
+    );
+    if (isGuest) {
+      return [...list].sort((a, b) => Number(Boolean(b.allowGuest)) - Number(Boolean(a.allowGuest)));
+    }
+    return list;
+  }, [exams, folderId, currentUser, isGuest]);
 
   const folderResources = useMemo(
     () => resources.filter((r) => r.folderId === folderId && !r.isArchived),
@@ -102,6 +106,51 @@ export const SubjectDetailPage: React.FC = () => {
             className="mt-4 inline-block text-sm font-extrabold text-[#0080FF] hover:underline"
           >
             العودة للرئيسية
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // Strict Guest Lock Gate: block direct URL access if Admin hasn't enabled guest access on this folder
+  if (isGuest && !folder.allowGuest) {
+    return (
+      <div className="mx-auto max-w-xl px-4 pt-12 sm:px-6">
+        <div className="app-card rounded-3xl p-8 text-center sm:p-10">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
+            <Lock className="h-8 w-8" />
+          </div>
+          <span
+            dir="ltr"
+            className="mt-4 inline-block rounded-lg bg-slate-100 px-3 py-1 font-mono text-xs font-extrabold text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+          >
+            {folder.code}
+          </span>
+          <h1 className="mt-3 font-heading text-xl font-black text-slate-900 sm:text-2xl dark:text-white">
+            مادة «{folder.title}» متاحة للطلاب المسجلين فقط
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed font-semibold text-slate-500 dark:text-slate-400">
+            سجّل دخولك أو أنشئ حسابك مجاناً لفتح محتوى المادة والامتحانات وحفظ درجاتك تلقائياً.
+          </p>
+          <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+            <Link
+              to="/login"
+              className="touch-target inline-flex items-center justify-center rounded-xl bg-[#0080FF] px-6 py-3 font-heading text-sm font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
+            >
+              تسجيل الدخول
+            </Link>
+            <Link
+              to="/register"
+              className="touch-target inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-6 py-3 font-heading text-sm font-extrabold text-slate-800 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+            >
+              إنشاء حساب جديد
+            </Link>
+          </div>
+          <Link
+            to="/subjects"
+            className="mt-5 inline-block text-xs font-extrabold text-[#0080FF] hover:underline dark:text-sky-400"
+          >
+            العودة لاختيار الفرقة والمواد المتاحة للزوار ←
           </Link>
         </div>
       </div>
@@ -131,6 +180,24 @@ export const SubjectDetailPage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 pt-6 sm:px-6">
+      {isGuest && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-5 py-3 text-xs font-bold text-emerald-900 sm:text-sm dark:border-emerald-800/60 dark:bg-emerald-950/35 dark:text-emerald-200">
+          <span className="inline-flex items-center gap-2">
+            <Globe className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>
+              تتصفح هذه المادة في <strong>وضع الزائر</strong> — الامتحانات المتاحة للزوار مفتوحة
+              للتجربة، والباقي يتطلب تسجيل الدخول.
+            </span>
+          </span>
+          <Link
+            to="/login"
+            className="rounded-xl bg-[#0080FF] px-4 py-1.5 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+          >
+            تسجيل الدخول
+          </Link>
+        </div>
+      )}
+
       {/* Top Folder Explorer Toolbar Card (Breadcrumb + Grid/List Toggle + Icon Filters) */}
       <div className="app-card space-y-5 rounded-3xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -249,13 +316,16 @@ export const SubjectDetailPage: React.FC = () => {
                 (f) => f.parentId === sub.id && !f.isArchived
               ).length;
               const totalSubItems = subExamsCount + subResCount + subNestedCount;
+              const isSubLockedForGuest = isGuest && !sub.allowGuest;
 
               return (
                 <button
                   key={sub.id}
                   type="button"
-                  onClick={() => navigate(`/subjects/${sub.id}`)}
-                  className="app-card app-card-hover group overflow-hidden rounded-3xl text-right"
+                  onClick={() => navigate(isSubLockedForGuest ? '/login' : `/subjects/${sub.id}`)}
+                  className={`app-card app-card-hover group overflow-hidden rounded-3xl text-right ${
+                    isSubLockedForGuest ? 'opacity-85' : ''
+                  }`}
                 >
                   <div className="relative flex h-32 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white">
                     {sub.coverImageUrl ? (
@@ -264,6 +334,8 @@ export const SubjectDetailPage: React.FC = () => {
                         alt={sub.title}
                         fit={sub.coverFit ?? 'auto'}
                       />
+                    ) : isSubLockedForGuest ? (
+                      <Lock className="h-8 w-8 text-white/90" />
                     ) : (
                       <FolderIcon className="h-9 w-9 text-white/85 transition duration-300 group-hover:scale-110" />
                     )}
@@ -273,6 +345,27 @@ export const SubjectDetailPage: React.FC = () => {
                     >
                       {sub.code}
                     </span>
+                    {isGuest && (
+                      <span
+                        className={`absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold backdrop-blur-xs ${
+                          isSubLockedForGuest
+                            ? 'bg-slate-950/70 text-amber-200'
+                            : 'bg-emerald-600/90 text-white'
+                        }`}
+                      >
+                        {isSubLockedForGuest ? (
+                          <>
+                            <Lock className="h-3 w-3" />
+                            للمسجلين فقط
+                          </>
+                        ) : (
+                          <>
+                            <Globe className="h-3 w-3" />
+                            متاح للزوار
+                          </>
+                        )}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center justify-between gap-3 p-4">
                     <div className="min-w-0">
@@ -280,11 +373,19 @@ export const SubjectDetailPage: React.FC = () => {
                         {sub.title}
                       </h3>
                       <p className="mt-0.5 text-xs font-bold text-slate-500 dark:text-slate-400">
-                        {totalSubItems === 0 ? 'فارغ حالياً' : `${totalSubItems} عنصر`}
+                        {isSubLockedForGuest
+                          ? 'سجّل دخولك لفتح المجلد'
+                          : totalSubItems === 0
+                            ? 'فارغ حالياً'
+                            : `${totalSubItems} عنصر`}
                       </p>
                     </div>
                     <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-1 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-blue-950/60 dark:text-sky-400">
-                      <ArrowLeft className="h-4 w-4" />
+                      {isSubLockedForGuest ? (
+                        <Lock className="h-4 w-4" />
+                      ) : (
+                        <ArrowLeft className="h-4 w-4" />
+                      )}
                     </span>
                   </div>
                 </button>
@@ -328,8 +429,13 @@ export const SubjectDetailPage: React.FC = () => {
                   (a) => a.status === 'graded' || a.status === 'submitted'
                 );
                 const lastCompleted = completedList[0];
+                const isExamLockedForGuest = isGuest && !exam.allowGuest;
                 const canStartNew =
-                  isGuest || userAttempts.length < exam.maxAttempts || currentUser?.role === 'admin';
+                  (isGuest && Boolean(exam.allowGuest)) ||
+                  (!isGuest &&
+                    (exam.maxAttempts === 0 ||
+                      userAttempts.length < exam.maxAttempts ||
+                      currentUser?.role === 'admin'));
 
                 const activeAnswered = active ? Object.keys(active.answers).length : 0;
                 const activeTotal = active ? active.questionOrder.length : examQuestions.length;
@@ -364,6 +470,27 @@ export const SubjectDetailPage: React.FC = () => {
                             <Clock className="h-3.5 w-3.5 text-amber-600" />
                             {exam.durationMinutes ? `${exam.durationMinutes} دقيقة` : 'وقت مفتوح'}
                           </span>
+                          {isGuest && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-extrabold shadow-xs ${
+                                isExamLockedForGuest
+                                  ? 'bg-slate-950/75 text-amber-200 backdrop-blur-xs'
+                                  : 'bg-emerald-600/95 text-white backdrop-blur-xs'
+                              }`}
+                            >
+                              {isExamLockedForGuest ? (
+                                <>
+                                  <Lock className="h-3.5 w-3.5" />
+                                  للمسجلين فقط
+                                </>
+                              ) : (
+                                <>
+                                  <Globe className="h-3.5 w-3.5" />
+                                  متاح للزوار
+                                </>
+                              )}
+                            </span>
+                          )}
                         </div>
                         <h3 className="absolute right-4 bottom-3 left-4 font-heading text-lg font-black text-white drop-shadow-sm">
                           {exam.title}
@@ -389,6 +516,27 @@ export const SubjectDetailPage: React.FC = () => {
                                 <Clock className="h-3.5 w-3.5" />
                                 {exam.durationMinutes ? `${exam.durationMinutes} دقيقة` : 'وقت مفتوح'}
                               </span>
+                              {isGuest && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-extrabold ${
+                                    isExamLockedForGuest
+                                      ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                                      : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  {isExamLockedForGuest ? (
+                                    <>
+                                      <Lock className="h-3.5 w-3.5" />
+                                      للمسجلين فقط
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Globe className="h-3.5 w-3.5" />
+                                      متاح للزوار
+                                    </>
+                                  )}
+                                </span>
+                              )}
                             </div>
 
                             <h3 className="mt-4 font-heading text-xl font-black text-slate-900 dark:text-white">
@@ -436,7 +584,15 @@ export const SubjectDetailPage: React.FC = () => {
                           </Link>
                         )}
 
-                        {active ? (
+                        {isExamLockedForGuest ? (
+                          <Link
+                            to="/login"
+                            className="touch-target flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-amber-300/80 bg-amber-50/80 px-5 py-3.5 font-heading text-sm font-extrabold text-amber-900 transition hover:border-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:border-amber-700/70 dark:bg-amber-950/35 dark:text-amber-200 dark:hover:border-[#0080FF] dark:hover:bg-[#0080FF] dark:hover:text-white"
+                          >
+                            <Lock className="h-4 w-4" />
+                            <span>سجّل دخولك لفتح الاختبار</span>
+                          </Link>
+                        ) : active ? (
                           <button
                             type="button"
                             onClick={() => navigate(`/exam/${exam.id}`)}

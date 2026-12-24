@@ -466,6 +466,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { error: 'الاختبار غير متاح حالياً.' };
       }
 
+      if (isGuestActor && !exam.allowGuest) {
+        return {
+          error:
+            'GUEST_LOCKED:هذا الامتحان متاح للطلاب المسجلين فقط. سجّل دخولك أو أنشئ حسابك لبدء الامتحان.',
+        };
+      }
+
       if (!isGuestActor) {
         const existingActive = snap.attempts.find(
           (a) => a.examId === examId && a.userId === actorId && a.status === 'in_progress'

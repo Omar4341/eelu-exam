@@ -17,6 +17,7 @@ import {
   Filter,
   Folder as FolderIcon,
   FolderInput,
+  Globe,
   GraduationCap,
   Image as ImageIcon,
   Infinity as InfinityIcon,
@@ -24,6 +25,7 @@ import {
   Layers,
   Link2,
   ListChecks,
+  Lock,
   Megaphone,
   MoreVertical,
   Plus,
@@ -107,6 +109,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     getAdminQuestionKey,
     createExam,
     updateExam,
+    updateFolder,
     deleteExam,
     addQuestionWithKey,
     archiveQuestion,
@@ -182,6 +185,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [exMaxAttempts, setExMaxAttempts] = useState<number>(0);
   const [exTotalPoints, setExTotalPoints] = useState<number>(10);
   const [exPublished, setExPublished] = useState<boolean>(true);
+  const [exAllowGuest, setExAllowGuest] = useState<boolean>(false);
   const [exExternalUrl, setExExternalUrl] = useState('');
   const [exExternalBtnText, setExExternalBtnText] = useState('');
   const [exShuffle, setExShuffle] = useState(false);
@@ -275,6 +279,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setExMaxAttempts(0);
     setExTotalPoints(10);
     setExPublished(true);
+    setExAllowGuest(false);
     setExExternalUrl('');
     setExExternalBtnText('');
     setExShuffle(false);
@@ -293,6 +298,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setExMaxAttempts(exam.maxAttempts);
     setExTotalPoints(exam.totalPoints);
     setExPublished(exam.isPublished);
+    setExAllowGuest(Boolean(exam.allowGuest));
     setExExternalUrl(exam.externalUrl ?? '');
     setExExternalBtnText(exam.externalButtonText ?? '');
     setExShuffle(Boolean(exam.shuffleQuestions));
@@ -316,6 +322,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       maxAttempts: Math.max(0, exMaxAttempts),
       reviewPolicy: 'after_submit' as const,
       isPublished: exPublished,
+      allowGuest: exAllowGuest,
       shuffleQuestions: exShuffle,
       allowInstantCheck: exInstantCheck,
       externalUrl: exExternalUrl.trim() || undefined,
@@ -782,6 +789,50 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     className="h-5 w-5 accent-[#0080FF]"
                   />
                 </label>
+
+                <div className="space-y-2">
+                  <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/50">
+                    <div className="flex items-center gap-2.5">
+                      {exAllowGuest ? (
+                        <Globe className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <Lock className="h-4 w-4 shrink-0 text-slate-400" />
+                      )}
+                      <div>
+                        <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                          إتاحة الامتحان للزوار (بدون تسجيل دخول)
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          يمكن للزائر تجربته بدون حفظ الدرجة، ولو مقفول يُطلب منه التسجيل
+                        </div>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={exAllowGuest}
+                      onChange={(e) => setExAllowGuest(e.target.checked)}
+                      className="h-5 w-5 accent-emerald-600"
+                    />
+                  </label>
+
+                  {exAllowGuest &&
+                    (() => {
+                      const targetFld = folders.find((f) => f.id === exFolderId);
+                      if (!targetFld || targetFld.allowGuest) return null;
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] font-bold text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+                          <span>مجلد «{targetFld.title}» مقفول حالياً عن الزوار.</span>
+                          <button
+                            type="button"
+                            onClick={() => updateFolder(targetFld.id, { allowGuest: true })}
+                            className="cursor-pointer rounded-lg bg-amber-600 px-2.5 py-1 text-[10px] font-extrabold text-white hover:bg-amber-700"
+                          >
+                            إتاحة المجلد للزوار أيضاً
+                          </button>
+                        </div>
+                      );
+                    })()}
+                </div>
 
                 {/* Collapsible Advanced Settings */}
                 <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700">
@@ -2351,6 +2402,32 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300">
                       {yr}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => updateExam(exam.id, { allowGuest: !exam.allowGuest })}
+                      title={
+                        exam.allowGuest
+                          ? 'متاح للزوار (اضغط لقفله عن الزوار)'
+                          : 'للمسجلين فقط (اضغط لإتاحته للزوار)'
+                      }
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold transition ${
+                        exam.allowGuest
+                          ? 'bg-sky-50 text-[#0080FF] hover:bg-sky-100 dark:bg-sky-500/15 dark:text-sky-300'
+                          : 'bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
+                      {exam.allowGuest ? (
+                        <>
+                          <Globe className="h-3 w-3" />
+                          متاح للزوار
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="h-3 w-3" />
+                          للمسجلين فقط
+                        </>
+                      )}
+                    </button>
                   </div>
 
                   {/* 3-Dots Context Menu */}

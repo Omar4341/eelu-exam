@@ -54,6 +54,7 @@ export interface Folder {
   icon: 'code' | 'database' | 'sigma' | 'book' | 'network' | 'layers';
   coverImageUrl?: string;
   coverFit?: 'auto' | 'contain' | 'cover';
+  allowGuest?: boolean;
   isFavorite?: boolean;
   hasNewExams?: boolean;
   isArchived?: boolean;
@@ -70,6 +71,7 @@ export interface FolderResource {
   fileName?: string;
   description?: string;
   durationOrSize?: string;
+  allowGuest?: boolean;
   isArchived?: boolean;
 }
 
@@ -140,6 +142,7 @@ export interface Exam {
   maxAttempts: number; // 0 = unlimited
   reviewPolicy: ReviewPolicy;
   isPublished: boolean;
+  allowGuest?: boolean;
   shuffleQuestions?: boolean;
   allowInstantCheck?: boolean;
   externalUrl?: string;

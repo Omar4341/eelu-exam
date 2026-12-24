@@ -467,18 +467,60 @@ export const ExamSessionPage: React.FC = () => {
   };
 
   if (initError) {
+    const isGuestLockedError = initError.startsWith('GUEST_LOCKED:');
+    const displayMsg = isGuestLockedError ? initError.replace('GUEST_LOCKED:', '') : initError;
+
     return (
       <div className="mx-auto max-w-lg px-4 py-16 text-center">
         <div className="app-card rounded-3xl p-8">
-          <AlertTriangle className="mx-auto h-10 w-10 text-amber-500" />
-          <h1 className="mt-3 font-heading text-xl font-bold">{initError}</h1>
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="touch-target mt-5 rounded-xl bg-[#0080FF] px-6 py-2.5 text-sm font-bold text-white"
-          >
-            رجوع
-          </button>
+          {isGuestLockedError ? (
+            <>
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
+                <Lock className="h-7 w-7" />
+              </div>
+              <h1 className="mt-4 font-heading text-xl font-black text-slate-900 dark:text-white">
+                هذا الامتحان متاح للطلاب المسجلين فقط
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed font-semibold text-slate-500 dark:text-slate-400">
+                {displayMsg}
+              </p>
+              <div className="mt-6 flex flex-col justify-center gap-2.5 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={() => navigate('/login')}
+                  className="touch-target cursor-pointer rounded-xl bg-[#0080FF] px-6 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-[#0861C5]"
+                >
+                  تسجيل الدخول
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/register')}
+                  className="touch-target cursor-pointer rounded-xl border border-slate-200 bg-white px-6 py-2.5 text-sm font-extrabold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  إنشاء حساب مجاني
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/subjects')}
+                className="mt-4 cursor-pointer text-xs font-extrabold text-[#0080FF] hover:underline dark:text-sky-400"
+              >
+                العودة للمواد المتاحة للزوار ←
+              </button>
+            </>
+          ) : (
+            <>
+              <AlertTriangle className="mx-auto h-10 w-10 text-amber-500" />
+              <h1 className="mt-3 font-heading text-xl font-bold">{displayMsg}</h1>
+              <button
+                type="button"
+                onClick={() => navigate(-1)}
+                className="touch-target mt-5 rounded-xl bg-[#0080FF] px-6 py-2.5 text-sm font-bold text-white"
+              >
+                رجوع
+              </button>
+            </>
+          )}
         </div>
       </div>
     );

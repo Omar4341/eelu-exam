@@ -1,17 +1,23 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   BookOpen,
   ChevronDown,
   ChevronUp,
   Code2,
   Database,
   Folder as FolderIcon,
+  Globe,
+  GraduationCap,
   Home,
   Layers,
+  Lock,
   Network,
   Sigma,
+  X,
 } from 'lucide-react';
 import {
   BentoDiscussionCapArt,
@@ -24,6 +30,29 @@ import { FolderCoverImage } from '../components/FolderCoverImage';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
 import type { Folder } from '../types/domain';
+
+const YEAR_FOLDER_THEMES: Record<number, { gradient: string; tab: string; badge: string }> = {
+  1: {
+    gradient: 'from-[#062554] via-[#0B4B9E] to-[#0080FF]',
+    tab: 'bg-[#0B4B9E]',
+    badge: 'bg-sky-400/20 text-sky-100',
+  },
+  2: {
+    gradient: 'from-[#171E54] via-[#2D3A8C] to-[#4F46E5]',
+    tab: 'bg-[#2D3A8C]',
+    badge: 'bg-indigo-300/20 text-indigo-100',
+  },
+  3: {
+    gradient: 'from-[#0B2D48] via-[#0F5278] to-[#0284C7]',
+    tab: 'bg-[#0F5278]',
+    badge: 'bg-cyan-300/20 text-cyan-100',
+  },
+  4: {
+    gradient: 'from-[#063A32] via-[#0B6656] to-[#0FA968]',
+    tab: 'bg-[#0B6656]',
+    badge: 'bg-emerald-300/20 text-emerald-100',
+  },
+};
 
 const FOLDER_ICONS: Record<Folder['icon'], React.FC<{ className?: string }>> = {
   code: Code2,
@@ -100,12 +129,19 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
   } = useApp();
   const navigate = useNavigate();
   const [showAllActive, setShowAllActive] = useState(false);
-  const [guestYearFilter, setGuestYearFilter] = useState<number>(
+  // Guests pick their Academic Year folder first (null = show 4 Year Folders); Admins can filter years
+  const [guestSelectedYear, setGuestSelectedYear] = useState<number | null>(null);
+  const [adminYearFilter, setAdminYearFilter] = useState<number>(
     currentUser?.academicYearId ?? 2
   );
+  const [lockedFolderPrompt, setLockedFolderPrompt] = useState<Folder | null>(null);
 
   const isSubjectsOnly = mode === 'subjects' || isGuest;
-  const activeYearId = isGuest ? guestYearFilter : currentUser?.academicYearId ?? 2;
+  const activeYearId = isGuest
+    ? (guestSelectedYear ?? 0)
+    : currentUser?.role === 'admin'
+      ? adminYearFilter
+      : (currentUser?.academicYearId ?? 2);
 
   const yearShort =
     activeYearId === 0
@@ -147,17 +183,20 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
       : null;
 
   const folderSummaries = useMemo(() => {
-    return folders
+    const list = folders
       .filter(
         (f) =>
           !f.isArchived &&
           !f.parentId &&
-          (currentUser?.role === 'admin' ||
-            activeYearId === 0 ||
-            f.academicYearId === activeYearId)
+          (isGuest
+            ? guestSelectedYear !== null && f.academicYearId === guestSelectedYear
+            : currentUser?.role === 'admin'
+              ? activeYearId === 0 || f.academicYearId === activeYearId
+              : activeYearId === 0 || f.academicYearId === activeYearId)
       )
       .map((folder) => {
         const folderExams = exams.filter((e) => e.folderId === folder.id && e.isPublished);
+        const guestExamsCount = folderExams.filter((e) => Boolean(e.allowGuest)).length;
         const folderRes = resources.filter((r) => r.folderId === folder.id && !r.isArchived);
         const subFoldersCount = folders.filter(
           (sub) => sub.parentId === folder.id && !sub.isArchived
@@ -174,6 +213,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
         return {
           folder,
           totalItems,
+          guestExamsCount,
           progressPct,
         };
       })
@@ -186,7 +226,13 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
           folder.description.toLowerCase().includes(q)
         );
       });
-  }, [folders, exams, resources, myAttempts, currentUser, activeYearId, searchQuery]);
+
+    // For guests, show unlocked (admin-allowed) folders first
+    if (isGuest) {
+      return [...list].sort((a, b) => Number(Boolean(b.folder.allowGuest)) - Number(Boolean(a.folder.allowGuest)));
+    }
+    return list;
+  }, [folders, exams, resources, myAttempts, currentUser, isGuest, guestSelectedYear, activeYearId, searchQuery]);
 
   return (
     <div className="space-y-12">
@@ -395,16 +441,25 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
       <div className={`mx-auto max-w-6xl space-y-12 px-4 sm:px-6 ${isSubjectsOnly ? 'pt-6' : ''}`}>
         {/* Guest Banner on /subjects */}
         {isGuest && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/80 px-5 py-3.5 text-sm font-bold text-[#0D549B] dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/85 px-5 py-3.5 text-xs font-bold text-[#0D549B] sm:text-sm dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-200">
             <span>
-              أنت تتصفح المواد في <strong>وضع الزائر</strong> — يمكنك فتح أي مادة وتجربة الامتحانات، لكن درجاتك وإجاباتك لا تُحفظ وتُمسح تلقائياً بعد الخروج.
+              أنت تتصفح في <strong>وضع الزائر</strong> — اختر فرقتك الدراسية وشاهد المواد والامتحانات
+              المتاحة بدون تسجيل. باقي المواد وحفظ الدرجات متاح مجاناً بعد تسجيل الدخول.
             </span>
-            <Link
-              to="/login"
-              className="rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
-            >
-              تسجيل الدخول لحفظ تقدمك
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/login"
+                className="rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+              >
+                تسجيل الدخول
+              </Link>
+              <Link
+                to="/register"
+                className="rounded-xl border border-blue-300 bg-white px-3.5 py-2 text-xs font-extrabold text-[#0066CC] transition hover:bg-blue-50 dark:border-sky-500/40 dark:bg-slate-900 dark:text-sky-300 dark:hover:bg-slate-800"
+              >
+                إنشاء حساب
+              </Link>
+            </div>
           </div>
         )}
 
@@ -446,162 +501,415 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
           </section>
         )}
 
-        {/* 3. Subject Folder Explorer (Clean Folder Silhouette + Full-Width Cover Support) */}
+        {/* 3. Subject Folder Explorer (Guest picks Academic Year Folder first; Logged-in sees their Year) */}
         <section id="subjects-explorer" className="scroll-mt-24 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex items-center gap-2 rounded-2xl bg-[#EAF4FF] px-4 py-2 font-heading text-sm font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-[#83E2FF]">
-                <Home className="h-4 w-4" />
-                <span>مجلدات {yearShort}</span>
-              </span>
-              <span className="text-xs font-bold text-slate-400">
-                ({folderSummaries.length} مادة)
-              </span>
-            </div>
-
-            {(isGuest || currentUser?.role === 'admin') && (
-              <div className="flex items-center gap-2">
-                <select
-                  value={guestYearFilter}
-                  onChange={(e) => setGuestYearFilter(Number(e.target.value))}
-                  className="touch-target rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  <option value={0}>كل الفرق</option>
-                  {ACADEMIC_YEARS.map((y) => (
-                    <option key={y.id} value={y.id}>
-                      {y.shortLabel}
-                    </option>
-                  ))}
-                </select>
+          {isGuest && guestSelectedYear === null ? (
+            /* Guest Step 1: 4 Academic Year Folders */
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
+                    اختر مجلد فرقتك الدراسية
+                  </h1>
+                  <p className="mt-1 text-sm font-semibold text-slate-500 dark:text-slate-400">
+                    افتح فرقتك لمشاهدة المواد والامتحانات المتاحة للمعاينة بدون تسجيل دخول
+                  </p>
+                </div>
               </div>
-            )}
-          </div>
 
-          {/* Refined Folder Cards Grid */}
-          {folderSummaries.length === 0 ? (
-            <div className="app-card rounded-3xl p-10 text-center text-sm text-slate-500">
-              لا توجد مجلدات مواد متاحة حالياً.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {folderSummaries.map(({ folder, totalItems, progressPct }) => {
-                const Icon = FOLDER_ICONS[folder.icon] ?? BookOpen;
-                const theme = FOLDER_THEMES[folder.icon] ?? FOLDER_THEMES.code;
-                const targetUrl = `/subjects/${folder.id}`;
-                const itemCountLabel = formatArabicCount(totalItems);
-                const folderYear =
-                  ACADEMIC_YEARS.find((y) => y.id === folder.academicYearId)?.shortLabel ??
-                  yearShort;
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                {ACADEMIC_YEARS.map((yr) => {
+                  const yearRootFolders = folders.filter(
+                    (f) => !f.isArchived && !f.parentId && f.academicYearId === yr.id
+                  );
+                  const guestAllowedFolders = yearRootFolders.filter((f) => Boolean(f.allowGuest));
+                  const guestAllowedExams = exams.filter((e) => {
+                    if (!e.isPublished || !e.allowGuest) return false;
+                    const fld = folders.find((f) => f.id === e.folderId);
+                    return fld?.academicYearId === yr.id;
+                  });
+                  const yTheme = YEAR_FOLDER_THEMES[yr.id] ?? YEAR_FOLDER_THEMES[1];
 
-                return (
-                  <div
-                    key={folder.id}
-                    onClick={() => navigate(targetUrl)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        navigate(targetUrl);
-                      }
-                    }}
-                    className="group relative flex cursor-pointer flex-col pt-2.5 text-right focus:outline-none"
-                  >
-                    {/* Subtle Top Folder Tab */}
-                    <div
-                      aria-hidden="true"
-                      className={`mr-5 h-3 w-24 rounded-t-xl transition-colors duration-200 ${
-                        folder.coverImageUrl
-                          ? 'bg-slate-300/90 group-hover:bg-[#0080FF] dark:bg-slate-700 dark:group-hover:bg-sky-500'
-                          : `${theme.tab} opacity-85 group-hover:opacity-100`
-                      }`}
-                    />
+                  return (
+                    <button
+                      key={yr.id}
+                      type="button"
+                      onClick={() => setGuestSelectedYear(yr.id)}
+                      className="group relative flex cursor-pointer flex-col pt-2.5 text-right focus:outline-none"
+                    >
+                      {/* Folder Tab */}
+                      <div
+                        aria-hidden="true"
+                        className={`mr-5 h-3 w-24 rounded-t-xl ${yTheme.tab} opacity-85 transition-opacity group-hover:opacity-100`}
+                      />
 
-                    {/* Main Folder Card Shell */}
-                    <div className="eelu-folder-card flex flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl border border-slate-200/90 bg-white shadow-[0_10px_28px_-14px_rgba(14,51,93,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-[#0080FF] dark:border-slate-800 dark:bg-[#0E1627] dark:shadow-[0_14px_34px_-16px_rgba(0,0,0,0.5)]">
-                      {/* Balanced Cover Visual (Uncropped smart contain + ambient backdrop by default) */}
-                      <div className="relative h-44 w-full overflow-hidden bg-slate-100 dark:bg-slate-900">
-                        {folder.coverImageUrl ? (
-                          <FolderCoverImage
-                            src={folder.coverImageUrl}
-                            alt={folder.title}
-                            fit={folder.coverFit ?? 'auto'}
-                          />
-                        ) : (
-                          <div
-                            className={`relative flex h-full w-full items-center justify-center bg-gradient-to-bl ${theme.gradient}`}
-                          >
-                            {/* Subtle architectural grid lines */}
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-0 opacity-[0.12]"
-                              style={{
-                                backgroundImage:
-                                  'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.85) 1px, transparent 0)',
-                                backgroundSize: '18px 18px',
-                              }}
-                            />
-                            <div className="relative z-10 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/25 bg-white/15 text-white shadow-lg backdrop-blur-md transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-105">
-                              <Icon className="h-7 w-7" />
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Top-Right: Subject Code Pill */}
-                        <span
-                          dir="ltr"
-                          className="absolute top-3 right-3 rounded-lg border border-white/25 bg-slate-950/45 px-2.5 py-1 font-mono text-[11px] font-extrabold text-white backdrop-blur-md"
+                      <div className="eelu-folder-card flex flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl border border-slate-200/90 bg-white shadow-[0_10px_28px_-14px_rgba(14,51,93,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-[#0080FF] dark:border-slate-800 dark:bg-[#0E1627] dark:shadow-[0_14px_34px_-16px_rgba(0,0,0,0.5)]">
+                        {/* Year Banner */}
+                        <div
+                          className={`relative flex h-36 w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-bl ${yTheme.gradient} p-5 text-white`}
                         >
-                          {folder.code}
-                        </span>
-
-                        {/* Top-Left: Item Count Pill */}
-                        <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-lg border border-white/20 bg-slate-950/45 px-2.5 py-1 text-[11px] font-bold text-white/95 backdrop-blur-md">
-                          <FolderIcon className="h-3 w-3 text-[#FACC15]" />
-                          <span>{itemCountLabel}</span>
-                        </span>
-                      </div>
-
-                      {/* Card Content */}
-                      <div className="flex flex-1 flex-col justify-between p-5">
-                        <div>
-                          <h3 className="font-heading text-lg leading-snug font-black text-slate-900 transition-colors group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
-                            {folder.title}
-                          </h3>
-                          {folder.description && (
-                            <p className="mt-1.5 line-clamp-2 min-h-[2.5rem] text-[13px] leading-relaxed font-medium text-slate-500 dark:text-slate-400">
-                              {folder.description}
-                            </p>
-                          )}
-                        </div>
-
-                        {/* Progress + Open Arrow */}
-                        <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3.5 dark:border-slate-800/90">
-                          <div className="flex-1">
-                            <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                              <span>إنجاز الامتحانات {progressPct}%</span>
-                              <span>{folderYear}</span>
-                            </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                              <div
-                                className="h-full rounded-full bg-[#0080FF] transition-all duration-300"
-                                style={{ width: `${progressPct}%` }}
-                              />
-                            </div>
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 opacity-[0.12]"
+                            style={{
+                              backgroundImage:
+                                'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.85) 1px, transparent 0)',
+                              backgroundSize: '18px 18px',
+                            }}
+                          />
+                          <div className="relative z-10 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/25 bg-white/15 shadow-lg backdrop-blur-md transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-105">
+                            <GraduationCap className="h-7 w-7 text-white" />
                           </div>
-
-                          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-1 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-blue-950/60 dark:text-sky-400 dark:group-hover:bg-[#0080FF] dark:group-hover:text-white">
-                            <ArrowLeft className="h-4 w-4" />
+                          <span className="relative z-10 mt-2.5 rounded-full bg-white/15 px-3 py-0.5 font-mono text-xs font-black text-white backdrop-blur-xs">
+                            YEAR {yr.id}
                           </span>
                         </div>
+
+                        {/* Year Details */}
+                        <div className="flex flex-1 flex-col justify-between p-5">
+                          <div>
+                            <h2 className="font-heading text-lg font-black text-slate-900 transition-colors group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
+                              {yr.nameAr}
+                            </h2>
+                            <p className="mt-1 text-xs font-bold text-slate-500 dark:text-slate-400">
+                              {yearRootFolders.length === 0
+                                ? 'لا توجد مواد مضافة بعد'
+                                : `${yearRootFolders.length} مادة دراسية`}
+                            </p>
+                          </div>
+
+                          <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800/90">
+                            {guestAllowedFolders.length > 0 ? (
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                <Globe className="h-3 w-3" />
+                                <span>
+                                  {guestAllowedFolders.length} مادة متاحة
+                                  {guestAllowedExams.length > 0
+                                    ? ` · ${guestAllowedExams.length} اختبار`
+                                    : ''}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                <Lock className="h-3 w-3" />
+                                <span>للمسجلين فقط</span>
+                              </span>
+                            )}
+
+                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-1 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-blue-950/60 dark:text-sky-400 dark:group-hover:bg-[#0080FF] dark:group-hover:text-white">
+                              <ArrowLeft className="h-4 w-4" />
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+          ) : (
+            /* Logged-in Student/Admin Subjects OR Guest inside chosen Academic Year */
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {isGuest && (
+                    <button
+                      type="button"
+                      onClick={() => setGuestSelectedYear(null)}
+                      className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/60 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <ArrowRight className="h-3.5 w-3.5" />
+                      <span>كل الفرق الدراسية</span>
+                    </button>
+                  )}
+                  <span className="inline-flex items-center gap-2 rounded-2xl bg-[#EAF4FF] px-4 py-2 font-heading text-sm font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-[#83E2FF]">
+                    <Home className="h-4 w-4" />
+                    <span>مجلدات {yearShort}</span>
+                  </span>
+                  <span className="text-xs font-bold text-slate-400">
+                    ({folderSummaries.length} مادة)
+                  </span>
+                </div>
+
+                {isGuest ? (
+                  /* Quick Year Switcher Pills for Guest */
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {ACADEMIC_YEARS.map((y) => (
+                      <button
+                        key={y.id}
+                        type="button"
+                        onClick={() => setGuestSelectedYear(y.id)}
+                        className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                          guestSelectedYear === y.id
+                            ? 'bg-[#0080FF] text-white shadow-xs'
+                            : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {y.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  currentUser?.role === 'admin' && (
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={adminYearFilter}
+                        onChange={(e) => setAdminYearFilter(Number(e.target.value))}
+                        className="touch-target rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        <option value={0}>كل الفرق</option>
+                        {ACADEMIC_YEARS.map((y) => (
+                          <option key={y.id} value={y.id}>
+                            {y.shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )
+                )}
+              </div>
+
+              {/* Refined Folder Cards Grid */}
+              {folderSummaries.length === 0 ? (
+                <div className="app-card rounded-3xl p-10 text-center text-sm font-bold text-slate-500 dark:text-slate-400">
+                  لا توجد مجلدات مواد مضافة لهذه الفرقة حالياً.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                  {folderSummaries.map(({ folder, totalItems, guestExamsCount, progressPct }) => {
+                    const Icon = FOLDER_ICONS[folder.icon] ?? BookOpen;
+                    const theme = FOLDER_THEMES[folder.icon] ?? FOLDER_THEMES.code;
+                    const targetUrl = `/subjects/${folder.id}`;
+                    const itemCountLabel = formatArabicCount(totalItems);
+                    const folderYear =
+                      ACADEMIC_YEARS.find((y) => y.id === folder.academicYearId)?.shortLabel ??
+                      yearShort;
+                    const isLockedForGuest = isGuest && !folder.allowGuest;
+
+                    const handleFolderOpen = () => {
+                      if (isLockedForGuest) {
+                        setLockedFolderPrompt(folder);
+                        return;
+                      }
+                      navigate(targetUrl);
+                    };
+
+                    return (
+                      <div
+                        key={folder.id}
+                        onClick={handleFolderOpen}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleFolderOpen();
+                          }
+                        }}
+                        className={`group relative flex cursor-pointer flex-col pt-2.5 text-right focus:outline-none ${
+                          isLockedForGuest ? 'opacity-90' : ''
+                        }`}
+                      >
+                        {/* Subtle Top Folder Tab */}
+                        <div
+                          aria-hidden="true"
+                          className={`mr-5 h-3 w-24 rounded-t-xl transition-colors duration-200 ${
+                            isLockedForGuest
+                              ? 'bg-slate-300/80 dark:bg-slate-700/80'
+                              : folder.coverImageUrl
+                                ? 'bg-slate-300/90 group-hover:bg-[#0080FF] dark:bg-slate-700 dark:group-hover:bg-sky-500'
+                                : `${theme.tab} opacity-85 group-hover:opacity-100`
+                          }`}
+                        />
+
+                        {/* Main Folder Card Shell */}
+                        <div className="eelu-folder-card flex flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl border border-slate-200/90 bg-white shadow-[0_10px_28px_-14px_rgba(14,51,93,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-[#0080FF] dark:border-slate-800 dark:bg-[#0E1627] dark:shadow-[0_14px_34px_-16px_rgba(0,0,0,0.5)]">
+                          {/* Balanced Cover Visual */}
+                          <div className="relative h-44 w-full overflow-hidden bg-slate-100 dark:bg-slate-900">
+                            {folder.coverImageUrl ? (
+                              <div className={`h-full w-full ${isLockedForGuest ? 'grayscale-[30%]' : ''}`}>
+                                <FolderCoverImage
+                                  src={folder.coverImageUrl}
+                                  alt={folder.title}
+                                  fit={folder.coverFit ?? 'auto'}
+                                />
+                              </div>
+                            ) : (
+                              <div
+                                className={`relative flex h-full w-full items-center justify-center bg-gradient-to-bl ${theme.gradient} ${
+                                  isLockedForGuest ? 'opacity-80' : ''
+                                }`}
+                              >
+                                <div
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute inset-0 opacity-[0.12]"
+                                  style={{
+                                    backgroundImage:
+                                      'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.85) 1px, transparent 0)',
+                                    backgroundSize: '18px 18px',
+                                  }}
+                                />
+                                <div className="relative z-10 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/25 bg-white/15 text-white shadow-lg backdrop-blur-md transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-105">
+                                  {isLockedForGuest ? (
+                                    <Lock className="h-7 w-7" />
+                                  ) : (
+                                    <Icon className="h-7 w-7" />
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Top-Right: Subject Code Pill */}
+                            <span
+                              dir="ltr"
+                              className="absolute top-3 right-3 z-20 rounded-lg border border-white/25 bg-slate-950/50 px-2.5 py-1 font-mono text-[11px] font-extrabold text-white backdrop-blur-md"
+                            >
+                              {folder.code}
+                            </span>
+
+                            {/* Top-Left: Guest Access Status OR Item Count Pill */}
+                            {isGuest ? (
+                              isLockedForGuest ? (
+                                <span className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-lg border border-white/20 bg-slate-950/65 px-2.5 py-1 text-[11px] font-extrabold text-amber-200 backdrop-blur-md">
+                                  <Lock className="h-3 w-3" />
+                                  <span>للمسجلين فقط</span>
+                                </span>
+                              ) : (
+                                <span className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-lg border border-emerald-300/40 bg-emerald-600/90 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-xs backdrop-blur-md">
+                                  <Globe className="h-3 w-3" />
+                                  <span>متاح للزوار</span>
+                                </span>
+                              )
+                            ) : (
+                              <span className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-lg border border-white/20 bg-slate-950/45 px-2.5 py-1 text-[11px] font-bold text-white/95 backdrop-blur-md">
+                                <FolderIcon className="h-3 w-3 text-[#FACC15]" />
+                                <span>{itemCountLabel}</span>
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Card Content */}
+                          <div className="flex flex-1 flex-col justify-between p-5">
+                            <div>
+                              <h3 className="font-heading text-lg leading-snug font-black text-slate-900 transition-colors group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
+                                {folder.title}
+                              </h3>
+                              {folder.description && (
+                                <p className="mt-1.5 line-clamp-2 min-h-[2.5rem] text-[13px] leading-relaxed font-medium text-slate-500 dark:text-slate-400">
+                                  {folder.description}
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Bottom Bar: Locked Sign-In Hint vs Progress/Open */}
+                            {isLockedForGuest ? (
+                              <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800/90">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-500 dark:text-slate-400">
+                                  <Lock className="h-3.5 w-3.5 text-amber-500" />
+                                  <span>سجّل دخولك لمشاهدة المادة</span>
+                                </span>
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-blue-50 px-3 py-1.5 text-[11px] font-extrabold text-[#0080FF] transition group-hover:bg-[#0080FF] group-hover:text-white dark:bg-sky-500/15 dark:text-sky-300">
+                                  تسجيل
+                                </span>
+                              </div>
+                            ) : isGuest ? (
+                              <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800/90">
+                                <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                                  {guestExamsCount > 0
+                                    ? `${guestExamsCount} اختبار متاح للتجربة`
+                                    : itemCountLabel}
+                                </div>
+                                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-1 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-blue-950/60 dark:text-sky-400 dark:group-hover:bg-[#0080FF] dark:group-hover:text-white">
+                                  <ArrowLeft className="h-4 w-4" />
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3.5 dark:border-slate-800/90">
+                                <div className="flex-1">
+                                  <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                                    <span>إنجاز الامتحانات {progressPct}%</span>
+                                    <span>{folderYear}</span>
+                                  </div>
+                                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                                    <div
+                                      className="h-full rounded-full bg-[#0080FF] transition-all duration-300"
+                                      style={{ width: `${progressPct}%` }}
+                                    />
+                                  </div>
+                                </div>
+
+                                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-1 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-blue-950/60 dark:text-sky-400 dark:group-hover:bg-[#0080FF] dark:group-hover:text-white">
+                                  <ArrowLeft className="h-4 w-4" />
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
           )}
         </section>
+
+        {/* Guest Locked Folder Sign-In Modal */}
+        {lockedFolderPrompt &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              dir="rtl"
+              onClick={() => setLockedFolderPrompt(null)}
+              className="qmap-backdrop fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-[3px]"
+              role="dialog"
+              aria-modal="true"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="ticket-modal-panel relative w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-2xl dark:border-slate-700 dark:bg-[#0D1526]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setLockedFolderPrompt(null)}
+                  aria-label="إغلاق"
+                  className="absolute top-4 left-4 flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
+                  <Lock className="h-7 w-7" />
+                </div>
+
+                <h3 className="mt-4 font-heading text-lg font-black text-slate-900 dark:text-white">
+                  مادة «{lockedFolderPrompt.title}» للمسجلين فقط
+                </h3>
+                <p className="mt-2 text-xs leading-relaxed font-semibold text-slate-500 dark:text-slate-400">
+                  سجّل دخولك أو أنشئ حساباً مجاناً على EELU EXAMS لفتح جميع مواد فرقتك وحل
+                  الامتحانات وحفظ درجاتك ومراجعتها في أي وقت.
+                </p>
+
+                <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+                  <Link
+                    to="/login"
+                    onClick={() => setLockedFolderPrompt(null)}
+                    className="touch-target flex flex-1 items-center justify-center rounded-xl bg-[#0080FF] px-4 py-2.5 font-heading text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
+                  >
+                    تسجيل الدخول
+                  </Link>
+                  <Link
+                    to="/register"
+                    onClick={() => setLockedFolderPrompt(null)}
+                    className="touch-target flex flex-1 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 font-heading text-xs font-extrabold text-slate-800 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                  >
+                    إنشاء حساب جديد
+                  </Link>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )}
 
         {/* 4. Illustrated Bento Steps Section (Dashboard Mode Only) */}
         {!isSubjectsOnly && (
