@@ -44,11 +44,11 @@ function formatArabicCount(count: number, singular = 'عنصر', dual = 'عنص�
   return `${count} ${singular}`;
 }
 
-function formatCompletedExamPhrase(count: number): string {
+function formatCompletedExamUnit(count: number): string {
   if (count === 1) return 'اختبار واحد';
-  if (count === 2) return 'اختبارين';
-  if (count <= 10) return `${count} اختبارات`;
-  return `${count} اختبار`;
+  if (count === 2) return 'اختباران';
+  if (count <= 10) return 'اختبارات';
+  return 'اختبار';
 }
 
 function formatOpenExamsLabel(count: number): string {
@@ -326,28 +326,48 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
           </div>
         )}
 
-        {/* 2. Quiet Progress Summary Line Above Subjects (Dashboard Mode Only) */}
+        {/* 2. Minimal Editorial Stat Cards Above Subjects (Dashboard Mode Only) */}
         {!isSubjectsOnly && (
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <section>
             {completedAttempts.length === 0 ? (
-              'لسه مخلصتش أي اختبار'
+              <div className="inline-flex items-center rounded-xl border border-slate-200/85 bg-white px-4 py-2.5 text-sm text-slate-500 dark:border-slate-800 dark:bg-[#0F172A]/90 dark:text-slate-400">
+                لسه مخلصتش أي اختبار
+              </div>
             ) : (
-              <>
-                خلصت{' '}
-                <span className="font-bold text-slate-800 dark:text-slate-200">
-                  {formatCompletedExamPhrase(completedAttempts.length)}
-                </span>
-                {avgPercent !== null && (
-                  <>
-                    ، ومتوسط درجاتك{' '}
-                    <span className="font-bold text-slate-800 dark:text-slate-200">
-                      {avgPercent}%
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:max-w-xl">
+                <div className="rounded-2xl border border-slate-200/85 bg-white px-5 py-4 dark:border-slate-800 dark:bg-[#0F172A]/90">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    الاختبارات المكتملة
+                  </div>
+                  <div className="mt-1.5 flex items-baseline gap-2">
+                    <span className="font-heading text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      {completedAttempts.length}
                     </span>
-                  </>
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      {formatCompletedExamUnit(completedAttempts.length)}
+                    </span>
+                  </div>
+                </div>
+
+                {avgPercent !== null && (
+                  <div className="rounded-2xl border border-slate-200/85 bg-white px-5 py-4 dark:border-slate-800 dark:bg-[#0F172A]/90">
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      متوسط الدرجات
+                    </div>
+                    <div className="mt-1.5 font-heading text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      {avgPercent}%
+                    </div>
+                    <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-[#0080FF] transition-all duration-300"
+                        style={{ width: `${avgPercent}%` }}
+                      />
+                    </div>
+                  </div>
                 )}
-              </>
+              </div>
             )}
-          </p>
+          </section>
         )}
 
         {/* 3. Animated Subject Folder Explorer (Resource-Type Filters Live Inside Each Folder) */}

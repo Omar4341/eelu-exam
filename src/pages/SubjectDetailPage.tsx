@@ -379,17 +379,17 @@ export const SubjectDetailPage: React.FC = () => {
 
               const content = (
                 <div className="flex w-full items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="flex min-w-0 flex-1 items-start gap-3.5">
                     <div
                       className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${meta.tile}`}
                     >
                       <Icon className="h-6 w-6" />
                     </div>
-                    <div className="min-w-0">
-                      <div className="truncate font-heading text-sm font-extrabold text-slate-900 dark:text-white">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-heading text-sm leading-snug font-extrabold break-words text-slate-900 dark:text-white">
                         {res.title}
                       </div>
-                      <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                         <span>{meta.label}</span>
                         {res.durationOrSize && (
                           <>
