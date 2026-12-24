@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -192,7 +192,11 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [qTypeFilter, setQTypeFilter] = useState<QuestionTypeFilter>('all');
   const [qUnitFilter, setQUnitFilter] = useState<string>('ALL');
   const [qSearch, setQSearch] = useState('');
-  const [bulkTargetTag, setBulkTargetTag] = useState('');
+  const [bulkMode, setBulkMode] = useState<'existing' | 'new'>('existing');
+  const [bulkSelectedExisting, setBulkSelectedExisting] = useState<string>('');
+  const [bulkNewTagName, setBulkNewTagName] = useState('');
+  const [bulkPickerOpen, setBulkPickerOpen] = useState(false);
+  const bulkPickerRef = useRef<HTMLDivElement | null>(null);
   const [bulkFeedback, setBulkFeedback] = useState<string | null>(null);
   const [renamingUnit, setRenamingUnit] = useState<string | null>(null);
   const [renameUnitDraft, setRenameUnitDraft] = useState('');
@@ -235,10 +239,31 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setQTypeFilter('all');
     setQUnitFilter('ALL');
     setQSearch('');
-    setBulkTargetTag('');
+    setBulkMode('existing');
+    setBulkSelectedExisting('');
+    setBulkNewTagName('');
+    setBulkPickerOpen(false);
     setBulkFeedback(null);
     setRenamingUnit(null);
   }, [managingExamId]);
+
+  useEffect(() => {
+    if (!bulkPickerOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (bulkPickerRef.current && !bulkPickerRef.current.contains(e.target as Node)) {
+        setBulkPickerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setBulkPickerOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [bulkPickerOpen]);
 
   const openCreateModal = () => {
     setEditingExamId(null);
@@ -884,13 +909,19 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       }
     };
 
+    const resolvedBulkTarget =
+      bulkMode === 'new' ? bulkNewTagName.trim() : bulkSelectedExisting.trim();
+
     const handleApplyBulkClassify = (targetTagOverride?: string) => {
-      const target = (targetTagOverride ?? bulkTargetTag).trim();
+      const target = (targetTagOverride ?? resolvedBulkTarget).trim();
       if (!target || selectedQIds.length === 0) return;
       const count = selectedQIds.length;
       assignQuestionsUnitTag(managingExam.id, selectedQIds, target);
       setSelectedQIds([]);
-      setBulkTargetTag('');
+      setBulkSelectedExisting('');
+      setBulkNewTagName('');
+      setBulkMode('existing');
+      setBulkPickerOpen(false);
       if (qUnitFilter !== 'ALL' && qUnitFilter !== target) {
         setQUnitFilter('ALL');
       }
@@ -1219,55 +1250,176 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
               </div>
             </div>
 
-            {/* Bottom Row: Create New Classification OR Move to Existing Classification */}
+            {/* Bottom Row: Sleek Classification Dropdown Selector OR New Classification Mode */}
             <div className="flex flex-col gap-2.5 border-t border-blue-200/70 pt-3 sm:flex-row sm:items-center dark:border-sky-500/25">
-              <div className="flex flex-1 flex-wrap items-center gap-2">
-                <div className="relative min-w-[210px] flex-1">
+              {/* Mode Switch Pills: Existing Dropdown vs Create New */}
+              <div className="inline-flex shrink-0 items-center rounded-xl border border-blue-200/80 bg-white/90 p-1 dark:border-sky-500/30 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkMode('existing');
+                    setBulkPickerOpen(false);
+                  }}
+                  className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+                    bulkMode === 'existing'
+                      ? 'bg-[#0080FF] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  تصنيف موجود
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkMode('new');
+                    setBulkPickerOpen(false);
+                  }}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+                    bulkMode === 'new'
+                      ? 'bg-[#0080FF] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>تصنيف جديد</span>
+                </button>
+              </div>
+
+              {bulkMode === 'existing' ? (
+                /* Custom Styled RTL Dropdown of Existing Classifications */
+                <div className="relative min-w-[220px] flex-1" ref={bulkPickerRef}>
+                  <button
+                    type="button"
+                    onClick={() => setBulkPickerOpen((v) => !v)}
+                    aria-expanded={bulkPickerOpen}
+                    aria-haspopup="listbox"
+                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border bg-white px-3.5 py-2 text-right text-xs font-bold transition dark:bg-slate-900 ${
+                      bulkPickerOpen
+                        ? 'border-[#0080FF] ring-2 ring-[#0080FF]/20 dark:border-sky-400 dark:ring-sky-400/20'
+                        : 'border-blue-200 hover:border-[#0080FF] dark:border-sky-500/35 dark:hover:border-sky-400'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Layers className="h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
+                      {bulkSelectedExisting ? (
+                        <span className="truncate font-extrabold text-slate-900 dark:text-white">
+                          {bulkSelectedExisting}
+                        </span>
+                      ) : (
+                        <span className="truncate text-slate-400 dark:text-slate-500">
+                          اختر التصنيف المراد النقل إليه...
+                        </span>
+                      )}
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${
+                        bulkPickerOpen ? 'rotate-180 text-[#0080FF] dark:text-sky-400' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {bulkPickerOpen && (
+                    <div
+                      role="listbox"
+                      className="nav-dropdown-enter absolute top-full right-0 left-0 z-40 mt-2 max-h-64 overflow-y-auto rounded-2xl border border-[#c8dff2] bg-white p-1.5 shadow-[0_22px_45px_-12px_rgba(14,51,93,0.28)] dark:border-slate-700 dark:bg-[#0D1526] dark:shadow-[0_24px_50px_-10px_rgba(0,0,0,0.8)]"
+                    >
+                      <div className="px-3 py-1.5 text-[11px] font-extrabold text-slate-400 dark:text-slate-500">
+                        اختر تصنيفاً موجوداً ({allUnitTags.length})
+                      </div>
+
+                      {allUnitTags.length === 0 ? (
+                        <div className="px-3 py-3 text-center text-xs font-semibold text-slate-400">
+                          لا توجد تصنيفات بعد
+                        </div>
+                      ) : (
+                        <div className="space-y-0.5">
+                          {allUnitTags.map((tag, idx) => {
+                            const tagCount = examQuestions.filter(
+                              (q) => (q.unitTag?.trim() || 'عام') === tag
+                            ).length;
+                            const isPicked = bulkSelectedExisting === tag;
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                role="option"
+                                aria-selected={isPicked}
+                                onClick={() => {
+                                  setBulkSelectedExisting(tag);
+                                  setBulkPickerOpen(false);
+                                }}
+                                className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-right text-xs font-bold transition ${
+                                  isPicked
+                                    ? 'bg-[#0080FF]/12 text-[#0066CC] dark:bg-sky-400/15 dark:text-sky-200'
+                                    : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <span className="flex h-5 min-w-[22px] items-center justify-center rounded-md bg-slate-100 px-1 font-mono text-[10px] font-black text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                    #{idx + 1}
+                                  </span>
+                                  <span className="truncate">{tag}</span>
+                                </span>
+
+                                <span className="flex shrink-0 items-center gap-1.5">
+                                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-extrabold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+                                    {tagCount} سؤال
+                                  </span>
+                                  {isPicked && (
+                                    <Check className="h-3.5 w-3.5 text-[#0080FF] dark:text-sky-400" />
+                                  )}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="my-1.5 h-px bg-slate-200/80 dark:bg-slate-800" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkMode('new');
+                          setBulkPickerOpen(false);
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-right text-xs font-extrabold text-[#0080FF] transition hover:bg-blue-50 dark:text-sky-400 dark:hover:bg-sky-500/12"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>إنشاء تصنيف جديد...</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* Create Brand-New Classification Name Input */
+                <div className="relative min-w-[220px] flex-1">
                   <Tag className="pointer-events-none absolute top-1/2 right-3 h-3.5 w-3.5 -translate-y-1/2 text-[#0080FF] dark:text-sky-400" />
                   <input
                     type="text"
-                    value={bulkTargetTag}
-                    onChange={(e) => setBulkTargetTag(e.target.value)}
+                    autoFocus
+                    value={bulkNewTagName}
+                    onChange={(e) => setBulkNewTagName(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && bulkTargetTag.trim()) {
+                      if (e.key === 'Enter' && bulkNewTagName.trim()) {
                         e.preventDefault();
                         handleApplyBulkClassify();
                       }
                     }}
-                    placeholder="اكتب اسم تصنيف جديد أو اختر تصنيفاً موجوداً..."
+                    placeholder="اكتب اسم التصنيف الجديد (مثال: أسئلة صح وغلط - الوحدة 1)..."
                     className="w-full rounded-xl border border-blue-200 bg-white py-2 pr-9 pl-3 text-xs font-bold text-slate-900 focus:border-[#0080FF] focus:outline-none dark:border-sky-500/35 dark:bg-slate-900 dark:text-white"
                   />
                 </div>
-
-                <button
-                  type="button"
-                  disabled={!bulkTargetTag.trim()}
-                  onClick={() => handleApplyBulkClassify()}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#0861C5] disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <FolderInput className="h-3.5 w-3.5" />
-                  <span>تعيين / نقل للتصنيف</span>
-                </button>
-              </div>
-
-              {/* 1-Click Quick Move to Existing Classifications */}
-              {allUnitTags.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    نقل سريع:
-                  </span>
-                  {allUnitTags.map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => handleApplyBulkClassify(tag)}
-                      className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-sky-400 dark:hover:text-sky-300"
-                    >
-                      {tag}
-                    </button>
-                  ))}
-                </div>
               )}
+
+              <button
+                type="button"
+                disabled={!resolvedBulkTarget}
+                onClick={() => handleApplyBulkClassify()}
+                className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#0861C5] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <FolderInput className="h-3.5 w-3.5" />
+                <span>{bulkMode === 'new' ? 'إنشاء ونقل للتصنيف' : 'نقل للتصنيف'}</span>
+              </button>
             </div>
           </div>
         )}

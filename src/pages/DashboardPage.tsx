@@ -569,7 +569,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                             {folder.title}
                           </h3>
                           {folder.description && (
-                            <p className="mt-1 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
+                            <p className="mt-1.5 line-clamp-2 min-h-[2.5rem] text-[13px] leading-relaxed font-medium text-slate-500 dark:text-slate-400">
                               {folder.description}
                             </p>
                           )}

@@ -15,7 +15,7 @@ import {
   Hourglass,
   Languages,
   LayoutGrid,
-  MessageSquare,
+  MessageSquareWarning,
   RotateCcw,
   Sparkles,
   Target,
@@ -338,8 +338,8 @@ export const ResultsPage: React.FC = () => {
                 }}
                 className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-[#0080FF] dark:hover:text-white"
               >
-                <MessageSquare className="h-3.5 w-3.5" />
-                تواصل مع الأدمن
+                <MessageSquareWarning className="h-3.5 w-3.5" />
+                مشكلة في الامتحان
               </Link>
             )}
             <button
