@@ -445,8 +445,7 @@
 }
 
 .page-route-enter {
-  animation: pageRouteEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: pageRouteEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 /* Hand-Drawn Animated Highlight Circle around Brand Name */

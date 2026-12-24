@@ -53,6 +53,7 @@ export interface Folder {
   description: string;
   icon: 'code' | 'database' | 'sigma' | 'book' | 'network' | 'layers';
   coverImageUrl?: string;
+  coverFit?: 'contain' | 'cover';
   isFavorite?: boolean;
   hasNewExams?: boolean;
   isArchived?: boolean;
@@ -64,6 +65,9 @@ export interface FolderResource {
   resourceType: ResourceType;
   title: string;
   url: string;
+  /** IndexedDB stored blob ID for directly uploaded PDF/image files */
+  fileId?: string;
+  fileName?: string;
   description?: string;
   durationOrSize?: string;
   isArchived?: boolean;

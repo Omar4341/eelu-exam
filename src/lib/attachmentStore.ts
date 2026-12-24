@@ -8,7 +8,7 @@ export interface StoredAttachmentRecord {
   id: string;
   blob: Blob;
   name: string;
-  mime: AllowedTicketImageMime;
+  mime: string;
   size: number;
   createdAt: string;
 }
@@ -134,6 +134,52 @@ export async function deleteAttachment(id: string): Promise<void> {
     db.close();
   } catch {
     // Best-effort cleanup
+  }
+}
+
+/**
+ * Stores a directly uploaded folder resource file (PDF / PNG / JPG / WebP) in IndexedDB
+ * and returns only its fileId so localStorage stays lightweight.
+ */
+export async function saveResourceFile(file: File): Promise<SaveAttachmentResult> {
+  const id = `res-file-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const record: StoredAttachmentRecord = {
+    id,
+    blob: file,
+    name: file.name,
+    mime: file.type || 'application/octet-stream',
+    size: file.size,
+    createdAt: new Date().toISOString(),
+  };
+
+  if (!hasIndexedDB()) {
+    memoryFallback.set(id, record);
+    return { ok: true, id };
+  }
+
+  try {
+    const db = await openAttachmentsDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.put(record);
+      req.onerror = () => reject(req.error ?? new Error('فشل حفظ الملف'));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('فشل حفظ الملف في التخزين'));
+      tx.onabort = () => reject(tx.error ?? new Error('تم إلغاء عملية حفظ الملف'));
+    });
+    db.close();
+    return { ok: true, id };
+  } catch (err) {
+    const isQuota =
+      err instanceof DOMException &&
+      (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED');
+    return {
+      ok: false,
+      error: isQuota
+        ? 'مساحة تخزين المتصفح ممتلئة ولا يمكن حفظ هذا الملف.'
+        : 'تعذر حفظ الملف في المتصفح — حاول مرة أخرى.',
+    };
   }
 }
 

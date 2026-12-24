@@ -20,6 +20,7 @@ import {
   EeluDrawnWordmark,
   HeroIllustrationScene,
 } from '../components/BassthalkArt';
+import { FolderCoverImage } from '../components/FolderCoverImage';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
 import type { Folder } from '../types/domain';
@@ -518,20 +519,14 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
 
                     {/* Main Folder Card Shell */}
                     <div className="eelu-folder-card flex flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl border border-slate-200/90 bg-white shadow-[0_10px_28px_-14px_rgba(14,51,93,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-[#0080FF] dark:border-slate-800 dark:bg-[#0E1627] dark:shadow-[0_14px_34px_-16px_rgba(0,0,0,0.5)]">
-                      {/* Wide Cover Visual (16:9-like clean banner — fits custom cover photos seamlessly) */}
-                      <div className="relative h-40 w-full overflow-hidden bg-slate-100 dark:bg-slate-900">
+                      {/* Balanced Cover Visual (Uncropped smart contain + ambient backdrop by default) */}
+                      <div className="relative h-44 w-full overflow-hidden bg-slate-100 dark:bg-slate-900">
                         {folder.coverImageUrl ? (
-                          <>
-                            <img
-                              src={folder.coverImageUrl}
-                              alt={folder.title}
-                              className="eelu-folder-cover h-full w-full object-cover object-center"
-                            />
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-950/10 to-slate-950/20"
-                            />
-                          </>
+                          <FolderCoverImage
+                            src={folder.coverImageUrl}
+                            alt={folder.title}
+                            fit={folder.coverFit ?? 'contain'}
+                          />
                         ) : (
                           <div
                             className={`relative flex h-full w-full items-center justify-center bg-gradient-to-bl ${theme.gradient}`}

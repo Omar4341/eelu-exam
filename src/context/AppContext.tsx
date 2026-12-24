@@ -178,6 +178,7 @@ interface AppContextValue {
   ) => void;
   createFolder: (folder: Omit<Folder, 'id'>) => void;
   updateFolder: (folderId: string, patch: Partial<Omit<Folder, 'id'>>) => void;
+  deleteFolder: (folderId: string) => void;
   updateFolderCover: (folderId: string, coverImageUrl: string | undefined) => void;
   addFolderResource: (res: Omit<FolderResource, 'id'>) => void;
   archiveFolderResource: (resourceId: string) => void;
@@ -816,6 +817,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         folders: prev.folders.map((f) => (f.id === folderId ? { ...f, ...patch } : f)),
         auditLogs: appendAudit(prev, 'FOLDER_UPDATED', 'folder', folderId, `تحديث بيانات المجلد`),
       }));
+    },
+    [commitState]
+  );
+
+  const deleteFolder = useCallback(
+    (folderId: string) => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      commitState((prev) => {
+        const target = prev.folders.find((f) => f.id === folderId);
+        if (!target) return prev;
+        // Collect target folder and all nested descendant subfolders
+        const toDelete = new Set<string>([folderId]);
+        let added = true;
+        while (added) {
+          added = false;
+          for (const f of prev.folders) {
+            if (f.parentId && toDelete.has(f.parentId) && !toDelete.has(f.id)) {
+              toDelete.add(f.id);
+              added = true;
+            }
+          }
+        }
+        return {
+          ...prev,
+          folders: prev.folders.filter((f) => !toDelete.has(f.id)),
+          resources: prev.resources.filter((r) => !toDelete.has(r.folderId)),
+          auditLogs: appendAudit(
+            prev,
+            'FOLDER_DELETED',
+            'folder',
+            folderId,
+            `حذف المجلد: ${target.title}`
+          ),
+        };
+      });
     },
     [commitState]
   );
@@ -1471,6 +1507,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateUserProfile,
     createFolder,
     updateFolder,
+    deleteFolder,
     updateFolderCover,
     addFolderResource,
     archiveFolderResource,

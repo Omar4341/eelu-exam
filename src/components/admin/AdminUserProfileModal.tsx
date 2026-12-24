@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -36,6 +37,20 @@ export const AdminUserProfileModal: React.FC<{
   const [role, setRole] = useState<UserRole>(user.role);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  // Lock background page scroll so ONLY the modal body scrolls
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [onClose]);
+
   const userAttempts = attempts.filter((a) => a.userId === user.userId);
   const userTickets = tickets.filter((t) => t.userId === user.userId);
   const graded = userAttempts.filter((a) => a.score !== null && a.maxScore > 0);
@@ -60,17 +75,26 @@ export const AdminUserProfileModal: React.FC<{
     setTimeout(() => setSavedNotice(false), 2500);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
-      <div className="app-card max-h-[92vh] w-full max-w-3xl space-y-6 overflow-y-auto rounded-3xl p-6 text-slate-900 dark:text-slate-100">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+  return createPortal(
+    <div
+      dir="rtl"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="app-card flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl text-slate-900 dark:text-slate-100"
+      >
+        {/* Pinned Header */}
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0080FF] to-[#0E335D] text-white shadow-md">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0080FF] to-[#0E335D] text-white shadow-md">
               <User className="h-6 w-6" />
             </div>
             <div>
-              <h2 className="font-heading text-xl font-black text-slate-900 dark:text-white">
+              <h2 className="font-heading text-lg font-black text-slate-900 sm:text-xl dark:text-white">
                 بروفايل المستخدم: {user.fullName}
               </h2>
               <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -88,11 +112,14 @@ export const AdminUserProfileModal: React.FC<{
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {/* Strictly Contained Scrollable Body */}
+        <div className="tickets-scroll flex-1 space-y-6 overflow-y-auto overscroll-y-contain p-6">
 
         {/* 3 Quick KPI Tiles */}
         <div className="grid grid-cols-3 gap-3">
@@ -332,7 +359,9 @@ export const AdminUserProfileModal: React.FC<{
             </div>
           )}
         </div>
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -32,14 +32,16 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { FolderCoverImage } from '../components/FolderCoverImage';
 import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import { AdminSocTab } from '../components/admin/AdminSocTab';
 import { AdminTestsTab } from '../components/admin/AdminTestsTab';
 import { AdminUserProfileModal } from '../components/admin/AdminUserProfileModal';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
+import { getAttachmentObjectUrl, saveResourceFile } from '../lib/attachmentStore';
 import { isAllowedImageUpload } from '../lib/grading';
-import type { Folder, ResourceType, UserRole } from '../types/domain';
+import type { Folder, FolderResource, ResourceType, UserRole } from '../types/domain';
 
 type AdminTab = 'overview' | 'folders' | 'tests' | 'grading' | 'users' | 'soc';
 
@@ -54,6 +56,7 @@ export const AdminPage: React.FC = () => {
     getQuestionsForExam,
     createFolder,
     updateFolder,
+    deleteFolder,
     updateFolderCover,
     addFolderResource,
     archiveFolderResource,
@@ -84,6 +87,7 @@ export const AdminPage: React.FC = () => {
   const [fldCode, setFldCode] = useState('');
   const [fldYear, setFldYear] = useState(2);
   const [fldDesc, setFldDesc] = useState('');
+  const [fldCoverFit, setFldCoverFit] = useState<'contain' | 'cover'>('contain');
   const [resourceModalOpen, setResourceModalOpen] = useState(false);
   const [resFolderId, setResFolderId] = useState(folders[0]?.id ?? '');
   const [resType, setResType] = useState<ResourceType>('pdf');
@@ -95,6 +99,11 @@ export const AdminPage: React.FC = () => {
   const [fePublished, setFePublished] = useState(true);
   const [resTitle, setResTitle] = useState('');
   const [resUrl, setResUrl] = useState('');
+  const [resInputMode, setResInputMode] = useState<'file' | 'url'>('file');
+  const [resFile, setResFile] = useState<File | null>(null);
+  const [resFilePreview, setResFilePreview] = useState<string | null>(null);
+  const [resError, setResError] = useState<string | null>(null);
+  const [resUploading, setResUploading] = useState(false);
   const [coverNotice, setCoverNotice] = useState<string | null>(null);
 
   // Grading Tab State (Image 6)
@@ -231,6 +240,7 @@ export const AdminPage: React.FC = () => {
     setFldCode(parent ? `${parent.code}-SUB` : '');
     setFldYear(parent?.academicYearId ?? 2);
     setFldDesc('');
+    setFldCoverFit('contain');
     setFolderModalOpen(true);
   };
 
@@ -241,6 +251,7 @@ export const AdminPage: React.FC = () => {
     setFldCode(f.code);
     setFldYear(f.academicYearId);
     setFldDesc(f.description);
+    setFldCoverFit(f.coverFit ?? 'contain');
     setFolderModalOpen(true);
   };
 
@@ -253,6 +264,7 @@ export const AdminPage: React.FC = () => {
         code: fldCode.trim() || editingFolder.code,
         academicYearId: fldYear,
         description: fldDesc.trim(),
+        coverFit: fldCoverFit,
       });
     } else {
       createFolder({
@@ -261,6 +273,7 @@ export const AdminPage: React.FC = () => {
         code: fldCode.trim() || (fldParentId ? 'SUB' : 'NEW'),
         academicYearId: fldYear,
         description: fldDesc.trim(),
+        coverFit: fldCoverFit,
         icon: fldParentId ? 'layers' : 'book',
       });
     }
@@ -282,26 +295,146 @@ export const AdminPage: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
+  const formatBytesLabel = (bytes: number): string => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const normalizeYoutubeUrl = (raw: string): string => {
+    const trimmed = raw.trim();
+    const shortMatch = trimmed.match(/youtu\.be\/([a-zA-Z0-9_-]{6,})/);
+    if (shortMatch) return `https://www.youtube.com/embed/${shortMatch[1]}`;
+    const watchMatch = trimmed.match(/[?&]v=([a-zA-Z0-9_-]{6,})/);
+    if (watchMatch) return `https://www.youtube.com/embed/${watchMatch[1]}`;
+    return trimmed;
+  };
+
+  const clearResourceFile = () => {
+    if (resFilePreview) URL.revokeObjectURL(resFilePreview);
+    setResFile(null);
+    setResFilePreview(null);
+  };
+
   const openResourceModalForFolder = (folderId?: string) => {
+    clearResourceFile();
     setResFolderId(folderId || selectedFolderId || folders[0]?.id || '');
     setResType('pdf');
+    setResInputMode('file');
     setResTitle('');
     setResUrl('');
+    setResError(null);
     setResourceModalOpen(true);
   };
 
-  const handleAddResource = (e: React.FormEvent) => {
+  const handleResourceFilePick = (file: File | undefined) => {
+    if (!file) return;
+    setResError(null);
+    if (resType === 'image') {
+      const check = isAllowedImageUpload(file);
+      if (!check.ok) {
+        setResError(check.reason ?? 'نوع الصورة غير مسموح (PNG / JPG / WebP فقط، يُمنع SVG).');
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setResError('الحد الأقصى لحجم الصورة 5 ميجابايت.');
+        return;
+      }
+    } else if (resType === 'pdf') {
+      const isPdf =
+        file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      if (!isPdf) {
+        setResError('يرجى اختيار ملف بصيغة PDF فقط.');
+        return;
+      }
+      if (file.size > 20 * 1024 * 1024) {
+        setResError('الحد الأقصى لحجم ملف الـ PDF هو 20 ميجابايت.');
+        return;
+      }
+    }
+
+    if (resFilePreview) URL.revokeObjectURL(resFilePreview);
+    setResFile(file);
+    setResFilePreview(resType === 'image' ? URL.createObjectURL(file) : null);
+    if (!resTitle.trim()) {
+      setResTitle(file.name.replace(/\.[^.]+$/, ''));
+    }
+  };
+
+  const handleAddResource = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resTitle.trim() || !resUrl.trim()) return;
+    setResError(null);
+    const targetFolderId = resFolderId || selectedFolderId || folders[0]?.id || '';
+    const supportsDirectUpload = resType === 'pdf' || resType === 'image';
+    const useFileUpload = supportsDirectUpload && resInputMode === 'file';
+
+    if (useFileUpload) {
+      if (!resFile) {
+        setResError(resType === 'image' ? 'يرجى اختيار صورة للرفع.' : 'يرجى اختيار ملف PDF للرفع.');
+        return;
+      }
+      setResUploading(true);
+      const saved = await saveResourceFile(resFile);
+      setResUploading(false);
+      if (!saved.ok || !saved.id) {
+        setResError(saved.error ?? 'تعذر حفظ الملف.');
+        return;
+      }
+      addFolderResource({
+        folderId: targetFolderId,
+        resourceType: resType,
+        title: resTitle.trim() || resFile.name.replace(/\.[^.]+$/, ''),
+        url: '',
+        fileId: saved.id,
+        fileName: resFile.name,
+        durationOrSize: formatBytesLabel(resFile.size),
+      });
+      clearResourceFile();
+      setResTitle('');
+      setResUrl('');
+      setResourceModalOpen(false);
+      return;
+    }
+
+    if (!resTitle.trim() || !resUrl.trim()) {
+      setResError('يرجى إدخال العنوان والرابط.');
+      return;
+    }
     addFolderResource({
-      folderId: resFolderId || selectedFolderId || folders[0]?.id || '',
+      folderId: targetFolderId,
       resourceType: resType,
       title: resTitle.trim(),
-      url: resUrl.trim(),
+      url: resType === 'video' ? normalizeYoutubeUrl(resUrl) : resUrl.trim(),
     });
     setResTitle('');
     setResUrl('');
     setResourceModalOpen(false);
+  };
+
+  const handleDeleteFolder = (folder: Folder) => {
+    const subCount = folders.filter((f) => f.parentId === folder.id).length;
+    const msg =
+      subCount > 0
+        ? `هل أنت متأكد من حذف المجلد «${folder.title}» وجميع المجلدات الفرعية (${subCount}) والملفات بداخله؟`
+        : `هل أنت متأكد من حذف المجلد «${folder.title}»؟`;
+    if (!window.confirm(msg)) return;
+    if (selectedFolderId === folder.id) {
+      setSelectedFolderId(folder.parentId ?? null);
+    }
+    deleteFolder(folder.id);
+  };
+
+  const handleOpenAdminResource = async (res: FolderResource) => {
+    if (res.fileId) {
+      const objUrl = await getAttachmentObjectUrl(res.fileId);
+      if (objUrl) {
+        window.open(objUrl, '_blank', 'noopener,noreferrer');
+      }
+      return;
+    }
+    if (res.url) {
+      window.open(res.url, '_blank', 'noopener,noreferrer');
+    }
   };
 
   const handleCreateExamInFolder = (e: React.FormEvent) => {
@@ -527,10 +660,12 @@ export const AdminPage: React.FC = () => {
 
                     <div className="flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white shadow-xs">
                       {selectedFolder.coverImageUrl ? (
-                        <img
+                        <FolderCoverImage
                           src={selectedFolder.coverImageUrl}
                           alt={selectedFolder.title}
-                          className="h-full w-full object-cover object-center"
+                          fit={selectedFolder.coverFit ?? 'contain'}
+                          compact
+                          zoomOnHover={false}
                         />
                       ) : (
                         <FolderOpen className="h-5 w-5" />
@@ -675,12 +810,12 @@ export const AdminPage: React.FC = () => {
                             sub.isArchived ? 'opacity-60' : ''
                           }`}
                         >
-                          <div className="relative flex h-24 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#0B2D5C] via-[#124B96] to-[#0080FF] text-white">
+                          <div className="relative flex h-28 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#0B2D5C] via-[#124B96] to-[#0080FF] text-white">
                             {sub.coverImageUrl ? (
-                              <img
+                              <FolderCoverImage
                                 src={sub.coverImageUrl}
                                 alt={sub.title}
-                                className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-105"
+                                fit={sub.coverFit ?? 'contain'}
                               />
                             ) : (
                               <FolderIcon className="h-7 w-7 text-white/85 transition duration-300 group-hover:scale-110" />
@@ -754,6 +889,14 @@ export const AdminPage: React.FC = () => {
                                 ) : (
                                   <EyeOff className="h-3.5 w-3.5" />
                                 )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteFolder(sub)}
+                                title="حذف المجلد الفرعي"
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-400 dark:hover:bg-rose-600 dark:hover:text-white"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
                               </button>
                             </div>
                           </div>
@@ -945,15 +1088,14 @@ export const AdminPage: React.FC = () => {
                           </div>
 
                           <div className="flex shrink-0 items-center gap-1.5">
-                            <a
-                              href={res.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              title="فتح الرابط"
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenAdminResource(res)}
+                              title={res.fileId ? 'فتح الملف المرفوع' : 'فتح الرابط'}
                               className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0080FF] transition hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:border-sky-500/50 dark:hover:bg-slate-800 dark:hover:text-sky-300"
                             >
                               <ExternalLink className="h-4 w-4" />
-                            </a>
+                            </button>
                             <button
                               type="button"
                               onClick={() => archiveFolderResource(res.id)}
@@ -1043,24 +1185,24 @@ export const AdminPage: React.FC = () => {
                     folder.isArchived ? 'opacity-60' : ''
                   }`}
                 >
-                  {/* Proper Wide Cover Preview Banner in Admin Folder Manager */}
-                  <div className="relative flex h-32 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white">
+                  {/* Balanced Cover Preview Banner (Smart uncropped contain + ambient halo by default) */}
+                  <div className="relative flex h-40 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white">
                     {folder.coverImageUrl ? (
-                      <img
+                      <FolderCoverImage
                         src={folder.coverImageUrl}
                         alt={folder.title}
-                        className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-105"
+                        fit={folder.coverFit ?? 'contain'}
                       />
                     ) : (
                       <FolderIcon className="h-9 w-9 text-white/85 transition duration-300 group-hover:scale-110" />
                     )}
                     <span
                       dir="ltr"
-                      className="absolute top-2.5 right-2.5 rounded-lg bg-slate-950/55 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-white backdrop-blur-xs"
+                      className="absolute top-2.5 right-2.5 z-20 rounded-lg bg-slate-950/60 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-white backdrop-blur-xs"
                     >
                       {folder.code}
                     </span>
-                    <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-lg bg-slate-950/55 px-2.5 py-1 text-[11px] font-bold text-white opacity-90 backdrop-blur-xs transition group-hover:bg-[#0080FF]">
+                    <span className="absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 rounded-lg bg-slate-950/60 px-2.5 py-1 text-[11px] font-bold text-white opacity-95 backdrop-blur-xs transition group-hover:bg-[#0080FF]">
                       <span>عرض المحتوى</span>
                       <ArrowLeft className="h-3 w-3" />
                     </span>
@@ -1134,8 +1276,8 @@ export const AdminPage: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => updateFolder(folder.id, { isArchived: true })}
-                        title="أرشفة المجلد"
+                        onClick={() => handleDeleteFolder(folder)}
+                        title="حذف المجلد"
                         className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-400 dark:hover:bg-rose-600 dark:hover:text-white"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -1519,6 +1661,81 @@ export const AdminPage: React.FC = () => {
               onChange={(e) => setFldDesc(e.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
             />
+            {editingFolder && (() => {
+              const liveFolder = folders.find((f) => f.id === editingFolder.id) ?? editingFolder;
+              return (
+                <div className="space-y-2.5 rounded-2xl border border-slate-200/85 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-[#111B2E]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                      صورة غلاف المجلد
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#0080FF] transition hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:bg-slate-800">
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        <span>{liveFolder.coverImageUrl ? 'تغيير' : 'رفع صورة'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) handleFolderCoverUpload(liveFolder.id, file);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      {liveFolder.coverImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => updateFolderCover(liveFolder.id, undefined)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          حذف
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {liveFolder.coverImageUrl && (
+                    <>
+                      <div className="h-32 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
+                        <FolderCoverImage
+                          src={liveFolder.coverImageUrl}
+                          alt={liveFolder.title}
+                          fit={fldCoverFit}
+                          zoomOnHover={false}
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setFldCoverFit('contain')}
+                          className={`rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+                            fldCoverFit === 'contain'
+                              ? 'bg-[#0080FF] text-white'
+                              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          إظهار الصورة كاملة
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFldCoverFit('cover')}
+                          className={`rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+                            fldCoverFit === 'cover'
+                              ? 'bg-[#0080FF] text-white'
+                              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          ملء الإطار (قص تلقائي)
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -1624,71 +1841,200 @@ export const AdminPage: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL: Upload / Add Resource */}
-      {resourceModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
-          <form onSubmit={handleAddResource} className="app-card w-full max-w-md space-y-4 rounded-3xl p-6">
-            <div className="flex items-center justify-between">
-              <h3 className="font-heading text-base font-black">إضافة ملف / فيديو / رابط لمجلد</h3>
-              <button type="button" onClick={() => setResourceModalOpen(false)}>
-                <X className="h-4 w-4 text-slate-400" />
-              </button>
-            </div>
-            <select
-              value={resFolderId}
-              onChange={(e) => setResFolderId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+      {/* MODAL: Upload / Add Resource (Direct File Upload for PDF & Image + URL for Video/Link) */}
+      {resourceModalOpen && (() => {
+        const supportsDirectUpload = resType === 'pdf' || resType === 'image';
+        const showFileUpload = supportsDirectUpload && resInputMode === 'file';
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
+            <form
+              onSubmit={(e) => void handleAddResource(e)}
+              className="app-card w-full max-w-md space-y-4 rounded-3xl p-6"
             >
-              {folders.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {getFolderPathLabel(f.id)}
-                </option>
-              ))}
-            </select>
-            <select
-              value={resType}
-              onChange={(e) => setResType(e.target.value as ResourceType)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-            >
-              <option value="pdf">ملف PDF</option>
-              <option value="video">فيديو YouTube</option>
-              <option value="image">صورة</option>
-              <option value="link">رابط خارجي</option>
-            </select>
-            <input
-              required
-              type="text"
-              placeholder="عنوان الملف أو المحاضرة"
-              value={resTitle}
-              onChange={(e) => setResTitle(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-            />
-            <input
-              required
-              type="url"
-              placeholder="الرابط (https://...)"
-              value={resUrl}
-              onChange={(e) => setResUrl(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setResourceModalOpen(false)}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                  إضافة ملف / فيديو / رابط لمجلد
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearResourceFile();
+                    setResourceModalOpen(false);
+                  }}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {resError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                  {resError}
+                </div>
+              )}
+
+              <select
+                value={resFolderId}
+                onChange={(e) => setResFolderId(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
               >
-                إلغاء
-              </button>
-              <button
-                type="submit"
-                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {getFolderPathLabel(f.id)}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={resType}
+                onChange={(e) => {
+                  const next = e.target.value as ResourceType;
+                  setResType(next);
+                  setResError(null);
+                  clearResourceFile();
+                  setResInputMode(next === 'pdf' || next === 'image' ? 'file' : 'url');
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
               >
-                إضافة
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+                <option value="pdf">ملف PDF</option>
+                <option value="image">صورة</option>
+                <option value="video">فيديو YouTube</option>
+                <option value="link">رابط خارجي</option>
+              </select>
+
+              <input
+                required
+                type="text"
+                placeholder="عنوان الملف أو المحاضرة"
+                value={resTitle}
+                onChange={(e) => setResTitle(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+              />
+
+              {supportsDirectUpload && (
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResInputMode('file');
+                      setResError(null);
+                    }}
+                    className={`rounded-lg py-1.5 text-xs font-extrabold transition ${
+                      resInputMode === 'file'
+                        ? 'bg-white text-[#0080FF] shadow-xs dark:bg-slate-900 dark:text-sky-400'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    رفع من الجهاز
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResInputMode('url');
+                      setResError(null);
+                    }}
+                    className={`rounded-lg py-1.5 text-xs font-extrabold transition ${
+                      resInputMode === 'url'
+                        ? 'bg-white text-[#0080FF] shadow-xs dark:bg-slate-900 dark:text-sky-400'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    رابط خارجي
+                  </button>
+                </div>
+              )}
+
+              {showFileUpload ? (
+                resFile ? (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-[#111B2E]">
+                    {resFilePreview && (
+                      <div className="mb-2.5 flex h-36 w-full items-center justify-center overflow-hidden rounded-xl bg-slate-900/5 dark:bg-black/30">
+                        <img
+                          src={resFilePreview}
+                          alt={resFile.name}
+                          className="max-h-full max-w-full rounded-lg object-contain"
+                        />
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="truncate font-bold text-slate-800 dark:text-white">
+                          {resFile.name}
+                        </div>
+                        <div className="text-[11px] font-semibold text-slate-500">
+                          {formatBytesLabel(resFile.size)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={clearResourceFile}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 font-bold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        تغيير
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-4 py-7 text-center transition hover:border-[#0080FF] hover:bg-blue-50/40 dark:border-slate-700 dark:bg-[#111B2E] dark:hover:border-sky-400 dark:hover:bg-slate-800/70">
+                    <Upload className="h-6 w-6 text-[#0080FF] dark:text-sky-400" />
+                    <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                      {resType === 'image'
+                        ? 'اضغط لاختيار صورة من جهازك (PNG / JPG / WebP)'
+                        : 'اضغط لاختيار ملف PDF من جهازك'}
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-400">
+                      {resType === 'image' ? 'الحد الأقصى 5 ميجابايت — يُمنع SVG' : 'الحد الأقصى 20 ميجابايت'}
+                    </span>
+                    <input
+                      type="file"
+                      accept={resType === 'image' ? 'image/png,image/jpeg,image/webp' : 'application/pdf,.pdf'}
+                      className="hidden"
+                      onChange={(e) => {
+                        handleResourceFilePick(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                )
+              ) : (
+                <input
+                  required
+                  type="url"
+                  placeholder={
+                    resType === 'video'
+                      ? 'رابط فيديو YouTube (https://youtube.com/...)'
+                      : 'الرابط (https://...)'
+                  }
+                  value={resUrl}
+                  onChange={(e) => setResUrl(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                />
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearResourceFile();
+                    setResourceModalOpen(false);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={resUploading}
+                  className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5] disabled:opacity-60"
+                >
+                  {resUploading ? 'جاري الرفع...' : showFileUpload ? 'رفع وإضافة' : 'إضافة'}
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       {/* MODAL: Full Student Profile Inspector & Editor */}
       {inspectingUser && (

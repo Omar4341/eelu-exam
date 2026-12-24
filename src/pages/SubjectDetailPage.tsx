@@ -19,7 +19,10 @@ import {
   Trophy,
   Video,
 } from 'lucide-react';
+import { FolderCoverImage } from '../components/FolderCoverImage';
 import { useApp } from '../context/AppContext';
+import { getAttachmentObjectUrl } from '../lib/attachmentStore';
+import type { FolderResource } from '../types/domain';
 
 type ResourceFilterTab = 'all' | 'exam' | 'pdf' | 'video' | 'image' | 'link';
 
@@ -33,6 +36,25 @@ export const SubjectDetailPage: React.FC = () => {
   const [tab, setTab] = useState<ResourceFilterTab>(initialTab);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [activeVideoUrl, setActiveVideoUrl] = useState<string | null>(null);
+  const [previewImage, setPreviewImage] = useState<{ title: string; url: string } | null>(null);
+
+  const handleOpenResource = async (res: FolderResource) => {
+    let targetUrl = res.url;
+    if (res.fileId) {
+      const objUrl = await getAttachmentObjectUrl(res.fileId);
+      if (objUrl) targetUrl = objUrl;
+    }
+    if (!targetUrl) return;
+    if (res.resourceType === 'video') {
+      setActiveVideoUrl(targetUrl);
+      return;
+    }
+    if (res.resourceType === 'image') {
+      setPreviewImage({ title: res.title, url: targetUrl });
+      return;
+    }
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+  };
 
   const folder = folders.find((f) => f.id === folderId);
 
@@ -235,16 +257,13 @@ export const SubjectDetailPage: React.FC = () => {
                   onClick={() => navigate(`/subjects/${sub.id}`)}
                   className="app-card app-card-hover group overflow-hidden rounded-3xl text-right"
                 >
-                  <div className="relative flex h-28 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white">
+                  <div className="relative flex h-32 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white">
                     {sub.coverImageUrl ? (
-                      <>
-                        <img
-                          src={sub.coverImageUrl}
-                          alt={sub.title}
-                          className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-105"
-                        />
-                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-slate-950/20" />
-                      </>
+                      <FolderCoverImage
+                        src={sub.coverImageUrl}
+                        alt={sub.title}
+                        fit={sub.coverFit ?? 'contain'}
+                      />
                     ) : (
                       <FolderIcon className="h-9 w-9 text-white/85 transition duration-300 group-hover:scale-110" />
                     )}
@@ -524,12 +543,12 @@ export const SubjectDetailPage: React.FC = () => {
                 </div>
               );
 
-              if (res.resourceType === 'video') {
+              if (res.resourceType === 'video' || res.resourceType === 'image' || res.fileId) {
                 return (
                   <button
                     key={res.id}
                     type="button"
-                    onClick={() => setActiveVideoUrl(res.url)}
+                    onClick={() => void handleOpenResource(res)}
                     className="app-card app-card-hover touch-target flex w-full items-center rounded-2xl p-4 text-right"
                   >
                     {content}
@@ -551,6 +570,47 @@ export const SubjectDetailPage: React.FC = () => {
             })}
           </div>
         </section>
+      )}
+
+      {/* Uploaded Image Resource Lightbox */}
+      {previewImage && (
+        <div
+          onClick={() => setPreviewImage(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl overflow-hidden rounded-3xl bg-slate-900 shadow-2xl"
+          >
+            <div className="flex items-center justify-between px-5 py-3 text-white">
+              <span className="truncate text-sm font-bold">{previewImage.title}</span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewImage.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-lg bg-white/10 px-3 py-1 text-xs font-semibold hover:bg-white/20"
+                >
+                  فتح في نافذة جديدة
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewImage(null)}
+                  className="rounded-lg bg-white/10 px-3 py-1 text-xs font-semibold hover:bg-white/20"
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+            <div className="flex max-h-[78vh] items-center justify-center bg-black p-4">
+              <img
+                src={previewImage.url}
+                alt={previewImage.title}
+                className="max-h-[72vh] w-auto rounded-xl object-contain"
+              />
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Unlisted YouTube Video Modal */}

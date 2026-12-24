@@ -23,6 +23,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { FolderCoverImage } from '../components/FolderCoverImage';
 import { MathBlock } from '../components/MathBlock';
 import { useApp } from '../context/AppContext';
 import { translateText } from '../lib/translate';
@@ -1093,10 +1094,12 @@ export const ResultsPage: React.FC = () => {
                       {/* Subject Monogram / Cover + Folder State Badge */}
                       <div className="relative flex h-12 w-12 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50 dark:border-white/10 dark:bg-white/[0.04]">
                         {folder?.coverImageUrl ? (
-                          <img
+                          <FolderCoverImage
                             src={folder.coverImageUrl}
                             alt={folder.title}
-                            className="h-full w-full object-cover"
+                            fit={folder.coverFit ?? 'contain'}
+                            compact
+                            zoomOnHover={false}
                           />
                         ) : (
                           <>
