@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowDown,
@@ -523,11 +524,14 @@ export const TicketsPage: React.FC = () => {
           </div>
         </aside>
 
-        {/* LEFT PANE (~67%): Conversation Card (Header + Messages + Sticky Reply Box STRICTLY INSIDE CARD) */}
+        {/* LEFT PANE (~67%): Conversation Card (Portaled to document.body in Fullscreen so header & minimize button are ALWAYS above navbar) */}
+        {(() => {
+          const conversationSection = (
         <section
+          dir="rtl"
           className={
             chatFullscreen
-              ? 'fixed inset-0 z-50 flex h-dvh w-screen flex-col overflow-hidden bg-white dark:bg-[#0B1220]'
+              ? 'fixed inset-0 z-[60] flex h-dvh w-screen flex-col overflow-hidden bg-white dark:bg-[#0B1220]'
               : `flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-8 lg:h-[calc(100dvh-184px)] lg:min-h-[420px] lg:max-h-[780px] dark:border-slate-800 dark:bg-[#0E1627] ${
                   mobileShowChat ? 'flex h-[calc(100dvh-164px)] min-h-[420px]' : 'hidden lg:flex'
                 }`
@@ -872,6 +876,12 @@ export const TicketsPage: React.FC = () => {
             </div>
           )}
         </section>
+          );
+
+          return chatFullscreen && typeof document !== 'undefined'
+            ? createPortal(conversationSection, document.body)
+            : conversationSection;
+        })()}
       </div>
 
       {/* Side Drawer for Creating New Ticket */}
@@ -886,33 +896,36 @@ export const TicketsPage: React.FC = () => {
       />
 
       {/* Image Lightbox Modal */}
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/85 p-4"
-          onClick={() => setLightboxUrl(null)}
-        >
-          <div className="relative max-h-[90vh] max-w-4xl">
-            <button
-              type="button"
-              onClick={() => setLightboxUrl(null)}
-              aria-label="إغلاق المعاينة"
-              className="absolute -top-3 -left-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-900 shadow-lg"
-            >
-              <X className="h-5 w-5" />
-            </button>
-            <img
-              src={lightboxUrl}
-              alt="معاينة المرفق"
-              className="max-h-[85vh] w-auto rounded-2xl object-contain"
-              onClick={(e) => e.stopPropagation()}
-            />
-            <div className="mt-2 flex items-center justify-center gap-1.5 text-xs text-slate-300">
-              <ImageIcon className="h-3.5 w-3.5" />
-              <span>اضغط خارج الصورة للإغلاق</span>
+      {lightboxUrl &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/85 p-4"
+            onClick={() => setLightboxUrl(null)}
+          >
+            <div className="relative max-h-[90vh] max-w-4xl">
+              <button
+                type="button"
+                onClick={() => setLightboxUrl(null)}
+                aria-label="إغلاق المعاينة"
+                className="absolute -top-3 -left-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-900 shadow-lg"
+              >
+                <X className="h-5 w-5" />
+              </button>
+              <img
+                src={lightboxUrl}
+                alt="معاينة المرفق"
+                className="max-h-[85vh] w-auto rounded-2xl object-contain"
+                onClick={(e) => e.stopPropagation()}
+              />
+              <div className="mt-2 flex items-center justify-center gap-1.5 text-xs text-slate-300">
+                <ImageIcon className="h-3.5 w-3.5" />
+                <span>اضغط خارج الصورة للإغلاق</span>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

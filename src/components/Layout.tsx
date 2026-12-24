@@ -657,8 +657,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Dynamic spacer matching exact fixed top chrome height (announcement bar + navbar) */}
       <div style={{ height: `${topChromeHeight}px` }} aria-hidden="true" />
 
-      {/* Main Content (Smooth Route Entrance) */}
-      <main className="relative z-10 flex-1">
+      {/* Main Content (Smooth Route Entrance — no z-index trap so z-50 modals/fullscreen sit cleanly above navbar) */}
+      <main className="relative flex-1">
         <div key={location.pathname} className="page-route-enter">
           {children}
         </div>
