@@ -175,52 +175,66 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
     <div className="space-y-12">
       {/* 1. Sky Hero + Stylized Headline + Active Exam Resume (Dashboard Mode Only) */}
       {!isSubjectsOnly && (
-        <section className="hero-sky-bg relative -mt-4 overflow-hidden pb-10 pt-10 sm:pt-14">
+        <section className="hero-sky-bg relative -mt-4 flex min-h-[360px] flex-col justify-center overflow-hidden pb-16 pt-16 sm:min-h-[430px] sm:pb-24 sm:pt-24 lg:pb-24 lg:pt-28">
+        {/* Soft Ambient Light Aura */}
+        <div
+          aria-hidden="true"
+          className="hero-glow-orb pointer-events-none absolute top-1/2 left-1/2 h-[300px] w-[540px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(0,128,255,0.16)_0%,rgba(0,128,255,0)_70%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.14)_0%,rgba(14,40,73,0)_72%)]"
+        />
+
         <svg
-          viewBox="0 0 1200 320"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.14] dark:opacity-[0.09]"
+          viewBox="0 0 1200 380"
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.16] dark:opacity-[0.11]"
           fill="none"
           aria-hidden="true"
         >
-          <circle cx="170" cy="95" r="46" stroke="#0080FF" strokeWidth="2.5" />
-          <rect
-            x="195"
-            y="205"
-            width="56"
-            height="42"
-            rx="10"
-            transform="rotate(-10 195 205)"
-            stroke="#0080FF"
-            strokeWidth="2.5"
-          />
-          <g transform="translate(940, 72) rotate(10)">
-            <polygon points="56,0 112,24 56,48 0,24" stroke="#0080FF" strokeWidth="2.5" />
-            <path d="M24 34 V56 C24 66 88 66 88 56 V34" stroke="#0080FF" strokeWidth="2.5" />
-            <path d="M106 24 V58" stroke="#48B856" strokeWidth="2.5" />
+          <g className="hero-float-a">
+            <circle cx="155" cy="105" r="50" stroke="#0080FF" strokeWidth="2.4" />
           </g>
-          <path
-            d="M915 225 C955 198, 985 250, 1030 220"
-            stroke="#0080FF"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
+          <g className="hero-float-b">
+            <rect
+              x="190"
+              y="240"
+              width="62"
+              height="46"
+              rx="12"
+              transform="rotate(-10 190 240)"
+              stroke="#0080FF"
+              strokeWidth="2.4"
+            />
+          </g>
+          <g className="hero-float-b">
+            <g transform="translate(945, 82) rotate(10)">
+              <polygon points="60,0 120,26 60,52 0,26" stroke="#0080FF" strokeWidth="2.4" />
+              <path d="M26 36 V60 C26 70 94 70 94 60 V36" stroke="#0080FF" strokeWidth="2.4" />
+              <path d="M114 26 V62" stroke="#48B856" strokeWidth="2.4" />
+            </g>
+          </g>
+          <g className="hero-float-a">
+            <path
+              d="M910 268 C955 238, 990 294, 1042 260"
+              stroke="#0080FF"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+          </g>
         </svg>
 
         <div className="relative z-10 mx-auto max-w-4xl px-4 text-center">
-          <h1 className="font-heading text-4xl leading-[1.3] font-black text-slate-900 sm:text-5xl lg:text-6xl dark:text-white">
-            <span className="block">مرحباً بك في</span>
-            <span className="relative mt-1 inline-block">
+          <h1 className="font-heading text-4xl leading-[1.28] font-black text-slate-900 sm:text-6xl lg:text-[4.25rem] dark:text-white">
+            <span className="hero-enter-1 block">مرحباً بك في</span>
+            <span className="hero-enter-2 relative mt-2 inline-block">
               <span
                 dir="ltr"
                 className="bg-gradient-to-l from-[#0080FF] via-[#0D549B] to-[#0080FF] bg-clip-text font-black tracking-wide text-transparent dark:from-[#FACC15] dark:via-[#FDE047] dark:to-[#F59E0B]"
               >
                 EELU EXAMS
               </span>
-              <HeroCurvedUnderline className="-mt-1" />
+              <HeroCurvedUnderline className="-mt-0.5" />
             </span>
           </h1>
 
-          <p className="mx-auto mt-3 max-w-2xl font-heading text-lg leading-relaxed font-extrabold text-[#0D549B] sm:text-2xl dark:text-[#93C5FD]">
+          <p className="hero-enter-3 mx-auto mt-5 max-w-2xl font-heading text-lg leading-relaxed font-extrabold text-[#0D549B] sm:text-2xl lg:text-[1.6rem] dark:text-[#93C5FD]">
             تجميع شامل{' '}
             <span className="text-[#0080FF] dark:text-[#FACC15]">للامتحانات السابقة</span>{' '}
             والكويزات والاسايمنتات الحالية
@@ -326,47 +340,41 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
           </div>
         )}
 
-        {/* 2. Minimal Editorial Stat Cards Above Subjects (Dashboard Mode Only) */}
-        {!isSubjectsOnly && (
+        {/* 2. Minimal Editorial Stat Cards Above Subjects (Students with completed exams only) */}
+        {!isSubjectsOnly && currentUser?.role !== 'admin' && completedAttempts.length > 0 && (
           <section>
-            {completedAttempts.length === 0 ? (
-              <div className="inline-flex items-center rounded-xl border border-slate-200/85 bg-white px-4 py-2.5 text-sm text-slate-500 dark:border-slate-800 dark:bg-[#0F172A]/90 dark:text-slate-400">
-                لسه مخلصتش أي اختبار
+            <div className="grid grid-cols-1 gap-3.5 sm:max-w-xl sm:grid-cols-2">
+              <div className="rounded-2xl border border-slate-200/85 bg-white px-5 py-4 dark:border-slate-800 dark:bg-[#0F172A]/90">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  الاختبارات المكتملة
+                </div>
+                <div className="mt-1.5 flex items-baseline gap-2">
+                  <span className="font-heading text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                    {completedAttempts.length}
+                  </span>
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    {formatCompletedExamUnit(completedAttempts.length)}
+                  </span>
+                </div>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:max-w-xl">
+
+              {avgPercent !== null && (
                 <div className="rounded-2xl border border-slate-200/85 bg-white px-5 py-4 dark:border-slate-800 dark:bg-[#0F172A]/90">
                   <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    الاختبارات المكتملة
+                    متوسط الدرجات
                   </div>
-                  <div className="mt-1.5 flex items-baseline gap-2">
-                    <span className="font-heading text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                      {completedAttempts.length}
-                    </span>
-                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                      {formatCompletedExamUnit(completedAttempts.length)}
-                    </span>
+                  <div className="mt-1.5 font-heading text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                    {avgPercent}%
+                  </div>
+                  <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div
+                      className="h-full rounded-full bg-[#0080FF] transition-all duration-300"
+                      style={{ width: `${avgPercent}%` }}
+                    />
                   </div>
                 </div>
-
-                {avgPercent !== null && (
-                  <div className="rounded-2xl border border-slate-200/85 bg-white px-5 py-4 dark:border-slate-800 dark:bg-[#0F172A]/90">
-                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                      متوسط الدرجات
-                    </div>
-                    <div className="mt-1.5 font-heading text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                      {avgPercent}%
-                    </div>
-                    <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                      <div
-                        className="h-full rounded-full bg-[#0080FF] transition-all duration-300"
-                        style={{ width: `${avgPercent}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
+              )}
+            </div>
           </section>
         )}
 

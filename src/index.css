@@ -221,6 +221,91 @@
   animation: announcementDrop 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Lightweight Hero Entrance & Ambient Motion (GPU-composited, respects prefers-reduced-motion) */
+@keyframes heroFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes heroUnderlineDraw {
+  from {
+    stroke-dashoffset: 105;
+    opacity: 0.25;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes heroFloatA {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+@keyframes heroFloatB {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, 8px, 0);
+  }
+}
+
+@keyframes heroGlowBreath {
+  0%, 100% {
+    opacity: 0.45;
+    transform: translate3d(-50%, -50%, 0) scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: translate3d(-50%, -50%, 0) scale(1.06);
+  }
+}
+
+.hero-enter-1 {
+  animation: heroFadeUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hero-enter-2 {
+  animation: heroFadeUp 460ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+}
+
+.hero-enter-3 {
+  animation: heroFadeUp 480ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+}
+
+.hero-underline-path {
+  stroke-dasharray: 105;
+  stroke-dashoffset: 0;
+  animation: heroUnderlineDraw 650ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+}
+
+.hero-float-a {
+  animation: heroFloatA 8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.hero-float-b {
+  animation: heroFloatB 9.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.hero-glow-orb {
+  animation: heroGlowBreath 7.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 .bassthalk-nav-shadow {
   box-shadow: 0 18px 34px -8px rgba(0, 102, 214, 0.36), 0 6px 14px -6px rgba(14, 51, 93, 0.18);
 }

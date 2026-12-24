@@ -275,8 +275,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const root = document.documentElement;
     if (state.darkMode) {
       root.classList.add('dark');
+      root.style.colorScheme = 'dark';
     } else {
       root.classList.remove('dark');
+      root.style.colorScheme = 'light';
+    }
+    try {
+      localStorage.setItem('eelu_exams_theme', state.darkMode ? 'dark' : 'light');
+    } catch {
+      // Ignore storage quota errors for theme hint
     }
   }, [state.darkMode]);
 

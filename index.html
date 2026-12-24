@@ -3,8 +3,40 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/png" href="/eelu-logo.png" />
     <title>EELU EXAMS — تجميع شامل للامتحانات السابقة والكويزات والاسايمنتات</title>
+    <style>
+      html { background-color: #ffffff; color: #111827; }
+      html.dark, html.dark body { background-color: #0b111e; color: #f3f4f6; }
+    </style>
+    <script>
+      (function () {
+        try {
+          var isDark = false;
+          var saved = localStorage.getItem('eelu_exams_theme');
+          if (saved === 'dark') {
+            isDark = true;
+          } else if (saved === 'light') {
+            isDark = false;
+          } else {
+            var raw = localStorage.getItem('eelu_exams_state_v2');
+            if (raw) {
+              var parsed = JSON.parse(raw);
+              if (parsed && parsed.darkMode === true) isDark = true;
+            }
+          }
+          var root = document.documentElement;
+          if (isDark) {
+            root.classList.add('dark');
+            root.style.colorScheme = 'dark';
+          } else {
+            root.classList.remove('dark');
+            root.style.colorScheme = 'light';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

@@ -38,8 +38,8 @@ export const LandingPage: React.FC = () => {
       <section className="hero-sky-bg relative -mt-4 overflow-hidden pt-12 sm:pt-16">
         <div className="mx-auto max-w-4xl px-4 text-center">
           <h1 className="font-heading text-4xl leading-[1.3] font-black text-slate-900 sm:text-5xl lg:text-6xl dark:text-white">
-            <span className="block">مرحباً بك في</span>
-            <span className="relative mt-1 inline-block">
+            <span className="hero-enter-1 block">مرحباً بك في</span>
+            <span className="hero-enter-2 relative mt-1 inline-block">
               <span
                 dir="ltr"
                 className="bg-gradient-to-l from-[#0080FF] via-[#0D549B] to-[#0080FF] bg-clip-text font-black tracking-wide text-transparent dark:from-[#FACC15] dark:via-[#FDE047] dark:to-[#F59E0B]"
@@ -50,7 +50,7 @@ export const LandingPage: React.FC = () => {
             </span>
           </h1>
 
-          <p className="mx-auto mt-4 max-w-2xl font-heading text-lg leading-relaxed font-extrabold text-[#0D549B] sm:text-2xl dark:text-[#93C5FD]">
+          <p className="hero-enter-3 mx-auto mt-4 max-w-2xl font-heading text-lg leading-relaxed font-extrabold text-[#0D549B] sm:text-2xl dark:text-[#93C5FD]">
             تجميع شامل{' '}
             <span className="text-[#0080FF] dark:text-[#FACC15]">للامتحانات السابقة</span>{' '}
             والكويزات والاسايمنتات الحالية

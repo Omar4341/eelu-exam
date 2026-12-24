@@ -56,9 +56,11 @@ export const HeroCurvedUnderline: React.FC<{ className?: string }> = ({ classNam
   >
     <path
       d="M6 15.5C110 4.5 298 3.5 414 14.5"
+      pathLength={100}
       stroke="#F5B82E"
       strokeWidth="6"
       strokeLinecap="round"
+      className="hero-underline-path"
     />
   </svg>
 );
