@@ -291,22 +291,24 @@ export const AdminPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 pt-6 sm:px-6">
       {/* Admin Top Header Bar */}
-      <div className="app-card flex flex-wrap items-center justify-between gap-4 rounded-3xl p-4 sm:px-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0080FF] to-[#0E335D] text-white shadow-md">
-            <Shield className="h-5 w-5" />
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:px-5 dark:border-slate-800 dark:bg-[#0D1526]">
+        <div className="flex items-center gap-3.5">
+          <img
+            src="/admin-mascot.png"
+            alt="المدير"
+            className="h-14 w-14 shrink-0 rounded-2xl border border-slate-200/80 object-cover shadow-sm dark:border-slate-700/80"
+          />
           <div>
             <h1 className="font-heading text-lg font-black text-slate-900 dark:text-white">
               لوحة تحكم الأدمن
             </h1>
-            <p className="text-xs font-semibold text-slate-500">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
               إدارة شاملة للمواد، الاختبارات، التصحيح، المستخدمين، والأمان
             </p>
           </div>
         </div>
 
-        {/* 7 Section Navigation Pills */}
+        {/* 6 Section Navigation Pills */}
         <div className="flex flex-wrap items-center gap-1.5">
           {navTabs.map((t) => {
             const Icon = t.icon;
@@ -320,17 +322,17 @@ export const AdminPage: React.FC = () => {
                   active
                     ? t.accent
                       ? 'bg-[#080F1E] text-cyan-400 shadow-sm ring-1 ring-cyan-500/40'
-                      : 'bg-[#0080FF] text-white shadow-sm'
+                      : 'bg-[#0080FF] text-white shadow-sm shadow-blue-600/25'
                     : t.accent
-                      ? 'border border-cyan-500/40 bg-cyan-50/70 text-cyan-800 hover:bg-cyan-100 dark:bg-cyan-950/30 dark:text-cyan-300'
-                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                      ? 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-cyan-400/60 hover:text-cyan-700 dark:border-slate-800 dark:bg-[#131E33] dark:text-slate-300 dark:hover:text-cyan-300'
+                      : 'border border-slate-200 bg-slate-50/80 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-[#131E33] dark:text-slate-300 dark:hover:bg-[#1A2844]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
                 <span>{t.label}</span>
                 {t.badge !== undefined && t.badge > 0 && (
                   <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
+                    className={`flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-black ${
                       active ? 'bg-white/25 text-white' : 'bg-rose-500 text-white'
                     }`}
                   >

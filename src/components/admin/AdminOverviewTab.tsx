@@ -1,25 +1,57 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Activity,
-  AlertCircle,
   BarChart3,
+  BookOpen,
   Calendar,
-  CheckCircle2,
+  ClipboardCheck,
   Clock,
+  Code2,
+  Database,
   Download,
   ExternalLink,
   FileSpreadsheet,
   FileText,
+  Layers,
+  Network,
   Search,
-  Trophy,
-  UserPlus,
+  Sigma,
   Users,
-  XCircle,
   Zap,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ACADEMIC_YEARS } from '../../data/seedData';
+import type { Folder } from '../../types/domain';
+
+const FOLDER_ICONS: Record<
+  Folder['icon'],
+  { icon: React.FC<{ className?: string }>; cls: string }
+> = {
+  code: {
+    icon: Code2,
+    cls: 'border-blue-200 bg-blue-50 text-[#0080FF] dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-sky-400',
+  },
+  database: {
+    icon: Database,
+    cls: 'border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400',
+  },
+  sigma: {
+    icon: Sigma,
+    cls: 'border-purple-200 bg-purple-50 text-purple-600 dark:border-purple-500/30 dark:bg-purple-500/15 dark:text-purple-400',
+  },
+  book: {
+    icon: BookOpen,
+    cls: 'border-cyan-200 bg-cyan-50 text-cyan-600 dark:border-cyan-500/30 dark:bg-cyan-500/15 dark:text-cyan-400',
+  },
+  network: {
+    icon: Network,
+    cls: 'border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-400',
+  },
+  layers: {
+    icon: Layers,
+    cls: 'border-rose-200 bg-rose-50 text-rose-600 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-400',
+  },
+};
 
 function isToday(iso: string): boolean {
   const d = new Date(iso);
@@ -34,8 +66,8 @@ function isToday(iso: string): boolean {
 function formatDateTime(iso: string | null): string {
   if (!iso) return '—';
   return new Date(iso).toLocaleString('ar-EG', {
-    month: 'short',
     day: 'numeric',
+    month: 'long',
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -45,8 +77,15 @@ function minutesSince(iso: string): number {
   return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
 }
 
+function getArabicInitials(name: string | undefined): string {
+  if (!name) return 'ط';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2);
+  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`;
+}
+
 export const AdminOverviewTab: React.FC = () => {
-  const { exams, attempts, users, terminateAttempt } = useApp();
+  const { exams, folders, attempts, users, terminateAttempt } = useApp();
 
   const [examSearch, setExamSearch] = useState('');
   const [liveStudentFilter, setLiveStudentFilter] = useState<string>('ALL');
@@ -60,18 +99,12 @@ export const AdminOverviewTab: React.FC = () => {
     [attempts]
   );
 
-  const overallAvgPct = useMemo(() => {
-    const graded = attempts.filter((a) => a.score !== null && a.maxScore > 0);
-    if (graded.length === 0) return 0;
-    const sum = graded.reduce((acc, a) => acc + ((a.score ?? 0) / a.maxScore) * 100, 0);
-    return Math.round(sum / graded.length);
-  }, [attempts]);
-
   const filteredExamAnalytics = useMemo(() => {
     const q = examSearch.trim().toLowerCase();
     return exams
       .filter((e) => !q || e.title.toLowerCase().includes(q))
       .map((exam) => {
+        const folder = folders.find((f) => f.id === exam.folderId);
         const examAttempts = attempts.filter((a) => a.examId === exam.id);
         const completed = examAttempts.filter(
           (a) => a.status === 'graded' || a.status === 'submitted'
@@ -89,18 +122,27 @@ export const AdminOverviewTab: React.FC = () => {
                 graded.reduce((acc, a) => acc + ((a.score ?? 0) / a.maxScore) * 100, 0) /
                   graded.length
               )
-            : 0;
+            : null;
+        const statusLabel =
+          examAttempts.length === 0
+            ? 'لم يبدأ بعد'
+            : completionPct === 100
+              ? 'مكتمل'
+              : 'قيد الحل';
+
         return {
           exam,
+          folder,
           entered: examAttempts.length,
           completed: completed.length,
           inProgress: inProgress.length,
           enteredToday: enteredToday.length,
           completionPct,
           avgPct,
+          statusLabel,
         };
       });
-  }, [exams, attempts, examSearch]);
+  }, [exams, folders, attempts, examSearch]);
 
   const liveAttempts = useMemo(() => {
     return attempts
@@ -175,7 +217,17 @@ export const AdminOverviewTab: React.FC = () => {
   };
 
   const exportCsv = (filename: string) => {
-    const headers = ['اسم الطالب', 'البريد الإلكتروني', 'السنة الدراسية', 'الاختبار', 'الحالة', 'الدرجة', 'الدرجة الكلية', 'النسبة %', 'التاريخ'];
+    const headers = [
+      'اسم الطالب',
+      'البريد الإلكتروني',
+      'السنة الدراسية',
+      'الاختبار',
+      'الحالة',
+      'الدرجة',
+      'الدرجة الكلية',
+      'النسبة %',
+      'التاريخ',
+    ];
     const rows = completedAttempts.map(({ attempt, student, exam, pct }) => {
       const yr = ACADEMIC_YEARS.find((y) => y.id === student?.academicYearId)?.nameAr ?? '—';
       return [
@@ -183,7 +235,11 @@ export const AdminOverviewTab: React.FC = () => {
         student?.email ?? '',
         yr,
         exam?.title ?? 'اختبار',
-        attempt.status === 'graded' ? 'مكتمل' : attempt.status === 'submitted' ? 'بانتظار المقالي' : 'مُنهى',
+        attempt.status === 'graded'
+          ? 'مكتمل'
+          : attempt.status === 'submitted'
+            ? 'بانتظار المقالي'
+            : 'مُنهى',
         attempt.score ?? '',
         attempt.maxScore,
         pct !== null ? `${pct}%` : '',
@@ -202,67 +258,76 @@ export const AdminOverviewTab: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const ringRadius = 21;
+  const ringCirc = 2 * Math.PI * ringRadius;
+
   return (
-    <div className="space-y-8">
-      {/* 1. Five Vibrant Overview KPI Cards */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        <div className="kpi-stat-card flex items-center justify-between rounded-2xl bg-gradient-to-br from-[#0080FF] to-[#0861C5] p-5 text-white shadow-md shadow-blue-500/20">
+    <div className="space-y-7">
+      {/* 1. Top Row: 4 Equal KPI Cards Only (No Overall Average Card, No "محتاج متابعة") */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="flex items-center justify-between rounded-2xl border border-blue-200/80 bg-blue-50/70 p-5 shadow-xs dark:border-blue-500/25 dark:bg-[#0D1E3B]">
           <div>
-            <div className="text-xs font-bold text-blue-100">الاختبارات</div>
-            <div className="mt-1 font-heading text-3xl font-black">{exams.length}</div>
+            <div className="font-heading text-3xl font-black text-slate-900 dark:text-white">
+              {exams.length}
+            </div>
+            <div className="mt-1 text-xs font-bold text-[#0080FF] dark:text-sky-400">
+              الاختبارات
+            </div>
           </div>
-          <div className="kpi-stat-icon flex h-11 w-11 items-center justify-center rounded-xl bg-white/20">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0080FF] text-white shadow-sm shadow-blue-500/25">
             <FileText className="h-5 w-5" />
           </div>
         </div>
 
-        <div className="kpi-stat-card flex items-center justify-between rounded-2xl bg-gradient-to-br from-[#10B981] to-[#059669] p-5 text-white shadow-md shadow-emerald-500/20">
+        <div className="flex items-center justify-between rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-5 shadow-xs dark:border-emerald-500/25 dark:bg-[#0B2223]">
           <div>
-            <div className="text-xs font-bold text-emerald-100">المحاولات</div>
-            <div className="mt-1 font-heading text-3xl font-black">{attempts.length}</div>
+            <div className="font-heading text-3xl font-black text-slate-900 dark:text-white">
+              {attempts.length}
+            </div>
+            <div className="mt-1 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+              المحاولات
+            </div>
           </div>
-          <div className="kpi-stat-icon flex h-11 w-11 items-center justify-center rounded-xl bg-white/20">
-            <Users className="h-5 w-5" />
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm shadow-emerald-600/25">
+            <ClipboardCheck className="h-5 w-5" />
           </div>
         </div>
 
-        <div className="kpi-stat-card flex items-center justify-between rounded-2xl bg-gradient-to-br from-[#F59E0B] to-[#EA580C] p-5 text-white shadow-md shadow-amber-500/20">
+        <div className="flex items-center justify-between rounded-2xl border border-purple-200/80 bg-purple-50/70 p-5 shadow-xs dark:border-purple-500/25 dark:bg-[#191536]">
           <div>
-            <div className="text-xs font-bold text-amber-100">متوسط الدرجات</div>
-            <div className="mt-1 font-heading text-3xl font-black">{overallAvgPct}%</div>
+            <div className="font-heading text-3xl font-black text-slate-900 dark:text-white">
+              {todayAttemptsCount}
+            </div>
+            <div className="mt-1 text-xs font-bold text-purple-700 dark:text-purple-300">
+              محاولات اليوم
+            </div>
           </div>
-          <div className="kpi-stat-icon flex h-11 w-11 items-center justify-center rounded-xl bg-white/20">
-            <Trophy className="h-5 w-5" />
-          </div>
-        </div>
-
-        <div className="kpi-stat-card flex items-center justify-between rounded-2xl bg-gradient-to-br from-[#8B5CF6] to-[#6D28D9] p-5 text-white shadow-md shadow-purple-500/20">
-          <div>
-            <div className="text-xs font-bold text-purple-100">محاولات اليوم</div>
-            <div className="mt-1 font-heading text-3xl font-black">{todayAttemptsCount}</div>
-          </div>
-          <div className="kpi-stat-icon flex h-11 w-11 items-center justify-center rounded-xl bg-white/20">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-600 text-white shadow-sm shadow-purple-600/25">
             <Calendar className="h-5 w-5" />
           </div>
         </div>
 
-        <div className="kpi-stat-card col-span-2 flex items-center justify-between rounded-2xl bg-gradient-to-br from-[#0E335D] to-[#1D4ED8] p-5 text-white shadow-md shadow-blue-900/20 sm:col-span-1">
+        <div className="flex items-center justify-between rounded-2xl border border-cyan-200/80 bg-cyan-50/70 p-5 shadow-xs dark:border-cyan-500/25 dark:bg-[#0B2030]">
           <div>
-            <div className="text-xs font-bold text-blue-100">المستخدمون</div>
-            <div className="mt-1 font-heading text-3xl font-black">{users.length}</div>
+            <div className="font-heading text-3xl font-black text-slate-900 dark:text-white">
+              {users.length}
+            </div>
+            <div className="mt-1 text-xs font-bold text-cyan-700 dark:text-cyan-400">
+              المستخدمون
+            </div>
           </div>
-          <div className="kpi-stat-icon flex h-11 w-11 items-center justify-center rounded-xl bg-white/20">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-600 text-white shadow-sm shadow-cyan-600/25">
             <Users className="h-5 w-5" />
           </div>
         </div>
       </div>
 
-      {/* 2. Exam Analytics Grid ("تحليل الامتحانات") */}
-      <section className="app-card space-y-5 rounded-3xl p-5 sm:p-6">
+      {/* 2. Exam Analytics ("تحليل الامتحانات" — 2 cards per row on desktop, 1 on mobile) */}
+      <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <BarChart3 className="h-5 w-5 text-[#0080FF]" />
-            <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
+            <BarChart3 className="h-5 w-5 text-[#0080FF] dark:text-sky-400" />
+            <h2 className="font-heading text-base font-black text-slate-900 dark:text-white">
               تحليل الامتحانات
             </h2>
           </div>
@@ -274,324 +339,373 @@ export const AdminOverviewTab: React.FC = () => {
               value={examSearch}
               onChange={(e) => setExamSearch(e.target.value)}
               placeholder="بحث عن امتحان..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-9 pl-3 text-xs font-bold focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="touch-target w-full rounded-xl border border-slate-200 bg-white py-2 pr-9 pl-3 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#0080FF] focus:outline-none dark:border-slate-800 dark:bg-[#0E1627] dark:text-white"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {filteredExamAnalytics.map(
-            ({ exam, entered, completed, inProgress, enteredToday, completionPct, avgPct }) => (
-              <div
-                key={exam.id}
-                className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs transition hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900/70"
-              >
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <h3 className="truncate font-heading text-sm font-black text-slate-900 dark:text-white">
-                    {exam.title}
-                  </h3>
-                  <span
-                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                      exam.isPublished
-                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                    }`}
-                  >
-                    {exam.isPublished ? 'نشط' : 'مغلق'}
-                  </span>
-                </div>
+            ({
+              exam,
+              folder,
+              entered,
+              completed,
+              inProgress,
+              enteredToday,
+              completionPct,
+              avgPct,
+              statusLabel,
+            }) => {
+              const iconCfg = folder ? FOLDER_ICONS[folder.icon] : FOLDER_ICONS.code;
+              const SubjectIcon = iconCfg.icon;
+              const ringOffset = ringCirc * (1 - completionPct / 100);
+              const ringStroke = completionPct === 100 ? '#10B981' : '#0080FF';
 
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="flex items-center justify-between rounded-xl bg-blue-50/80 px-3 py-2 dark:bg-blue-950/40">
-                    <div>
-                      <div className="text-[11px] font-bold text-[#0080FF]">دخل</div>
-                      <div className="font-heading text-base font-black text-slate-900 dark:text-white">
-                        {entered}
+              return (
+                <div
+                  key={exam.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition hover:border-slate-300 dark:border-slate-800 dark:bg-[#0D1526] dark:hover:border-slate-700"
+                >
+                  {/* Card Top Header */}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${iconCfg.cls}`}
+                      >
+                        <SubjectIcon className="h-4 w-4" />
                       </div>
+                      <h3 className="truncate font-heading text-sm font-black text-slate-900 sm:text-[15px] dark:text-white">
+                        {exam.title}
+                      </h3>
                     </div>
-                    <Users className="h-4 w-4 text-[#0080FF]" />
-                  </div>
 
-                  <div className="flex items-center justify-between rounded-xl bg-emerald-50/80 px-3 py-2 dark:bg-emerald-950/40">
-                    <div>
-                      <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                        خلص
-                      </div>
-                      <div className="font-heading text-base font-black text-slate-900 dark:text-white">
-                        {completed}
-                      </div>
-                    </div>
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  </div>
-
-                  <div className="flex items-center justify-between rounded-xl bg-amber-50/80 px-3 py-2 dark:bg-amber-950/40">
-                    <div>
-                      <div className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
-                        لسه مكمّل
-                      </div>
-                      <div className="font-heading text-base font-black text-slate-900 dark:text-white">
-                        {inProgress}
-                      </div>
-                    </div>
-                    <Clock className="h-4 w-4 text-amber-600" />
-                  </div>
-
-                  <div className="flex items-center justify-between rounded-xl bg-purple-50/80 px-3 py-2 dark:bg-purple-950/40">
-                    <div>
-                      <div className="text-[11px] font-bold text-purple-700 dark:text-purple-400">
-                        دخلوا اليوم
-                      </div>
-                      <div className="font-heading text-base font-black text-slate-900 dark:text-white">
-                        {enteredToday}
-                      </div>
-                    </div>
-                    <UserPlus className="h-4 w-4 text-purple-600" />
-                  </div>
-                </div>
-
-                <div className="mt-3.5 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
-                    <span>نسبة الإنهاء</span>
-                    <span className="font-mono text-slate-800 dark:text-slate-200">
-                      {completionPct}%
+                    <span
+                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+                        exam.isPublished
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400'
+                          : 'border-slate-200 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
+                      {exam.isPublished ? 'نشط' : 'مغلق'}
                     </span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                    <div
-                      className="h-full rounded-full bg-[#0E335D] dark:bg-[#0080FF]"
-                      style={{ width: `${completionPct}%` }}
-                    />
+
+                  {/* Middle Metrics: Circular Completion Gauge + Exam Average */}
+                  <div className="my-5 flex items-center justify-between gap-4 px-1">
+                    <div className="flex items-center gap-3.5">
+                      <div className="relative flex h-13 w-13 shrink-0 items-center justify-center">
+                        <svg viewBox="0 0 52 52" className="h-full w-full -rotate-90">
+                          <circle
+                            cx="26"
+                            cy="26"
+                            r={ringRadius}
+                            fill="none"
+                            stroke="currentColor"
+                            className="text-slate-200 dark:text-slate-800"
+                            strokeWidth="4.5"
+                          />
+                          {completionPct > 0 && (
+                            <circle
+                              cx="26"
+                              cy="26"
+                              r={ringRadius}
+                              fill="none"
+                              stroke={ringStroke}
+                              strokeWidth="4.5"
+                              strokeLinecap="round"
+                              strokeDasharray={ringCirc}
+                              strokeDashoffset={ringOffset}
+                            />
+                          )}
+                        </svg>
+                        <span className="absolute font-mono text-[11px] font-black text-slate-800 dark:text-slate-100">
+                          {completionPct}%
+                        </span>
+                      </div>
+
+                      <div>
+                        <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                          نسبة الإنهاء
+                        </div>
+                        <div
+                          className={`mt-0.5 text-xs font-extrabold ${
+                            completionPct === 100
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          {statusLabel}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-left">
+                      <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                        متوسط الدرجات
+                      </div>
+                      <div
+                        className={`mt-0.5 font-mono text-base font-black ${
+                          avgPct === null
+                            ? 'text-slate-400 dark:text-slate-500'
+                            : avgPct >= 60
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-500 dark:text-rose-400'
+                        }`}
+                      >
+                        {avgPct !== null ? `${avgPct}%` : '—'}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-[11px] font-extrabold text-[#0080FF] dark:text-[#48CFFF]">
-                    متوسط الدرجات: {avgPct}%
+
+                  {/* Bottom 4-Column Stat Strip */}
+                  <div className="grid grid-cols-4 gap-2 border-t border-slate-100 pt-3.5 text-center dark:border-slate-800/90">
+                    <div>
+                      <div className="font-mono text-sm font-black text-slate-900 dark:text-white">
+                        {entered}
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        دخل
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-mono text-sm font-black text-emerald-600 dark:text-emerald-400">
+                        {completed}
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        خلص
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-mono text-sm font-black text-amber-600 dark:text-amber-400">
+                        {inProgress}
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        لسه مكمل
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-mono text-sm font-black text-slate-900 dark:text-white">
+                        {enteredToday}
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        دخلوا اليوم
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )
+              );
+            }
           )}
         </div>
       </section>
 
-      {/* 3. Live In-Progress Attempts Monitor ("اختبارات قيد التنفيذ") */}
-      <section className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="app-card flex items-center justify-between rounded-2xl border-r-4 border-r-emerald-500 p-4">
-            <div>
-              <div className="text-xs font-bold text-slate-500">نشط</div>
-              <div className="font-heading text-2xl font-black text-slate-900 dark:text-white">
-                {liveCounts.active}
-              </div>
-            </div>
-            <Activity className="h-6 w-6 text-emerald-500" />
-          </div>
-          <div className="app-card flex items-center justify-between rounded-2xl border-r-4 border-r-amber-500 p-4">
-            <div>
-              <div className="text-xs font-bold text-slate-500">عالقين</div>
-              <div className="font-heading text-2xl font-black text-slate-900 dark:text-white">
-                {liveCounts.stuck}
-              </div>
-            </div>
-            <AlertCircle className="h-6 w-6 text-amber-500" />
-          </div>
-          <div className="app-card flex items-center justify-between rounded-2xl border-r-4 border-r-rose-500 p-4">
-            <div>
-              <div className="text-xs font-bold text-slate-500">لا إجابات</div>
-              <div className="font-heading text-2xl font-black text-slate-900 dark:text-white">
-                {liveCounts.noAnswers}
-              </div>
-            </div>
-            <XCircle className="h-6 w-6 text-rose-500" />
-          </div>
-          <div className="app-card flex items-center justify-between rounded-2xl border-r-4 border-r-[#0080FF] p-4">
-            <div>
-              <div className="text-xs font-bold text-slate-500">شبه منتهي</div>
-              <div className="font-heading text-2xl font-black text-slate-900 dark:text-white">
-                {liveCounts.almostDone}
-              </div>
-            </div>
-            <CheckCircle2 className="h-6 w-6 text-[#0080FF]" />
-          </div>
-        </div>
-
-        <div className="app-card overflow-hidden rounded-3xl">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <Clock className="h-5 w-5 text-[#0080FF]" />
-              <h2 className="font-heading text-base font-black text-slate-900 dark:text-white">
-                اختبارات قيد التنفيذ ({filteredLive.length})
-              </h2>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {selectedLiveIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleBulkTerminate}
-                  className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-extrabold text-white transition hover:bg-rose-700"
-                >
-                  <Zap className="h-3.5 w-3.5" />
-                  إنهاء المحدد ({selectedLiveIds.length})
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={toggleSelectAllLive}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              >
-                {selectedLiveIds.length === filteredLive.length && filteredLive.length > 0
-                  ? 'إلغاء التحديد'
-                  : 'تحديد الكل'}
-              </button>
-              <select
-                value={liveStudentFilter}
-                onChange={(e) => setLiveStudentFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              >
-                <option value="ALL">كل الطلاب</option>
-                {users
-                  .filter((u) => u.role === 'student')
-                  .map((u) => (
-                    <option key={u.userId} value={u.userId}>
-                      {u.fullName}
-                    </option>
-                  ))}
-              </select>
-            </div>
-          </div>
-
-          {filteredLive.length === 0 ? (
-            <div className="p-8 text-center text-sm font-medium text-slate-500">
-              لا توجد محاولات جارية حالياً.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-slate-50 text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
-                  <tr>
-                    <th className="p-3.5">
-                      <input
-                        type="checkbox"
-                        checked={
-                          selectedLiveIds.length === filteredLive.length && filteredLive.length > 0
-                        }
-                        onChange={toggleSelectAllLive}
-                      />
-                    </th>
-                    <th className="p-3.5 font-extrabold">الطالب</th>
-                    <th className="p-3.5 font-extrabold">الاختبار</th>
-                    <th className="p-3.5 font-extrabold">التقدم</th>
-                    <th className="p-3.5 font-extrabold">الحالة</th>
-                    <th className="p-3.5 font-extrabold">آخر نشاط</th>
-                    <th className="p-3.5 font-extrabold">الإجراءات</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredLive.map(({ attempt, student, exam, answered, total, idleMins }) => {
-                    const yr =
-                      ACADEMIC_YEARS.find((y) => y.id === student?.academicYearId)?.shortLabel ??
-                      '—';
-                    const pct = Math.round((answered / total) * 100);
-                    return (
-                      <tr key={attempt.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                        <td className="p-3.5">
-                          <input
-                            type="checkbox"
-                            checked={selectedLiveIds.includes(attempt.id)}
-                            onChange={(e) =>
-                              setSelectedLiveIds((prev) =>
-                                e.target.checked
-                                  ? [...prev, attempt.id]
-                                  : prev.filter((id) => id !== attempt.id)
-                              )
-                            }
-                          />
-                        </td>
-                        <td className="p-3.5">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-900 dark:text-white">
-                              {student?.fullName ?? 'طالب'}
-                            </span>
-                            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              {yr}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-400">{student?.email}</div>
-                        </td>
-                        <td className="p-3.5">
-                          <span className="rounded-lg bg-blue-50 px-2.5 py-1 font-bold text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300">
-                            {exam?.title ?? 'اختبار'}
-                          </span>
-                        </td>
-                        <td className="p-3.5">
-                          <div className="w-24 space-y-1">
-                            <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                              <div
-                                className="h-full rounded-full bg-[#0080FF]"
-                                style={{ width: `${Math.max(pct, 5)}%` }}
-                              />
-                            </div>
-                            <div className="font-mono text-[11px] text-slate-500">
-                              {answered}/{total}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="p-3.5">
-                          {idleMins < 15 ? (
-                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-extrabold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              نشط الآن
-                            </span>
-                          ) : idleMins < 120 ? (
-                            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-extrabold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                              غير نشط ({idleMins} دقيقة)
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-rose-100 px-2.5 py-0.5 font-extrabold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                              متروك ({idleMins} دقيقة)
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-3.5 text-slate-500">
-                          {formatDateTime(attempt.lastSyncedAt)}
-                        </td>
-                        <td className="p-3.5">
-                          <button
-                            type="button"
-                            onClick={() => terminateAttempt(attempt.id)}
-                            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 font-extrabold text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
-                          >
-                            <Zap className="h-3.5 w-3.5" />
-                            إنهاء
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 4. Completed Student Results Table + CSV / Excel Export */}
-      <section className="app-card overflow-hidden rounded-3xl">
+      {/* 3. Live In-Progress Attempts ("اختبارات قيد التنفيذ") */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-[#0D1526]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <div className="flex flex-wrap items-center gap-2">
+            <Clock className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
+            <h2 className="font-heading text-sm font-black text-slate-900 sm:text-base dark:text-white">
+              اختبارات قيد التنفيذ ({filteredLive.length})
+            </h2>
+
+            {/* Inline Compact Status Count Pills */}
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+              <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400">
+                نشط {liveCounts.active}
+              </span>
+              <span className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
+                عالقين {liveCounts.stuck}
+              </span>
+              <span className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-0.5 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                لا إجابات {liveCounts.noAnswers}
+              </span>
+              <span className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-0.5 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                شبه منتهي {liveCounts.almostDone}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedLiveIds.length > 0 && (
+              <button
+                type="button"
+                onClick={handleBulkTerminate}
+                className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-extrabold text-white transition hover:bg-rose-700"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                إنهاء المحدد ({selectedLiveIds.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleSelectAllLive}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-[#131E33] dark:text-slate-200 dark:hover:bg-[#1A2844]"
+            >
+              {selectedLiveIds.length === filteredLive.length && filteredLive.length > 0
+                ? 'إلغاء التحديد'
+                : 'تحديد الكل'}
+            </button>
+            <select
+              value={liveStudentFilter}
+              onChange={(e) => setLiveStudentFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-[#131E33] dark:text-slate-200"
+            >
+              <option value="ALL">كل الطلاب</option>
+              {users
+                .filter((u) => u.role === 'student')
+                .map((u) => (
+                  <option key={u.userId} value={u.userId}>
+                    {u.fullName}
+                  </option>
+                ))}
+            </select>
+          </div>
+        </div>
+
+        {filteredLive.length === 0 ? (
+          <div className="p-8 text-center text-sm font-medium text-slate-500 dark:text-slate-400">
+            لا توجد محاولات جارية حالياً.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-xs">
+              <thead className="border-b border-slate-100 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-[#111B2E] dark:text-slate-400">
+                <tr>
+                  <th className="w-10 p-3.5">
+                    <input
+                      type="checkbox"
+                      checked={
+                        selectedLiveIds.length === filteredLive.length && filteredLive.length > 0
+                      }
+                      onChange={toggleSelectAllLive}
+                    />
+                  </th>
+                  <th className="p-3.5 font-bold">الطالب</th>
+                  <th className="p-3.5 font-bold">الاختبار</th>
+                  <th className="p-3.5 font-bold">التقدم</th>
+                  <th className="p-3.5 font-bold">الحالة</th>
+                  <th className="p-3.5 font-bold">آخر نشاط</th>
+                  <th className="p-3.5 font-bold">إنهاء</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {filteredLive.map(({ attempt, student, exam, answered, total, idleMins }) => {
+                  const yr =
+                    ACADEMIC_YEARS.find((y) => y.id === student?.academicYearId)?.shortLabel ?? '—';
+                  const pct = Math.round((answered / total) * 100);
+                  return (
+                    <tr
+                      key={attempt.id}
+                      className="transition hover:bg-slate-50/70 dark:hover:bg-[#121D32]"
+                    >
+                      <td className="p-3.5">
+                        <input
+                          type="checkbox"
+                          checked={selectedLiveIds.includes(attempt.id)}
+                          onChange={(e) =>
+                            setSelectedLiveIds((prev) =>
+                              e.target.checked
+                                ? [...prev, attempt.id]
+                                : prev.filter((id) => id !== attempt.id)
+                            )
+                          }
+                        />
+                      </td>
+                      <td className="p-3.5">
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-blue-200 bg-blue-50 text-[11px] font-black text-[#0080FF] dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-sky-300">
+                            {getArabicInitials(student?.fullName)}
+                          </span>
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-slate-900 dark:text-white">
+                                {student?.fullName ?? 'طالب'}
+                              </span>
+                              <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
+                                {yr}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-400">{student?.email}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="p-3.5 font-semibold text-slate-700 dark:text-slate-200">
+                        {exam?.title ?? 'اختبار'}
+                      </td>
+                      <td className="p-3.5">
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                            <div
+                              className="h-full rounded-full bg-[#0080FF]"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span className="font-mono text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                            {answered}/{total}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="p-3.5">
+                        {idleMins < 15 ? (
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-extrabold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400">
+                            نشط الآن
+                          </span>
+                        ) : idleMins < 120 ? (
+                          <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-extrabold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
+                            غير نشط {idleMins} دقيقة
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 font-extrabold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
+                            متروك {idleMins} دقيقة
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-3.5 text-slate-500 dark:text-slate-400">
+                        {formatDateTime(attempt.lastSyncedAt)}
+                      </td>
+                      <td className="p-3.5">
+                        <button
+                          type="button"
+                          onClick={() => terminateAttempt(attempt.id)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 font-extrabold text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white"
+                        >
+                          <Zap className="h-3.5 w-3.5" />
+                          إنهاء
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* 4. Completed Student Results ("نتائج الطلاب" + CSV / Excel Export) */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-[#0D1526]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="font-heading text-sm font-black text-slate-900 sm:text-base dark:text-white">
+              نتائج الطلاب
+            </h2>
+
             <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute top-1/2 right-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={resultsSearch}
                 onChange={(e) => setResultsSearch(e.target.value)}
                 placeholder="بحث بالطالب أو الاختبار..."
-                className="w-52 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-9 pl-3 text-xs font-bold focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="w-48 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-3 text-xs font-semibold text-slate-900 focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#131E33] dark:text-white"
               />
             </div>
 
             <select
               value={resultsExamFilter}
               onChange={(e) => setResultsExamFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-[#131E33] dark:text-slate-200"
             >
               <option value="ALL">كل الاختبارات</option>
               {exams.map((e) => (
@@ -604,7 +718,7 @@ export const AdminOverviewTab: React.FC = () => {
             <select
               value={resultsLimit}
               onChange={(e) => setResultsLimit(Number(e.target.value))}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-[#131E33] dark:text-slate-200"
             >
               <option value={25}>25 صف</option>
               <option value={50}>50 صف</option>
@@ -616,7 +730,7 @@ export const AdminOverviewTab: React.FC = () => {
             <button
               type="button"
               onClick={() => exportCsv('eelu-results.csv')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-[#131E33] dark:text-slate-200 dark:hover:bg-[#1A2844]"
             >
               <Download className="h-3.5 w-3.5" />
               Export CSV
@@ -624,7 +738,7 @@ export const AdminOverviewTab: React.FC = () => {
             <button
               type="button"
               onClick={() => exportCsv('eelu-grades-excel.csv')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-600 hover:text-white dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400 dark:hover:bg-emerald-600 dark:hover:text-white"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
               تحميل درجات الطلاب Excel
@@ -633,50 +747,56 @@ export const AdminOverviewTab: React.FC = () => {
         </div>
 
         {completedAttempts.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">لا توجد محاولات مكتملة بعد.</div>
+          <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+            لا توجد محاولات مكتملة بعد.
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
-              <thead className="bg-slate-50 text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+              <thead className="border-b border-slate-100 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-[#111B2E] dark:text-slate-400">
                 <tr>
-                  <th className="p-3.5 font-extrabold">اسم الطالب</th>
-                  <th className="p-3.5 font-extrabold">الاختبار</th>
-                  <th className="p-3.5 font-extrabold">الحالة</th>
-                  <th className="p-3.5 font-extrabold">الدرجة</th>
-                  <th className="p-3.5 font-extrabold">النسبة</th>
-                  <th className="p-3.5 font-extrabold">التاريخ والوقت</th>
-                  <th className="p-3.5 font-extrabold">الإجراءات</th>
+                  <th className="p-3.5 font-bold">اسم الطالب</th>
+                  <th className="p-3.5 font-bold">الاختبار</th>
+                  <th className="p-3.5 font-bold">الحالة</th>
+                  <th className="p-3.5 font-bold">الدرجة</th>
+                  <th className="p-3.5 font-bold">النسبة</th>
+                  <th className="p-3.5 font-bold">التاريخ والوقت</th>
+                  <th className="p-3.5 font-bold">عرض الإجابات</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {completedAttempts.map(({ attempt, student, exam, pct }) => {
                   const yr =
                     ACADEMIC_YEARS.find((y) => y.id === student?.academicYearId)?.shortLabel ?? '—';
                   return (
-                    <tr key={attempt.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <tr
+                      key={attempt.id}
+                      className="transition hover:bg-slate-50/70 dark:hover:bg-[#121D32]"
+                    >
                       <td className="p-3.5">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-blue-200 bg-blue-50 text-[11px] font-black text-[#0080FF] dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-sky-300">
+                            {getArabicInitials(student?.fullName)}
+                          </span>
                           <span className="font-bold text-slate-900 dark:text-white">
                             {student?.fullName ?? 'طالب'}
                           </span>
-                          <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
                             {yr}
                           </span>
                         </div>
                       </td>
-                      <td className="p-3.5">
-                        <span className="rounded-lg bg-blue-50 px-2.5 py-1 font-bold text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300">
-                          {exam?.title ?? 'اختبار'}
-                        </span>
+                      <td className="p-3.5 font-semibold text-slate-700 dark:text-slate-200">
+                        {exam?.title ?? 'اختبار'}
                       </td>
                       <td className="p-3.5">
                         <span
-                          className={`rounded-full px-2.5 py-0.5 font-extrabold ${
+                          className={`rounded-full border px-2.5 py-0.5 font-extrabold ${
                             attempt.status === 'graded'
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400'
                               : attempt.status === 'submitted'
-                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+                                : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300'
                           }`}
                         >
                           {attempt.status === 'graded'
@@ -694,8 +814,8 @@ export const AdminOverviewTab: React.FC = () => {
                           <span
                             className={`rounded-lg px-2 py-0.5 font-mono font-extrabold ${
                               pct >= 60
-                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400'
+                                : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400'
                             }`}
                           >
                             {pct}%
@@ -704,13 +824,13 @@ export const AdminOverviewTab: React.FC = () => {
                           '—'
                         )}
                       </td>
-                      <td className="p-3.5 text-slate-500">
+                      <td className="p-3.5 text-slate-500 dark:text-slate-400">
                         {formatDateTime(attempt.submittedAt ?? attempt.startedAt)}
                       </td>
                       <td className="p-3.5">
                         <Link
                           to={`/results/${attempt.id}`}
-                          className="inline-flex items-center gap-1 font-extrabold text-[#0080FF] hover:underline dark:text-[#48CFFF]"
+                          className="inline-flex items-center gap-1 font-extrabold text-[#0080FF] hover:underline dark:text-sky-400"
                         >
                           <span>عرض الإجابات</span>
                           <ExternalLink className="h-3.5 w-3.5" />
