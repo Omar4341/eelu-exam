@@ -140,6 +140,13 @@ interface AppContextValue {
   signOut: () => void;
   clearGuestAttempts: () => void;
   updateAcademicYear: (userId: string, yearId: number) => void;
+  autoChangeStudentAcademicYear: (targetYearId: number) => {
+    ok: boolean;
+    alreadyUsed?: boolean;
+    error?: string;
+    fromYearId?: number | null;
+    toYearId?: number;
+  };
   updateUserRole: (userId: string, role: UserRole) => void;
   toggleFavoriteFolder: (folderId: string) => void;
 
@@ -451,6 +458,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateAcademicYear = useCallback(
     (userId: string, yearId: number) => {
+      const snap = stateRef.current;
+      const actor = snap.users.find((u) => u.userId === snap.currentUserId) ?? null;
+      const target = snap.users.find((u) => u.userId === userId) ?? null;
+      if (!target) return;
+
+      const isAdminActor = actor?.role === 'admin';
+      const isInitialOnboarding = actor?.userId === userId && target.academicYearId === null;
+      if (!isAdminActor && !isInitialOnboarding) {
+        void socService.recordEvent({
+          user_id: actor?.userId ?? null,
+          actor_name: actor?.fullName ?? null,
+          actor_email: actor?.email ?? null,
+          action: 'permission_denied',
+          result: 'blocked',
+          severity: 'medium',
+          summary: `محاولة تغيير الفرقة الدراسية مباشرة بعد تثبيتها (الهدف: الفرقة ${yearId})`,
+          metadata: { targetUserId: userId, requestedYearId: yearId },
+        });
+        return;
+      }
+
       commitState((prev) => ({
         ...prev,
         users: prev.users.map((u) => (u.userId === userId ? { ...u, academicYearId: yearId } : u)),
@@ -462,6 +490,88 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           `تحديث الفرقة الدراسية إلى الفرقة ${yearId}`
         ),
       }));
+    },
+    [commitState]
+  );
+
+  const autoChangeStudentAcademicYear = useCallback(
+    (targetYearId: number) => {
+      const snap = stateRef.current;
+      const actor = snap.users.find((u) => u.userId === snap.currentUserId) ?? null;
+      if (!actor) {
+        return { ok: false, error: 'يجب تسجيل الدخول أولاً لتعديل الفرقة الدراسية.' };
+      }
+      if (![1, 2, 3, 4].includes(targetYearId)) {
+        return { ok: false, error: 'رقم الفرقة الدراسية غير صالح.' };
+      }
+      if (actor.academicYearId === targetYearId) {
+        return { ok: false, error: `حسابك مسجل بالفعل على الفرقة ${targetYearId}.` };
+      }
+      if (actor.role !== 'admin' && actor.academicYearAutoChangedAt) {
+        return {
+          ok: false,
+          alreadyUsed: true,
+          fromYearId: actor.academicYearId,
+          toYearId: targetYearId,
+          error:
+            'تم استخدام ميزة التصحيح التلقائي للفرقة مرة واحدة مسبقاً. يمكنك إرسال طلب تغيير الفرقة ليراجعه أدمن المنصة.',
+        };
+      }
+
+      const fromYearId = actor.academicYearId;
+      const now = new Date().toISOString();
+      const yearNames: Record<number, string> = {
+        1: 'الفرقة الأولى',
+        2: 'الفرقة الثانية',
+        3: 'الفرقة الثالثة',
+        4: 'الفرقة الرابعة',
+      };
+      const targetName = yearNames[targetYearId] ?? `الفرقة ${targetYearId}`;
+
+      commitState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.userId === actor.userId
+            ? {
+                ...u,
+                academicYearId: targetYearId,
+                academicYearAutoChangedAt: actor.role === 'admin' ? u.academicYearAutoChangedAt : now,
+              }
+            : u
+        ),
+        notifications: [
+          {
+            id: `notif-yr-${Date.now()}`,
+            userId: actor.userId,
+            title: `تم تحويلك إلى ${targetName} بنجاح`,
+            body: 'تم تنفيذ طلب التصحيح التلقائي للفرقة الدراسية وإغلاق الطلب فوراً.',
+            link: '/account',
+            isRead: false,
+            createdAt: now,
+          },
+          ...prev.notifications,
+        ],
+        auditLogs: appendAudit(
+          prev,
+          'USER_YEAR_AUTO_CORRECTED',
+          'user',
+          actor.userId,
+          `تصحيح تلقائي للفرقة الدراسية من الفرقة ${fromYearId ?? 'غير محددة'} إلى ${targetName}`
+        ),
+      }));
+
+      void socService.recordEvent({
+        user_id: actor.userId,
+        actor_name: actor.fullName,
+        actor_email: actor.email,
+        action: 'admin_action',
+        result: 'success',
+        severity: 'low',
+        summary: `تحويل تلقائي للفرقة الدراسية بواسطة المساعد الذكي: ${actor.fullName} → ${targetName}`,
+        metadata: { fromYearId, toYearId: targetYearId, automated: true },
+      });
+
+      return { ok: true, fromYearId, toYearId: targetYearId };
     },
     [commitState]
   );
@@ -1786,6 +1896,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     signOut,
     clearGuestAttempts,
     updateAcademicYear,
+    autoChangeStudentAcademicYear,
     updateUserRole,
     toggleFavoriteFolder,
     startOrResumeAttempt,

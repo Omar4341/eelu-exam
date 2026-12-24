@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { validateTicketImageFile } from '../../lib/imageValidation';
+import type { SupportTicketDraft } from '../../services/supportBotService';
 import { TICKET_CATEGORIES, type TicketCategory } from '../../types/domain';
 
 export interface TicketExamPrefill {
@@ -27,6 +28,7 @@ interface NewTicketDrawerProps {
   onClose: () => void;
   onCreated: (ticketId: string) => void;
   prefill?: TicketExamPrefill | null;
+  initialDraft?: SupportTicketDraft | null;
 }
 
 export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
@@ -34,6 +36,7 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
   onClose,
   onCreated,
   prefill = null,
+  initialDraft = null,
 }) => {
   const { createTicket } = useApp();
   const [subject, setSubject] = useState('');
@@ -46,19 +49,27 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // Auto-attach exam context whenever opened from an exam result screen
+  // Auto-attach exam context OR prefill draft transferred from SupportBotModal
   useEffect(() => {
     if (!open) return;
     if (prefill) {
       setAttachedExam(prefill);
       setSubject(`مشكلة في: ${prefill.examTitle}`);
       setCategory('exam_issue');
+      setBody('');
+      setError(null);
+      requestAnimationFrame(() => bodyTextareaRef.current?.focus());
+    } else if (initialDraft) {
+      setAttachedExam(null);
+      setSubject(initialDraft.subject);
+      setCategory(initialDraft.category);
+      setBody(initialDraft.body);
       setError(null);
       requestAnimationFrame(() => bodyTextareaRef.current?.focus());
     } else {
       setAttachedExam(null);
     }
-  }, [open, prefill]);
+  }, [open, prefill, initialDraft]);
 
   useEffect(() => {
     if (!open) return;

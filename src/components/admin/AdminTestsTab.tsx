@@ -43,10 +43,14 @@ import { FolderCoverImage } from '../FolderCoverImage';
 import { useApp } from '../../context/AppContext';
 import { ACADEMIC_YEARS } from '../../data/seedData';
 import { isAllowedImageUpload } from '../../lib/grading';
+import {
+  parseQuestionImport,
+  type ImportedQuestionCandidate,
+  type ImportParseResult,
+} from '../../lib/questionImporter';
 import type {
   AnnouncementType,
   Exam,
-  QuestionKey,
   QuestionType,
   StudentQuestion,
 } from '../../types/domain';
@@ -209,12 +213,12 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [extractModalOpen, setExtractModalOpen] = useState(false);
   const [extractText, setExtractText] = useState('');
   const [extractUnitTag, setExtractUnitTag] = useState('الوحدة الأولى');
-  const [extractPreview, setExtractPreview] = useState<
-    Array<{
-      question: Omit<StudentQuestion, 'id' | 'examId' | 'sortOrder'>;
-      key: Omit<QuestionKey, 'questionId'>;
-    }>
-  >([]);
+  const [extractFileName, setExtractFileName] = useState<string | null>(null);
+  const [extractResult, setExtractResult] = useState<ImportParseResult | null>(null);
+  const [extractExcludedIdxs, setExtractExcludedIdxs] = useState<number[]>([]);
+  const [extractSkipDuplicates, setExtractSkipDuplicates] = useState(true);
+  const [extractIncludeReview, setExtractIncludeReview] = useState(true);
+  const [extractParsing, setExtractParsing] = useState(false);
   const [extractMsg, setExtractMsg] = useState<string | null>(null);
 
   // Add Single Question Form
@@ -496,90 +500,89 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setAddQModalOpen(false);
   };
 
-  const handleParseAiExtract = () => {
+  const handleParseAiExtract = async (overrideText?: string) => {
     setExtractMsg(null);
-    const trimmed = extractText.trim();
-    if (!trimmed) return;
+    const trimmed = (overrideText ?? extractText).trim();
+    if (!trimmed) {
+      setExtractMsg('الصق نص الأسئلة أو ارفع ملف JSON / TXT أولاً.');
+      return;
+    }
 
-    // 1. Try JSON array first
+    setExtractParsing(true);
     try {
-      const parsed = JSON.parse(trimmed);
-      if (Array.isArray(parsed)) {
-        const items = parsed.map((row) => ({
-          question: {
-            questionType: (row.questionType ?? 'single_choice') as QuestionType,
-            prompt: String(row.prompt ?? ''),
-            options: row.options,
-            rawPoints: Number(row.rawPoints ?? 1),
-            unitTag: String(row.unitTag ?? extractUnitTag),
-          },
-          key: {
-            correctAnswer: row.correctAnswer ?? 'a',
-            explanation: row.explanation,
-          },
-        }));
-        setExtractPreview(items);
-        return;
+      const existing = managingExamId ? getQuestionsForExam(managingExamId) : [];
+      const result = await parseQuestionImport(trimmed, {
+        defaultUnitTag: extractUnitTag.trim() || 'عام',
+        existingQuestions: existing,
+      });
+      setExtractResult(result);
+      setExtractExcludedIdxs([]);
+      if (result.items.length === 0) {
+        setExtractMsg(
+          'لم يتم العثور على أسئلة صالحة. تأكد من تنسيق JSON أو فصل كل سؤال بسطر فارغ.'
+        );
       }
-    } catch {
-      // Fall through to smart text line parser
+    } finally {
+      setExtractParsing(false);
     }
+  };
 
-    // 2. Smart plain-text extractor (Q: ... / A) ... / B) ... / Answer: B)
-    const blocks = trimmed.split(/\n\s*\n/).filter(Boolean);
-    const extracted: typeof extractPreview = [];
-    for (const block of blocks) {
-      const lines = block
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean);
-      if (lines.length === 0) continue;
-      const promptLine = lines[0].replace(/^(\d+[.)\-]\s*|Q:\s*)/i, '');
-      const opts: Array<{ id: string; text: string }> = [];
-      let answer = 'a';
-      let explanation: string | undefined;
-
-      for (const line of lines.slice(1)) {
-        const optMatch = line.match(/^([A-Da-d])[.)\-]\s*(.+)$/);
-        const ansMatch = line.match(/^(?:Answer|Ans|الإجابة)[:\s]+(.+)$/i);
-        const expMatch = line.match(/^(?:Explanation|الشرح)[:\s]+(.+)$/i);
-        if (optMatch) {
-          opts.push({ id: optMatch[1].toLowerCase(), text: optMatch[2].trim() });
-        } else if (ansMatch) {
-          answer = ansMatch[1].trim().toLowerCase().charAt(0);
-        } else if (expMatch) {
-          explanation = expMatch[1].trim();
-        }
-      }
-
-      if (opts.length >= 2) {
-        extracted.push({
-          question: {
-            questionType: 'single_choice',
-            prompt: promptLine,
-            options: opts,
-            rawPoints: 1,
-            unitTag: extractUnitTag,
-          },
-          key: { correctAnswer: answer, explanation },
-        });
-      } else {
-        extracted.push({
-          question: {
-            questionType: 'true_false',
-            prompt: promptLine,
-            rawPoints: 1,
-            unitTag: extractUnitTag,
-          },
-          key: { correctAnswer: answer !== 'f' && answer !== 'خ', explanation },
-        });
-      }
+  const handleImportFileUpload = (file: File | undefined) => {
+    if (!file) return;
+    setExtractMsg(null);
+    if (file.size > 5 * 1024 * 1024) {
+      setExtractMsg('حجم الملف كبير جداً (الحد الأقصى 5 ميجابايت لملفات النصوص وJSON).');
+      return;
     }
-
-    if (extracted.length === 0) {
-      setExtractMsg('لم يتم العثور على أسئلة صالحة. جرّب لصق نص منسق أو JSON.');
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.json') && !lower.endsWith('.txt') && !lower.endsWith('.md')) {
+      setExtractMsg(
+        'حالياً يُدعم رفع ملفات .json و .txt و .md محلياً. استخراج ملفات PDF والصور بالـ AI يتفعّل تلقائياً عند ربط Supabase و Gemini.'
+      );
+      return;
     }
-    setExtractPreview(extracted);
+    setExtractFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result ?? '');
+      setExtractText(content);
+      void handleParseAiExtract(content);
+    };
+    reader.readAsText(file);
+  };
+
+  const formatCandidateAnswerPreview = (item: ImportedQuestionCandidate): string => {
+    const { question, key } = item;
+    if (question.questionType === 'true_false') {
+      return key.correctAnswer === true ? 'صح ✓' : 'خطأ ✗';
+    }
+    if (question.questionType === 'essay') {
+      return key.gradingInstructions
+        ? `مقالي (${key.gradingInstructions.slice(0, 70)})`
+        : 'مقالي — يُصحح يدوياً أو بالـ AI';
+    }
+    if (question.questionType === 'fill_blank') {
+      const list = key.acceptedAnswers?.length
+        ? key.acceptedAnswers
+        : key.correctAnswer
+          ? [String(key.correctAnswer)]
+          : [];
+      return list.length > 0 ? list.join(' | ') : 'غير محددة';
+    }
+    if (question.questionType === 'matching') {
+      const count = question.matchingLeft?.length ?? 0;
+      return `${count} أزواج توصيل`;
+    }
+    if (Array.isArray(key.correctAnswer)) {
+      return key.correctAnswer.map((id) => String(id).toUpperCase()).join(' + ') || 'غير محددة';
+    }
+    if (typeof key.correctAnswer === 'string' && question.options) {
+      const matched = question.options.find((o) => o.id === key.correctAnswer);
+      return matched
+        ? `${matched.id.toUpperCase()}) ${matched.text.slice(0, 60)}`
+        : key.correctAnswer.toUpperCase();
+    }
+    return String(key.correctAnswer ?? 'غير محددة');
   };
 
   const examModalNode =
@@ -1036,7 +1039,9 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
             <button
               type="button"
               onClick={() => {
-                setExtractPreview([]);
+                setExtractResult(null);
+                setExtractExcludedIdxs([]);
+                setExtractFileName(null);
                 setExtractMsg(null);
                 setExtractUnitTag(allUnitTags[0] ?? 'الوحدة الأولى');
                 setExtractModalOpen(true);
@@ -2184,119 +2189,330 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
             document.body
           )}
 
-        {/* Modal: AI Question Extractor ("استخراج الأسئلة بالـ AI") */}
+        {/* Modal: Smart Importer & AI Question Extractor ("استخراج واستيراد الأسئلة") */}
         {extractModalOpen &&
           typeof document !== 'undefined' &&
-          createPortal(
-            <div
-              dir="rtl"
-              onClick={() => setExtractModalOpen(false)}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
-              role="dialog"
-              aria-modal="true"
-            >
+          (() => {
+            const excludedSet = new Set(extractExcludedIdxs);
+            const activeItems = (extractResult?.items ?? []).filter(
+              (item) => !excludedSet.has(item.index)
+            );
+            const commitReadyItems = activeItems.filter((item) => {
+              if (item.status === 'invalid') return false;
+              if (item.status === 'needs_review' && !extractIncludeReview) return false;
+              if (item.isDuplicateInExam && extractSkipDuplicates) return false;
+              return true;
+            });
+
+            return createPortal(
               <div
-                onClick={(e) => e.stopPropagation()}
-                className="app-card flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl"
+                dir="rtl"
+                onClick={() => setExtractModalOpen(false)}
+                className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+                role="dialog"
+                aria-modal="true"
               >
-                <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="h-5 w-5 text-[#0080FF]" />
-                    <h3 className="font-heading text-lg font-black text-slate-900 dark:text-white">
-                      استخراج الأسئلة بالـ AI ومعاينتها
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setExtractModalOpen(false)}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
-                </div>
-
-                <div className="tickets-scroll flex-1 space-y-4 overflow-y-auto overscroll-y-contain p-6">
-                  <p className="text-xs leading-relaxed text-slate-500">
-                    الصق نص الأسئلة (من ملف PDF أو Word أو JSON) ليتم تحليلها واستخراجها تلقائياً مع
-                    المعاينة قبل الإضافة للاختبار.
-                  </p>
-
-                  <input
-                    type="text"
-                    value={extractUnitTag}
-                    onChange={(e) => setExtractUnitTag(e.target.value)}
-                    placeholder="اسم التصنيف / الوحدة (مثال: Revision 2026)"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  />
-
-                  <textarea
-                    rows={6}
-                    value={extractText}
-                    onChange={(e) => setExtractText(e.target.value)}
-                    placeholder={
-                      '1. What is polymorphism in OOP?\nA) Single inheritance\nB) Many forms of a method\nAnswer: B\nExplanation: Polymorphism allows objects to take many forms.'
-                    }
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
-                  />
-
-                  {extractMsg && (
-                    <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-bold text-rose-600">
-                      {extractMsg}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="app-card flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl"
+                >
+                  <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0080FF]/12 text-[#0080FF] dark:bg-sky-400/15 dark:text-sky-300">
+                        <Sparkles className="h-4.5 w-4.5" />
+                      </div>
+                      <div>
+                        <h3 className="font-heading text-base font-black text-slate-900 sm:text-lg dark:text-white">
+                          استيراد واستخراج الأسئلة ومعاينتها
+                        </h3>
+                        <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          يدعم كل الأنواع الستة + JSON المرن + كشف المكرر بالبصمة (SHA-256)
+                        </p>
+                      </div>
                     </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={handleParseAiExtract}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E335D] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0080FF]"
+                      onClick={() => setExtractModalOpen(false)}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
-                      <Sparkles className="h-4 w-4" />
-                      تحليل ومعاينة الأسئلة
+                      <X className="h-5 w-5" />
                     </button>
-
-                    {extractPreview.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          importQuestionsBulk(managingExam.id, extractPreview);
-                          setExtractModalOpen(false);
-                          setExtractText('');
-                          setExtractPreview([]);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#059669]"
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                        اعتماد واستيراد ({extractPreview.length} سؤال)
-                      </button>
-                    )}
                   </div>
 
-                  {extractPreview.length > 0 && (
-                    <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                      <div className="text-xs font-extrabold text-emerald-600">
-                        معاينة ({extractPreview.length} سؤال جاهز للاستيراد):
+                  <div className="tickets-scroll flex-1 space-y-4 overflow-y-auto overscroll-y-contain p-5 sm:p-6">
+                    {/* Honest Local Engine / Gemini Readiness Notice */}
+                    <div className="flex items-start gap-2.5 rounded-2xl border border-blue-200/75 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700 dark:border-sky-500/25 dark:bg-sky-950/30 dark:text-slate-200">
+                      <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
+                      <span>
+                        <strong>محرك الاستيراد المرن (مبني على معمارية quiz-engine):</strong> ارفع
+                        ملف <code className="font-mono">.json</code> أو{' '}
+                        <code className="font-mono">.txt</code> أو الصق الأسئلة مباشرة (مع دعم
+                        التوصيل والمعادلات وإنقاذ الـ JSON المقطوع). استخراج ملفات PDF والصور
+                        تلقائياً يتفعل فور ربط Supabase + Gemini API.
+                      </span>
+                    </div>
+
+                    {/* Unit Tag + Direct File Upload */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-extrabold text-slate-600 dark:text-slate-300">
+                          التصنيف / الوحدة الافتراضية
+                        </label>
+                        <input
+                          type="text"
+                          value={extractUnitTag}
+                          onChange={(e) => setExtractUnitTag(e.target.value)}
+                          placeholder="مثال: مراجعة الميدتيرم 2026"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-900 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        />
                       </div>
-                      {extractPreview.map((item, i) => (
-                        <div
-                          key={i}
-                          className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-700 dark:bg-slate-900"
+
+                      <div>
+                        <label className="mb-1 block text-xs font-extrabold text-slate-600 dark:text-slate-300">
+                          رفع ملف أسئلة مباشر (JSON / TXT / MD)
+                        </label>
+                        <label className="touch-target flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:bg-blue-50/60 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-200 dark:hover:border-sky-400 dark:hover:text-sky-300">
+                          <Upload className="h-4 w-4 shrink-0" />
+                          <span className="truncate">
+                            {extractFileName ? `الملف: ${extractFileName}` : 'اختر ملف JSON أو TXT'}
+                          </span>
+                          <input
+                            type="file"
+                            accept=".json,.txt,.md,application/json,text/plain"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = '';
+                              handleImportFileUpload(f);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-xs font-extrabold text-slate-600 dark:text-slate-300">
+                        <span>نص الأسئلة أو كود JSON</span>
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          يدعم الاختياري، المتعدد، صح/خطأ، الإكمال، التوصيل (A -&gt; B)، والمقالي
+                        </span>
+                      </div>
+                      <textarea
+                        rows={6}
+                        value={extractText}
+                        onChange={(e) => setExtractText(e.target.value)}
+                        placeholder={
+                          '1. What is polymorphism in OOP?\nA) Single inheritance\nB) Many forms of a method\nAnswer: B\nExplanation: Polymorphism allows objects to take many forms.\n\n2. صل كل مصطلح بتعريفه:\nEncapsulation -> إخفاء البيانات\nInheritance -> إعادة استخدام الكود'
+                        }
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3.5 font-mono text-xs text-slate-900 focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+
+                    {extractMsg && (
+                      <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                        {extractMsg}
+                      </div>
+                    )}
+
+                    {/* Action Buttons Row */}
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <button
+                        type="button"
+                        disabled={extractParsing}
+                        onClick={() => void handleParseAiExtract()}
+                        className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0E335D] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#0080FF] disabled:opacity-50"
+                      >
+                        <Sparkles className="h-4 w-4" />
+                        <span>{extractParsing ? 'جاري التحليل...' : 'تحليل ومعاينة الأسئلة'}</span>
+                      </button>
+
+                      {commitReadyItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            importQuestionsBulk(
+                              managingExam.id,
+                              commitReadyItems.map((item) => ({
+                                question: item.question,
+                                key: item.key,
+                              }))
+                            );
+                            setExtractModalOpen(false);
+                            setExtractText('');
+                            setExtractFileName(null);
+                            setExtractResult(null);
+                            setExtractExcludedIdxs([]);
+                          }}
+                          className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-extrabold text-white transition hover:bg-emerald-700"
                         >
-                          <div className="font-bold">
-                            {i + 1}. {item.question.prompt}
+                          <CheckCircle2 className="h-4 w-4" />
+                          <span>اعتماد واستيراد ({commitReadyItems.length} سؤال)</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Detailed Preview & Deduplication Review Panel */}
+                    {extractResult && activeItems.length > 0 && (
+                      <div className="space-y-3 border-t border-slate-200/80 pt-4 dark:border-slate-800">
+                        {/* Notes from lenient parser (salvage / in-file dupes) */}
+                        {extractResult.notes.length > 0 && (
+                          <div className="space-y-1 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs font-bold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
+                            {extractResult.notes.map((n, idx) => (
+                              <div key={idx}>• {n}</div>
+                            ))}
                           </div>
-                          <div className="mt-1 text-[11px] text-emerald-600">
-                            الإجابة الصحيحة: {String(item.key.correctAnswer)}
+                        )}
+
+                        {/* Summary Pills + Filter Toggles */}
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+                            <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                              الإجمالي: {activeItems.length}
+                            </span>
+                            <span className="rounded-lg bg-emerald-100 px-2.5 py-1 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                              جاهز: {activeItems.filter((i) => i.status === 'ready').length}
+                            </span>
+                            {activeItems.some((i) => i.status === 'needs_review') && (
+                              <span className="rounded-lg bg-amber-100 px-2.5 py-1 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                يحتاج مراجعة:{' '}
+                                {activeItems.filter((i) => i.status === 'needs_review').length}
+                              </span>
+                            )}
+                            {activeItems.some((i) => i.status === 'invalid') && (
+                              <span className="rounded-lg bg-rose-100 px-2.5 py-1 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                                غير صالح:{' '}
+                                {activeItems.filter((i) => i.status === 'invalid').length}
+                              </span>
+                            )}
+                            {activeItems.some((i) => i.isDuplicateInExam) && (
+                              <span className="rounded-lg bg-indigo-100 px-2.5 py-1 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                مكرر بالاختبار:{' '}
+                                {activeItems.filter((i) => i.isDuplicateInExam).length}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                            <label className="inline-flex cursor-pointer items-center gap-1.5">
+                              <input
+                                type="checkbox"
+                                checked={extractSkipDuplicates}
+                                onChange={(e) => setExtractSkipDuplicates(e.target.checked)}
+                                className="accent-[#0080FF]"
+                              />
+                              <span>تخطي المكرر</span>
+                            </label>
+                            <label className="inline-flex cursor-pointer items-center gap-1.5">
+                              <input
+                                type="checkbox"
+                                checked={extractIncludeReview}
+                                onChange={(e) => setExtractIncludeReview(e.target.checked)}
+                                className="accent-[#0080FF]"
+                              />
+                              <span>تضمين «يحتاج مراجعة»</span>
+                            </label>
                           </div>
                         </div>
-                      ))}
-                    </div>
-                  )}
+
+                        {/* Preview Cards */}
+                        <div className="space-y-2.5">
+                          {activeItems.map((item, idx) => {
+                            const willSkip =
+                              item.status === 'invalid' ||
+                              (item.status === 'needs_review' && !extractIncludeReview) ||
+                              (item.isDuplicateInExam && extractSkipDuplicates);
+                            return (
+                              <div
+                                key={item.index}
+                                className={`rounded-2xl border p-3.5 text-xs transition ${
+                                  willSkip
+                                    ? 'border-slate-200/70 bg-slate-50/50 opacity-65 dark:border-slate-800 dark:bg-slate-900/40'
+                                    : 'border-slate-200 bg-slate-50/90 dark:border-slate-700/80 dark:bg-slate-900/80'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-mono text-[11px] font-black text-slate-500">
+                                      #{idx + 1}
+                                    </span>
+                                    <span
+                                      className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
+                                        QUESTION_TYPE_BADGE_STYLES[item.question.questionType]
+                                      }`}
+                                    >
+                                      {QUESTION_TYPE_LABELS[item.question.questionType]}
+                                    </span>
+                                    <span
+                                      className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
+                                        item.status === 'ready'
+                                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                          : item.status === 'needs_review'
+                                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                            : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                      }`}
+                                    >
+                                      {item.status === 'ready'
+                                        ? 'جاهز'
+                                        : item.status === 'needs_review'
+                                          ? 'يحتاج مراجعة'
+                                          : 'غير صالح'}
+                                    </span>
+                                    {item.isDuplicateInExam && (
+                                      <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                        موجود مسبقاً بالاختبار
+                                      </span>
+                                    )}
+                                    {item.question.unitTag && (
+                                      <span className="rounded-md bg-slate-200/75 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                        {item.question.unitTag}
+                                      </span>
+                                    )}
+                                    {item.sourcePage && (
+                                      <span className="rounded-md bg-slate-200/75 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                        ص {item.sourcePage}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExtractExcludedIdxs((prev) => [...prev, item.index])
+                                    }
+                                    title="استبعاد السؤال من الاستيراد"
+                                    className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+
+                                <div className="mt-2 font-bold text-slate-900 dark:text-white">
+                                  {item.question.prompt || '(بدون نص سؤال)'}
+                                </div>
+
+                                <div className="mt-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                  الإجابة: {formatCandidateAnswerPreview(item)}
+                                </div>
+
+                                {item.issues.length > 0 && (
+                                  <div className="mt-2 space-y-0.5 rounded-lg border border-amber-200/80 bg-amber-50/75 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
+                                    {item.issues.map((iss, j) => (
+                                      <div key={j}>• {iss.msg}</div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </div>,
-            document.body
-          )}
+              </div>,
+              document.body
+            );
+          })()}
         {examModalNode}
       </div>
     );

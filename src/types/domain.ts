@@ -41,6 +41,8 @@ export interface UserProfile {
   email: string;
   role: UserRole;
   academicYearId: number | null;
+  /** ISO timestamp if student already used the one-time automatic academic year self-correction */
+  academicYearAutoChangedAt?: string | null;
   createdAt: string;
 }
 

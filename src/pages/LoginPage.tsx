@@ -28,7 +28,7 @@ export const LoginPage: React.FC = () => {
           </div>
           <h1 className="font-heading text-2xl font-black">أهلاً بك يا {currentUser.fullName}!</h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-            اختر فرقتك الدراسية لتظهر لك موادك واختباراتك مباشرة.
+            اختر فرقتك الدراسية لتظهر لك موادك واختباراتك مباشرة. يتم تثبيت الفرقة بعد اختيارها ويمكن طلب تعديلها عبر الدعم عند الحاجة.
           </p>
           <div className="mt-6 grid grid-cols-2 gap-3">
             {ACADEMIC_YEARS.map((y) => (

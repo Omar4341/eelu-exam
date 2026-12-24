@@ -24,8 +24,10 @@ import {
   X,
 } from 'lucide-react';
 import { NewTicketDrawer, type TicketExamPrefill } from '../components/tickets/NewTicketDrawer';
+import { SupportBotModal } from '../components/tickets/SupportBotModal';
 import { useApp } from '../context/AppContext';
 import { validateTicketImageFile } from '../lib/imageValidation';
+import type { SupportBotMode, SupportTicketDraft } from '../services/supportBotService';
 import type { TicketListItem } from '../services/ticketService';
 import { TICKET_CATEGORIES, type TicketCategory, type TicketStatus } from '../types/domain';
 
@@ -118,15 +120,26 @@ export const TicketsPage: React.FC = () => {
   const [chatFullscreen, setChatFullscreen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [ticketPrefill, setTicketPrefill] = useState<TicketExamPrefill | null>(null);
+  const [ticketDraft, setTicketDraft] = useState<SupportTicketDraft | null>(null);
+  const [botModalOpen, setBotModalOpen] = useState(false);
+  const [botMode, setBotMode] = useState<SupportBotMode>('general');
   const [togglingStatus, setTogglingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
 
-  // Auto-open NewTicketDrawer with attached exam when navigated from ResultsPage ("تواصل مع الأدمن")
+  // Auto-open NewTicketDrawer (from ResultsPage) OR SupportBotModal (from AccountPage "إرسال طلب تغيير الفرقة")
   useEffect(() => {
-    const state = location.state as { newTicketPrefill?: TicketExamPrefill } | null;
+    const state = location.state as {
+      newTicketPrefill?: TicketExamPrefill;
+      openSupportBot?: SupportBotMode;
+    } | null;
     if (state?.newTicketPrefill) {
       setTicketPrefill(state.newTicketPrefill);
+      setTicketDraft(null);
       setDrawerOpen(true);
+      navigate(location.pathname, { replace: true, state: null });
+    } else if (state?.openSupportBot) {
+      setBotMode(state.openSupportBot);
+      setBotModalOpen(true);
       navigate(location.pathname, { replace: true, state: null });
     }
   }, [location.state, location.pathname, navigate]);
@@ -387,8 +400,11 @@ export const TicketsPage: React.FC = () => {
         {!isAdmin && (
           <button
             type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="touch-target inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#0080FF] px-5 py-2.5 font-heading text-sm font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-[#0861C5]"
+            onClick={() => {
+              setBotMode('general');
+              setBotModalOpen(true);
+            }}
+            className="touch-target inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl bg-[#0080FF] px-5 py-2.5 font-heading text-sm font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-[#0861C5]"
           >
             <Plus className="h-4 w-4" />
             <span>تذكرة جديدة</span>
@@ -925,13 +941,28 @@ export const TicketsPage: React.FC = () => {
         })()}
       </div>
 
-      {/* Side Drawer for Creating New Ticket */}
+      {/* Gemini-Ready Support Assistant Gate & RAG Chat (AI vs Human + Auto 1-Time Year Fix) */}
+      <SupportBotModal
+        open={botModalOpen}
+        mode={botMode}
+        onClose={() => setBotModalOpen(false)}
+        onChooseHuman={(draft) => {
+          setBotModalOpen(false);
+          setTicketPrefill(null);
+          setTicketDraft(draft ?? null);
+          setDrawerOpen(true);
+        }}
+      />
+
+      {/* Centered Modal / Bottom Sheet for Creating New Human Support Ticket */}
       <NewTicketDrawer
         open={drawerOpen}
         prefill={ticketPrefill}
+        initialDraft={ticketDraft}
         onClose={() => {
           setDrawerOpen(false);
           setTicketPrefill(null);
+          setTicketDraft(null);
         }}
         onCreated={(id) => {
           setStatusFilter('all');
