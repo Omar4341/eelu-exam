@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -11,12 +11,15 @@ import {
   Download,
   Edit3,
   FileText,
+  Folder as FolderIcon,
+  GraduationCap,
   Infinity as InfinityIcon,
   Info,
   ListChecks,
   Megaphone,
   MoreVertical,
   Plus,
+  Search,
   ShieldAlert,
   Shuffle,
   Sparkles,
@@ -45,7 +48,15 @@ const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   essay: 'سؤال مقالي',
 };
 
-export const AdminTestsTab: React.FC = () => {
+interface AdminTestsTabProps {
+  initialExamId?: string | null;
+  onClearInitialExam?: () => void;
+}
+
+export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
+  initialExamId = null,
+  onClearInitialExam,
+}) => {
   const {
     exams,
     folders,
@@ -63,8 +74,31 @@ export const AdminTestsTab: React.FC = () => {
   } = useApp();
 
   // Sub-view: null = Test Cards Grid, examId = Manage Questions View
-  const [managingExamId, setManagingExamId] = useState<string | null>(null);
+  const [managingExamId, setManagingExamId] = useState<string | null>(initialExamId);
   const [openMenuExamId, setOpenMenuExamId] = useState<string | null>(null);
+  const [yearFilter, setYearFilter] = useState<number>(0); // 0 = all years
+  const [folderFilter, setFolderFilter] = useState<string>('ALL');
+  const [examSearch, setExamSearch] = useState('');
+
+  // Open a specific exam directly when navigated from inside a folder
+  useEffect(() => {
+    if (initialExamId) {
+      setManagingExamId(initialExamId);
+      onClearInitialExam?.();
+    }
+  }, [initialExamId, onClearInitialExam]);
+
+  const getFolderPathLabel = (folderId: string): string => {
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    let curr = folders.find((f) => f.id === folderId);
+    while (curr && !seen.has(curr.id)) {
+      chain.unshift(curr.title);
+      seen.add(curr.id);
+      curr = curr.parentId ? folders.find((f) => f.id === curr?.parentId) : undefined;
+    }
+    return chain.join(' / ') || 'بدون مجلد';
+  };
 
   // Platform Announcement / Alert Modal
   const [announcementOpen, setAnnouncementOpen] = useState(false);
@@ -936,12 +970,42 @@ export const AdminTestsTab: React.FC = () => {
         </div>
       </div>
 
-      {/* Exam Cards Grid */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-        {exams.map((exam) => {
+      {/* Year Tabs + Folder Filter + Search Bar */}
+      {(() => {
+        const yearFolders = folders.filter(
+          (f) => yearFilter === 0 || f.academicYearId === yearFilter
+        );
+        const q = examSearch.trim().toLowerCase();
+        const filteredExams = exams.filter((exam) => {
           const folder = folders.find((f) => f.id === exam.folderId);
+          if (yearFilter !== 0 && folder?.academicYearId !== yearFilter) return false;
+          if (folderFilter !== 'ALL' && exam.folderId !== folderFilter) return false;
+          if (q) {
+            const folderPath = getFolderPathLabel(exam.folderId).toLowerCase();
+            if (
+              !exam.title.toLowerCase().includes(q) &&
+              !exam.description.toLowerCase().includes(q) &&
+              !folderPath.includes(q)
+            ) {
+              return false;
+            }
+          }
+          return true;
+        });
+
+        const groupedByYear = ACADEMIC_YEARS.map((yr) => ({
+          year: yr,
+          items: filteredExams.filter((ex) => {
+            const f = folders.find((fl) => fl.id === ex.folderId);
+            return (f?.academicYearId ?? 2) === yr.id;
+          }),
+        })).filter((g) => g.items.length > 0);
+
+        const renderExamCard = (exam: Exam) => {
+          const folder = folders.find((f) => f.id === exam.folderId);
+          const folderPath = getFolderPathLabel(exam.folderId);
           const yr =
-            ACADEMIC_YEARS.find((y) => y.id === folder?.academicYearId)?.nameAr ?? 'الفرقة الثانية';
+            ACADEMIC_YEARS.find((y) => y.id === folder?.academicYearId)?.shortLabel ?? 'الفرقة 2';
           const qCount = getQuestionsForExam(exam.id).length;
 
           return (
@@ -950,7 +1014,7 @@ export const AdminTestsTab: React.FC = () => {
               className="app-card relative flex flex-col justify-between rounded-3xl p-5"
             >
               <div>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-start justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
@@ -966,7 +1030,7 @@ export const AdminTestsTab: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* 3-Dots Context Menu (Image 12) */}
+                  {/* 3-Dots Context Menu */}
                   <div className="relative">
                     <button
                       type="button"
@@ -1023,11 +1087,19 @@ export const AdminTestsTab: React.FC = () => {
                   </div>
                 </div>
 
-                <h3 className="mt-3 font-heading text-base font-black text-slate-900 dark:text-white">
+                {/* Clear Folder / Subject Tag */}
+                <div className="mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:border-slate-700/80 dark:bg-[#131E33] dark:text-slate-200">
+                  <FolderIcon className="h-3.5 w-3.5 shrink-0 text-[#0080FF] dark:text-sky-400" />
+                  <span className="truncate">{folderPath}</span>
+                </div>
+
+                <h3 className="mt-2.5 font-heading text-base font-black text-slate-900 dark:text-white">
                   {exam.title}
                 </h3>
                 {exam.description && (
-                  <p className="mt-1 line-clamp-2 text-xs text-slate-500">{exam.description}</p>
+                  <p className="mt-1 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
+                    {exam.description}
+                  </p>
                 )}
 
                 <div className="mt-4 grid grid-cols-2 gap-2.5 text-xs font-bold text-slate-600 dark:text-slate-300">
@@ -1057,15 +1129,137 @@ export const AdminTestsTab: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setManagingExamId(exam.id)}
-                className="touch-target mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 py-2.5 text-xs font-extrabold text-slate-800 transition hover:border-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="touch-target mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 py-2.5 text-xs font-extrabold text-slate-800 transition hover:border-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:hover:border-[#0080FF] dark:hover:bg-[#0080FF]"
               >
                 <ListChecks className="h-4 w-4" />
                 إدارة الأسئلة
               </button>
             </div>
           );
-        })}
-      </div>
+        };
+
+        return (
+          <>
+            <div className="app-card space-y-3.5 rounded-3xl p-4 sm:p-5">
+              {/* Academic Year Tabs */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setYearFilter(0);
+                    setFolderFilter('ALL');
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                    yearFilter === 0
+                      ? 'bg-[#0080FF] text-white shadow-xs'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span>كل الفرق</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                      yearFilter === 0
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {exams.length}
+                  </span>
+                </button>
+                {ACADEMIC_YEARS.map((yr) => {
+                  const count = exams.filter((ex) => {
+                    const f = folders.find((fl) => fl.id === ex.folderId);
+                    return f?.academicYearId === yr.id;
+                  }).length;
+                  const active = yearFilter === yr.id;
+                  return (
+                    <button
+                      key={yr.id}
+                      type="button"
+                      onClick={() => {
+                        setYearFilter(yr.id);
+                        setFolderFilter('ALL');
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                        active
+                          ? 'bg-[#0080FF] text-white shadow-xs'
+                          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <span>{yr.nameAr}</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                          active
+                            ? 'bg-white/20 text-white'
+                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Search + Folder Filter */}
+              <div className="flex flex-col gap-2.5 sm:flex-row">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={examSearch}
+                    onChange={(e) => setExamSearch(e.target.value)}
+                    placeholder="ابحث باسم الاختبار أو المجلد..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-10 pl-3.5 text-xs font-bold text-slate-900 focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#131E33] dark:text-white"
+                  />
+                </div>
+                <select
+                  value={folderFilter}
+                  onChange={(e) => setFolderFilter(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-800 focus:border-[#0080FF] focus:bg-white focus:outline-none sm:min-w-[230px] dark:border-slate-700 dark:bg-[#131E33] dark:text-slate-100"
+                >
+                  <option value="ALL">كل المجلدات ({yearFolders.length})</option>
+                  {yearFolders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {getFolderPathLabel(f.id)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Organized Exam Cards Grouped by Academic Year */}
+            {filteredExams.length === 0 ? (
+              <div className="app-card rounded-3xl p-10 text-center text-sm font-bold text-slate-500 dark:text-slate-400">
+                لا توجد اختبارات مطابقة للفرقة أو المجلد المحدد.
+              </div>
+            ) : yearFilter === 0 ? (
+              <div className="space-y-8">
+                {groupedByYear.map(({ year, items }) => (
+                  <div key={year.id} className="space-y-4">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex items-center gap-2 rounded-xl bg-blue-50 px-3.5 py-1.5 font-heading text-sm font-black text-[#0080FF] dark:bg-blue-950/60 dark:text-sky-300">
+                        <GraduationCap className="h-4 w-4" />
+                        <span>{year.nameAr}</span>
+                      </span>
+                      <span className="text-xs font-bold text-slate-400">
+                        ({items.length} اختبار)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                      {items.map(renderExamCard)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                {filteredExams.map(renderExamCard)}
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {/* Create / Edit Test Modal (Images 10 & 11) */}
       {examModalOpen && (
@@ -1151,11 +1345,16 @@ export const AdminTestsTab: React.FC = () => {
                   onChange={(e) => setExFolderId(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
                 >
-                  {folders.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.title} ({f.code})
-                    </option>
-                  ))}
+                  {folders.map((f) => {
+                    const yrShort =
+                      ACADEMIC_YEARS.find((y) => y.id === f.academicYearId)?.shortLabel ?? '';
+                    return (
+                      <option key={f.id} value={f.id}>
+                        {yrShort ? `${yrShort} — ` : ''}
+                        {getFolderPathLabel(f.id)} ({f.code})
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
               <div>

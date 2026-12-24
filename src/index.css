@@ -264,6 +264,35 @@
   animation: urgentIconShake 420ms ease-in-out 260ms 1 both;
 }
 
+/* Smooth Question Map Bottom Sheet (Mobile) & Modal (Desktop) */
+@keyframes qmapBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes qmapSheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.qmap-backdrop {
+  animation: qmapBackdropIn 180ms ease-out both;
+}
+
+.qmap-sheet {
+  animation: qmapSheetIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Lightweight Hero Entrance & Ambient Motion (GPU-composited, respects prefers-reduced-motion) */
 @keyframes heroFadeUp {
   from {
@@ -650,7 +679,9 @@ html.theme-switching * {
     scroll-behavior: auto !important;
   }
   .urgent-bar-enter,
-  .urgent-bar-icon {
+  .urgent-bar-icon,
+  .qmap-backdrop,
+  .qmap-sheet {
     animation: none !important;
   }
   .brand-draw-stroke {

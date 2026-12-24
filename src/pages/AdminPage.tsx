@@ -71,6 +71,7 @@ export const AdminPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as AdminTab) || 'overview';
   const [tab, setTab] = useState<AdminTab>(initialTab);
+  const [pendingExamId, setPendingExamId] = useState<string | null>(null);
 
   useEffect(() => {
     const paramTab = searchParams.get('tab') as AdminTab | null;
@@ -996,7 +997,10 @@ export const AdminPage: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => setTab('tests')}
+                              onClick={() => {
+                                setPendingExamId(ex.id);
+                                setTab('tests');
+                              }}
                               className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-sky-300 dark:hover:bg-[#0080FF] dark:hover:text-white"
                             >
                               <span>إدارة الأسئلة والإعدادات</span>
@@ -1293,7 +1297,12 @@ export const AdminPage: React.FC = () => {
       })()}
 
       {/* TAB 3: Tests & Questions Management */}
-      {tab === 'tests' && <AdminTestsTab />}
+      {tab === 'tests' && (
+        <AdminTestsTab
+          initialExamId={pendingExamId}
+          onClearInitialExam={() => setPendingExamId(null)}
+        />
+      )}
 
       {/* TAB 4: Essay Grading Queue (Image 6) */}
       {tab === 'grading' && (

@@ -17,7 +17,6 @@ import {
   Lock,
   Save,
   Upload,
-  WifiOff,
   X,
   XCircle,
 } from 'lucide-react';
@@ -90,10 +89,24 @@ export const ExamSessionPage: React.FC = () => {
     })
   );
   const [justSavedFeedback, setJustSavedFeedback] = useState(false);
-  const [simulateOffline, setSimulateOffline] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [questionMapOpen, setQuestionMapOpen] = useState(false);
+
+  // Lock page scroll & allow Esc when Question Map is open
+  useEffect(() => {
+    if (!questionMapOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setQuestionMapOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [questionMapOpen]);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -187,7 +200,7 @@ export const ExamSessionPage: React.FC = () => {
   const syncNow = useCallback(
     (force = false) => {
       if (!attemptId) return;
-      if (simulateOffline || !navigator.onLine) {
+      if (!navigator.onLine) {
         setSyncState('offline_local');
         return;
       }
@@ -208,7 +221,7 @@ export const ExamSessionPage: React.FC = () => {
         setSyncState('error');
       }
     },
-    [attemptId, saveAttemptAnswers, simulateOffline]
+    [attemptId, saveAttemptAnswers]
   );
 
   useEffect(() => {
@@ -228,10 +241,6 @@ export const ExamSessionPage: React.FC = () => {
       window.removeEventListener('online', handleOnline);
     };
   }, [syncNow]);
-
-  useEffect(() => {
-    if (!simulateOffline) syncNow();
-  }, [simulateOffline, syncNow]);
 
   const handleSubmit = useCallback(() => {
     if (!attemptId || isSubmitting) return;
@@ -303,7 +312,7 @@ export const ExamSessionPage: React.FC = () => {
     }
 
     dirtyRef.current = true;
-    setSyncState(simulateOffline || !navigator.onLine ? 'offline_local' : 'syncing');
+    setSyncState(!navigator.onLine ? 'offline_local' : 'syncing');
   };
 
   const handleConfirmAndLock = (questionId: string) => {
@@ -555,25 +564,12 @@ export const ExamSessionPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setQuestionMapOpen(true)}
-                className="touch-target inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 font-mono text-xs font-extrabold text-slate-800 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="touch-target inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 font-mono text-xs font-extrabold text-slate-800 transition hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-sky-500/50 dark:hover:bg-slate-700"
               >
-                <LayoutGrid className="h-3.5 w-3.5 text-slate-500" />
+                <LayoutGrid className="h-3.5 w-3.5 text-[#0080FF] dark:text-sky-400" />
                 <span>
                   {answeredCount}/{orderedQuestions.length}
                 </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSimulateOffline((v) => !v)}
-                title="تجربة انقطاع الإنترنت"
-                className={`touch-target inline-flex items-center justify-center rounded-full border px-3 py-2 text-xs font-bold transition ${
-                  simulateOffline
-                    ? 'border-amber-400 bg-amber-100 text-amber-900'
-                    : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                }`}
-              >
-                <WifiOff className="h-3.5 w-3.5" />
               </button>
 
               <button
@@ -1137,56 +1133,129 @@ export const ExamSessionPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Question Navigator Modal */}
-      {questionMapOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="app-card w-full max-w-md rounded-3xl p-6">
-            <div className="flex items-center justify-between">
-              <h3 className="font-heading text-lg font-black">خريطة الأسئلة</h3>
-              <button
-                type="button"
-                onClick={() => setQuestionMapOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="mt-4 grid grid-cols-5 gap-2.5">
-              {orderedQuestions.map((q, idx) => {
-                const isCurrent = idx === currentIndex;
-                const ansObj = activeAttempt?.answers[q.id];
-                const fb = ansObj?.instantFeedback;
-                const hasAns = isQuestionAnswered(localAnswers[q.id]?.payload);
+      {/* Smooth Responsive Question Map (Bottom Sheet on Mobile, Spacious 8-Col Modal on Desktop) */}
+      {questionMapOpen && (() => {
+        const hasAnyWrong = orderedQuestions.some(
+          (q) => activeAttempt?.answers[q.id]?.instantFeedback?.isCorrect === false
+        );
+        return (
+          <div
+            dir="rtl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="question-map-title"
+            onClick={() => setQuestionMapOpen(false)}
+            className="qmap-backdrop fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 backdrop-blur-[2px] sm:items-center sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="qmap-sheet flex max-h-[84dvh] w-full flex-col overflow-hidden rounded-t-[26px] border border-slate-200/90 bg-white text-slate-900 shadow-2xl sm:max-w-[660px] sm:rounded-[26px] dark:border-slate-800 dark:bg-[#0E1627] dark:text-white"
+            >
+              {/* Mobile Drag Handle */}
+              <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
+                <div className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-700" />
+              </div>
 
-                const btnCls = isCurrent
-                  ? 'bg-[#0080FF] text-white ring-2 ring-blue-300'
-                  : fb
-                    ? fb.isCorrect
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                      : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                    : hasAns
-                      ? 'bg-[#CBEFD0] text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300';
+              {/* Pinned Header + Progress Bar */}
+              <div className="shrink-0 px-5 pt-4 pb-4 sm:px-6 sm:pt-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3
+                      id="question-map-title"
+                      className="font-heading text-lg font-black text-slate-900 sm:text-xl dark:text-white"
+                    >
+                      خريطة الأسئلة
+                    </h3>
+                    <p className="mt-0.5 text-xs font-semibold text-slate-500 sm:text-sm dark:text-slate-400">
+                      أجبت على {answeredCount} من {orderedQuestions.length} سؤال
+                    </p>
+                  </div>
 
-                return (
                   <button
-                    key={q.id}
                     type="button"
-                    onClick={() => goToQuestion(idx)}
-                    className={`touch-target flex items-center justify-center rounded-xl font-mono text-sm font-extrabold transition ${btnCls}`}
+                    onClick={() => setQuestionMapOpen(false)}
+                    aria-label="إغلاق خريطة الأسئلة"
+                    className="touch-target flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-300/90 bg-white text-slate-600 transition hover:border-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
                   >
-                    {idx + 1}
+                    <X className="h-4 w-4" />
                   </button>
-                );
-              })}
-            </div>
-            <div className="mt-5 flex items-center justify-between text-xs font-bold text-slate-500">
-              <span>تمت الإجابة: {answeredCount}</span>
-              <span>متبقي: {orderedQuestions.length - answeredCount}</span>
+                </div>
+
+                {/* Full-width Slim Progress Bar */}
+                <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-[#009670] transition-all duration-300 dark:bg-emerald-500"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Smooth Scrollable Question Number Grid (5 cols on mobile, 8 cols on desktop) */}
+              <div className="tickets-scroll flex-1 overflow-y-auto overscroll-y-contain border-t border-slate-100 px-5 py-4 sm:px-6 sm:py-5 dark:border-slate-800/90">
+                <div className="grid grid-cols-5 gap-2.5 sm:grid-cols-8 sm:gap-2.5">
+                  {orderedQuestions.map((q, idx) => {
+                    const isCurrent = idx === currentIndex;
+                    const ansObj = activeAttempt?.answers[q.id];
+                    const fb = ansObj?.instantFeedback;
+                    const hasAns = isQuestionAnswered(localAnswers[q.id]?.payload);
+
+                    const tileCls = isCurrent
+                      ? 'border-[#009670] bg-[#009670] text-white shadow-md shadow-emerald-600/25 dark:border-emerald-500 dark:bg-emerald-500 dark:text-slate-950'
+                      : fb
+                        ? fb.isCorrect
+                          ? 'border-emerald-300 bg-emerald-50/90 text-emerald-700 hover:bg-emerald-100/80 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
+                          : 'border-rose-300 bg-rose-50/90 text-rose-700 hover:bg-rose-100/80 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300'
+                        : hasAns
+                          ? 'border-emerald-300 bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100/70 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
+                          : 'border-slate-200/90 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700/85 dark:bg-[#131E33] dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-[#1A2844]';
+
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => goToQuestion(idx)}
+                        aria-label={`السؤال ${idx + 1}`}
+                        aria-current={isCurrent ? 'step' : undefined}
+                        className={`flex aspect-square min-h-[46px] items-center justify-center rounded-2xl border font-mono text-sm font-extrabold transition-all duration-150 active:scale-95 ${tileCls}`}
+                      >
+                        {idx + 1}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Pinned Clean Legend Footer */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5 text-xs font-bold text-slate-500 sm:px-6 dark:border-slate-800/90 dark:bg-[#0B1220] dark:text-slate-400">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-3.5 w-3.5 rounded-md bg-[#009670] dark:bg-emerald-500" />
+                    <span>الحالي</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-3.5 w-3.5 rounded-md border border-emerald-300 bg-emerald-50 dark:border-emerald-500/40 dark:bg-emerald-500/20" />
+                    <span>تمت الإجابة</span>
+                  </span>
+                  {hasAnyWrong && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-3.5 w-3.5 rounded-md border border-rose-300 bg-rose-50 dark:border-rose-500/40 dark:bg-rose-500/20" />
+                      <span>إجابة خاطئة</span>
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-3.5 w-3.5 rounded-md border border-slate-200 bg-white dark:border-slate-700 dark:bg-[#131E33]" />
+                    <span>فارغ</span>
+                  </span>
+                </div>
+
+                <span className="text-[11px] font-extrabold text-slate-400">
+                  المتبقي: {orderedQuestions.length - answeredCount}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Confirm Submit Modal */}
       {confirmSubmitOpen && (
