@@ -1,48 +1,146 @@
-import React, { useEffect, useState } from 'react';
-import { MessageSquarePlus, Send, Upload } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Headset,
+  Image as ImageIcon,
+  Lock,
+  MessageSquare,
+  Paperclip,
+  Plus,
+  Search,
+  Send,
+  X,
+} from 'lucide-react';
+import { NewTicketDrawer } from '../components/tickets/NewTicketDrawer';
 import { useApp } from '../context/AppContext';
 import { validateTicketImageFile } from '../lib/imageValidation';
-import type { Ticket, TicketStatus } from '../types/domain';
+import type { TicketListItem } from '../services/ticketService';
+import { TICKET_CATEGORIES, type TicketCategory, type TicketStatus } from '../types/domain';
 
-const STATUS_BADGE: Record<TicketStatus, { label: string; cls: string }> = {
-  open: { label: 'مفتوحة', cls: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300' },
+const STATUS_META: Record<
+  TicketStatus,
+  { label: string; pillCls: string }
+> = {
+  open: {
+    label: 'مفتوحة',
+    pillCls:
+      'border border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300',
+  },
   answered: {
     label: 'تم الرد',
-    cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
+    pillCls:
+      'border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300',
   },
-  closed: { label: 'مغلقة', cls: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
+  closed: {
+    label: 'مغلقة',
+    pillCls:
+      'border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300',
+  },
 };
 
+function getCategoryLabel(cat: TicketCategory): string {
+  return TICKET_CATEGORIES.find((c) => c.id === cat)?.labelAr ?? 'استفسار عام';
+}
+
+function formatRelativeTimeAr(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const mins = Math.max(1, Math.floor(diffMs / 60000));
+  if (mins < 60) return `منذ ${mins} ${mins === 1 ? 'دقيقة' : mins <= 10 ? 'دقائق' : 'دقيقة'}`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `منذ ${hours} ${hours === 1 ? 'ساعة' : hours === 2 ? 'ساعتين' : hours <= 10 ? 'ساعات' : 'ساعة'}`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'منذ يوم';
+  if (days === 2) return 'منذ يومين';
+  if (days <= 10) return `منذ ${days} أيام`;
+  return new Date(iso).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+}
+
+function formatArabicDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('ar-EG', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function formatArabicTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString('ar-EG', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function formatDateDivider(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const isSameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  const formatted = formatArabicDate(iso);
+  return isSameDay ? `اليوم — ${formatted}` : formatted;
+}
+
 export const TicketsPage: React.FC = () => {
-  const { currentUser, tickets, createTicket, replyToTicket, getTicketAttachmentUrl } = useApp();
-  const [subject, setSubject] = useState('');
-  const [category, setCategory] = useState<Ticket['category']>('general');
-  const [body, setBody] = useState('');
-  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [replyError, setReplyError] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [replyText, setReplyText] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | TicketStatus>('all');
-  const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({});
+  const {
+    currentUser,
+    tickets,
+    ticketMigrationWarning,
+    listTickets,
+    replyToTicket,
+    getTicketAttachmentUrl,
+  } = useApp();
 
   const isAdmin = currentUser?.role === 'admin';
-  const baseTickets = isAdmin
-    ? tickets
-    : tickets.filter((t) => t.userId === currentUser?.userId);
-  const visibleTickets = baseTickets.filter(
-    (t) => statusFilter === 'all' || t.status === statusFilter
+
+  const [statusFilter, setStatusFilter] = useState<'all' | TicketStatus>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filteredList, setFilteredList] = useState<TicketListItem[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mobileShowChat, setMobileShowChat] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Reply box state
+  const [replyText, setReplyText] = useState('');
+  const [replyFile, setReplyFile] = useState<File | null>(null);
+  const [replyPreviewUrl, setReplyPreviewUrl] = useState<string | null>(null);
+  const [replyError, setReplyError] = useState<string | null>(null);
+  const [sendingReply, setSendingReply] = useState(false);
+
+  // Attachment object URLs loaded from IndexedDB + Lightbox
+  const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({});
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Query real tickets through async ticketService
+  useEffect(() => {
+    let active = true;
+    void listTickets({
+      status: statusFilter,
+      search: searchQuery,
+    }).then((items) => {
+      if (!active) return;
+      setFilteredList(items);
+    });
+    return () => {
+      active = false;
+    };
+  }, [tickets, statusFilter, searchQuery, listTickets]);
+
+  const selectedTicket = useMemo(
+    () => filteredList.find((t) => t.id === selectedId) ?? filteredList[0] ?? null,
+    [filteredList, selectedId]
   );
-  const openCount = baseTickets.filter((t) => t.status === 'open').length;
 
-  const selectedTicket =
-    visibleTickets.find((t) => t.id === selectedId) ?? visibleTickets[0] ?? null;
-
+  // Resolve IndexedDB attachment URLs for the selected ticket's messages
   useEffect(() => {
     let active = true;
     const ids = (selectedTicket?.messages ?? [])
       .map((m) => m.attachmentId)
-      .filter((id): id is string => Boolean(id));
+      .filter((id): id is string => typeof id === 'string' && id.length > 0 && !attachmentUrls[id]);
+
     if (ids.length === 0) return;
 
     Promise.all(
@@ -64,285 +162,489 @@ export const TicketsPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [selectedTicket, getTicketAttachmentUrl]);
+  }, [selectedTicket, getTicketAttachmentUrl, attachmentUrls]);
 
-  const handleFile = async (file: File) => {
+  // Cleanup preview object URL on unmount
+  useEffect(() => {
+    return () => {
+      if (replyPreviewUrl) URL.revokeObjectURL(replyPreviewUrl);
+    };
+  }, [replyPreviewUrl]);
+
+  const clearReplyFile = () => {
+    if (replyPreviewUrl) URL.revokeObjectURL(replyPreviewUrl);
+    setReplyFile(null);
+    setReplyPreviewUrl(null);
+  };
+
+  const handleReplyFileSelect = async (file: File | undefined) => {
+    if (!file) return;
     const check = await validateTicketImageFile(file);
     if (!check.ok) {
-      setFormError(check.error ?? 'ملف غير مسموح.');
-      return;
-    }
-    setFormError(null);
-    setAttachmentFile(file);
-  };
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!subject.trim() || !body.trim()) return;
-    const res = await createTicket({
-      subject: subject.trim(),
-      category,
-      body: body.trim(),
-      attachmentFile,
-    });
-    if (!res.ok) {
-      setFormError(res.error ?? 'تعذر إرسال الشكوى.');
-      return;
-    }
-    setSubject('');
-    setBody('');
-    setAttachmentFile(null);
-    setFormError(null);
-  };
-
-  const handleReply = async (e: React.FormEvent, closeAfterReply = false) => {
-    e.preventDefault();
-    if (!selectedTicket || !replyText.trim()) return;
-    const res = await replyToTicket({
-      ticketId: selectedTicket.id,
-      body: replyText.trim(),
-      closeAfterReply,
-    });
-    if (!res.ok) {
-      setReplyError(res.error ?? 'تعذر إرسال الرد.');
+      setReplyError(check.error ?? 'صيغة الصورة غير مدعومة (PNG أو JPG فقط حتى 2 ميجابايت).');
       return;
     }
     setReplyError(null);
-    setReplyText('');
+    if (replyPreviewUrl) URL.revokeObjectURL(replyPreviewUrl);
+    setReplyFile(file);
+    setReplyPreviewUrl(URL.createObjectURL(file));
   };
 
+  const handleSendReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTicket) return;
+    if (!replyText.trim() && !replyFile) return;
+
+    setSendingReply(true);
+    setReplyError(null);
+    const res = await replyToTicket({
+      ticketId: selectedTicket.id,
+      body: replyText.trim(),
+      attachmentFile: replyFile,
+    });
+    setSendingReply(false);
+
+    if (!res.ok) {
+      // Preserve draft text & attachment on failure
+      setReplyError(res.error ?? 'تعذر إرسال الرد. تم الاحتفاظ بنص رسالتك دون فقدانه.');
+      return;
+    }
+
+    setReplyText('');
+    clearReplyFile();
+    setReplyError(null);
+    setTimeout(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }, 60);
+  };
+
+  const handleSelectTicket = (id: string) => {
+    setSelectedId(id);
+    setReplyError(null);
+    setMobileShowChat(true);
+  };
+
+  const statusTabs: Array<{ id: 'all' | TicketStatus; label: string }> = [
+    { id: 'all', label: 'الكل' },
+    { id: 'open', label: 'مفتوحة' },
+    { id: 'answered', label: 'تم الرد' },
+    { id: 'closed', label: 'مغلقة' },
+  ];
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 pt-8 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+    <div dir="rtl" className="mx-auto w-full max-w-7xl overflow-x-hidden px-4 pt-6 pb-8 sm:px-6">
+      {/* Migration Warning Banner (if backup failed due to full localStorage) */}
+      {ticketMigrationWarning && (
+        <div className="mb-4 flex items-center gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{ticketMigrationWarning}</span>
+        </div>
+      )}
+
+      {/* Top Page Header (Right: Title & Subtitle | Left: "+ تذكرة جديدة") */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
           <h1 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
-            {isAdmin ? 'محادثات شكاوى الطلاب' : 'الشكاوى والدعم الفني'}
+            الشكاوى والدعم الفني
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {isAdmin
-              ? `تابع شكاوى الطلاب ورد عليهم مباشرة بنظام المحادثة — لديك ${openCount} شكوى مفتوحة بانتظار الرد.`
-              : 'أرسل استفسارك أو شكواك وتابع رد الإدارة — سيصلك إشعار داخل المنصة وبريد إلكتروني بالرابط عند الرد.'}
+            أرسل استفسارك وتابع رد الإدارة من مكان واحد
           </p>
         </div>
 
-        {isAdmin && (
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: 'all', label: `الكل (${baseTickets.length})` },
-                { id: 'open', label: `مفتوحة (${openCount})` },
-                {
-                  id: 'answered',
-                  label: `تم الرد (${baseTickets.filter((t) => t.status === 'answered').length})`,
-                },
-                {
-                  id: 'closed',
-                  label: `مغلقة (${baseTickets.filter((t) => t.status === 'closed').length})`,
-                },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setStatusFilter(f.id)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
-                  statusFilter === f.id
-                    ? 'bg-[#0080FF] text-white'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+        {!isAdmin && (
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="touch-target inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#0080FF] px-5 py-2.5 font-heading text-sm font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-[#0861C5]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>تذكرة جديدة</span>
+          </button>
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* New Ticket Form (Students Only) + Ticket List */}
-        <div className="space-y-5 lg:col-span-5">
-          {!isAdmin && (
-            <form onSubmit={handleCreate} className="app-card space-y-3 rounded-3xl p-5">
-              <div className="flex items-center gap-2 font-heading text-base font-bold">
-                <MessageSquarePlus className="h-5 w-5 text-[#1565C0]" />
-                تذكرة جديدة
-              </div>
+      {/* Main Two-Pane Workspace (Right ~32% Ticket List | Left ~68% Conversation Card) */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* RIGHT PANE (~33%): Search, Filter Tabs, Ticket List */}
+        <aside
+          className={`flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-4 lg:h-[680px] dark:border-slate-800 dark:bg-[#0E1627] ${
+            mobileShowChat ? 'hidden lg:flex' : 'flex'
+          }`}
+        >
+          {/* Search + Status Filter Tabs */}
+          <div className="space-y-3 border-b border-slate-200/80 p-4 dark:border-slate-800/90">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                required
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="عنوان الشكوى أو الاستفسار"
-                className="touch-target w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ابحث في التذاكر..."
+                className="touch-target w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-10 pl-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-800 dark:bg-[#131E33] dark:text-white dark:focus:border-[#0080FF]"
               />
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as Ticket['category'])}
-                className="touch-target w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-              >
-                <option value="general">استفسار عام</option>
-                <option value="exam_issue">مشكلة في اختبار</option>
-                <option value="grade_review">مراجعة درجة</option>
-                <option value="technical">مشكلة تقنية</option>
-              </select>
-              <textarea
-                rows={3}
-                required
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                placeholder="اكتب التفاصيل بوضوح..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm dark:border-slate-700 dark:bg-slate-800"
-              />
-              <div className="flex items-center justify-between gap-2">
-                <label className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200">
-                  <Upload className="h-4 w-4" />
-                  {attachmentFile ? attachmentFile.name : 'إرفاق صورة (PNG/JPG)'}
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleFile(f);
-                    }}
-                  />
-                </label>
-                <button
-                  type="submit"
-                  className="touch-target rounded-xl bg-[#1565C0] px-5 py-2 text-xs font-bold text-white hover:bg-[#0F4EA0]"
-                >
-                  إرسال الشكوى
-                </button>
-              </div>
-              {formError && <p className="text-xs font-semibold text-rose-600">{formError}</p>}
-            </form>
-          )}
+            </div>
 
-          {/* Tickets List */}
-          <div className="space-y-2.5">
-            {visibleTickets.length === 0 ? (
-              <div className="app-card rounded-2xl p-6 text-center text-sm text-slate-500">
-                لا توجد تذاكر حالياً.
-              </div>
-            ) : (
-              visibleTickets.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setSelectedId(t.id)}
-                  className={`app-card block w-full rounded-2xl p-4 text-right transition ${
-                    selectedTicket?.id === t.id ? 'ring-2 ring-[#1565C0]' : ''
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-heading text-sm font-bold text-slate-900 dark:text-white">
-                      {t.subject}
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                        STATUS_BADGE[t.status].cls
-                      }`}
-                    >
-                      {STATUS_BADGE[t.status].label}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-xs text-slate-500">
-                    {t.studentName} • {new Date(t.updatedAt).toLocaleDateString('ar-EG')}
-                  </div>
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-
-        {/* Conversation Panel */}
-        <div className="lg:col-span-7">
-          {selectedTicket ? (
-            <div className="app-card flex h-full flex-col justify-between rounded-3xl p-6">
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4 dark:border-slate-800">
-                  <div>
-                    <h2 className="font-heading text-lg font-bold">{selectedTicket.subject}</h2>
-                    <div className="text-xs text-slate-500">الطالب: {selectedTicket.studentName}</div>
-                  </div>
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-bold ${
-                      STATUS_BADGE[selectedTicket.status].cls
+            <div className="grid grid-cols-4 gap-1.5">
+              {statusTabs.map((tab) => {
+                const active = statusFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={`rounded-xl px-2 py-2 text-xs font-extrabold transition ${
+                      active
+                        ? 'bg-[#0080FF] text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-[#162136] dark:text-slate-300 dark:hover:bg-[#1D2B45]'
                     }`}
                   >
-                    {STATUS_BADGE[selectedTicket.status].label}
-                  </span>
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Scrollable Tickets List */}
+          <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+            {filteredList.length === 0 ? (
+              <div className="flex h-52 flex-col items-center justify-center px-4 text-center">
+                <MessageSquare className="h-9 w-9 text-slate-300 dark:text-slate-700" />
+                <p className="mt-3 text-sm font-bold text-slate-600 dark:text-slate-300">
+                  لا توجد تذاكر مطابقة
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  {searchQuery || statusFilter !== 'all'
+                    ? 'جرّب تغيير البحث أو الفلتر'
+                    : 'اضغط على «+ تذكرة جديدة» للتواصل مع الدعم'}
+                </p>
+              </div>
+            ) : (
+              filteredList.map((ticket) => {
+                const isSelected = selectedTicket?.id === ticket.id;
+                const st = STATUS_META[ticket.status];
+                return (
+                  <button
+                    key={ticket.id}
+                    type="button"
+                    onClick={() => handleSelectTicket(ticket.id)}
+                    className={`block w-full rounded-xl border p-3.5 text-right transition ${
+                      isSelected
+                        ? 'border-[#0080FF]/70 bg-blue-50/75 shadow-xs dark:border-[#1E6BFF]/75 dark:bg-[#102340]'
+                        : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#121C30]/80 dark:hover:border-slate-700 dark:hover:bg-[#162238]'
+                    }`}
+                  >
+                    {/* Top Row: Subject + Status Pill */}
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="min-w-0 flex-1 truncate font-heading text-sm font-extrabold text-slate-900 dark:text-white">
+                        {ticket.subject}
+                      </h3>
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${st.pillCls}`}
+                      >
+                        {st.label}
+                      </span>
+                    </div>
+
+                    {/* Preview Line */}
+                    <p className="mt-1.5 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
+                      {ticket.lastMessagePreview || 'لا توجد رسائل بعد'}
+                    </p>
+
+                    {/* Footer Meta: Category + Relative Time */}
+                    <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                      <span className="truncate">{getCategoryLabel(ticket.category)}</span>
+                      <span className="shrink-0">{formatRelativeTimeAr(ticket.lastActivityAt)}</span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* LEFT PANE (~67%): Conversation Card (Header + Messages + Sticky Reply Box STRICTLY INSIDE CARD) */}
+        <section
+          className={`flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-8 lg:h-[680px] dark:border-slate-800 dark:bg-[#0E1627] ${
+            mobileShowChat ? 'flex min-h-[75vh]' : 'hidden lg:flex'
+          }`}
+        >
+          {selectedTicket ? (
+            <>
+              {/* Conversation Header (Strictly contained inside rounded-2xl card via overflow-hidden) */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-slate-50/70 px-5 py-4 dark:border-slate-800 dark:bg-[#111B2E]">
+                <div className="flex min-w-0 items-start gap-3">
+                  {/* Mobile Back Button */}
+                  <button
+                    type="button"
+                    onClick={() => setMobileShowChat(false)}
+                    aria-label="العودة لقائمة التذاكر"
+                    className="touch-target flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 lg:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="truncate font-heading text-base font-black text-slate-900 sm:text-lg dark:text-white">
+                        {selectedTicket.subject}
+                      </h2>
+                      <span
+                        dir="ltr"
+                        className="shrink-0 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600 dark:border-slate-700 dark:bg-[#19263F] dark:text-slate-300"
+                      >
+                        #{selectedTicket.ticketNumber}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                      <span>{getCategoryLabel(selectedTicket.category)}</span>
+                      <span>•</span>
+                      <span>{formatArabicDate(selectedTicket.createdAt)}</span>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="my-5 space-y-3">
-                  {selectedTicket.messages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={`rounded-2xl p-4 text-sm ${
-                        m.senderRole === 'admin'
-                          ? 'bg-blue-50 text-slate-900 dark:bg-blue-950/50 dark:text-slate-100'
-                          : 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100'
-                      }`}
-                    >
-                      <div className="mb-1 flex items-center justify-between text-xs font-bold">
-                        <span>
-                          {m.senderName} {m.senderRole === 'admin' ? '(الإدارة)' : ''}
-                        </span>
-                        <span className="font-normal text-slate-400">
-                          {new Date(m.createdAt).toLocaleString('ar-EG')}
-                        </span>
-                      </div>
-                      <p className="leading-relaxed">{m.body}</p>
-                      {(m.attachmentId ? attachmentUrls[m.attachmentId] : m.attachmentDataUrl) && (
-                        <img
-                          src={m.attachmentId ? attachmentUrls[m.attachmentId] : m.attachmentDataUrl}
-                          alt={m.attachmentName ?? 'مرفق'}
-                          className="mt-2 max-h-48 rounded-xl object-contain"
-                        />
-                      )}
-                    </div>
-                  ))}
-                </div>
+                <span
+                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-extrabold ${
+                    STATUS_META[selectedTicket.status].pillCls
+                  }`}
+                >
+                  {STATUS_META[selectedTicket.status].label}
+                </span>
               </div>
 
-              {selectedTicket.status !== 'closed' && (
-                <form onSubmit={(e) => void handleReply(e)} className="space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
-                  {replyError && <p className="text-xs font-semibold text-rose-600">{replyError}</p>}
-                  <textarea
-                    rows={2}
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="اكتب ردك هنا..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm dark:border-slate-700 dark:bg-slate-800"
-                  />
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={(e) => void handleReply(e, true)}
-                        className="touch-target rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                      >
-                        رد وإغلاق التذكرة
-                      </button>
-                    )}
-                    <button
-                      type="submit"
-                      className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[#1565C0] px-5 py-2 text-xs font-bold text-white hover:bg-[#0F4EA0]"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      إرسال الرد
-                    </button>
+              {/* Scrollable Messages Body */}
+              <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
+                {selectedTicket.messages.map((msg, idx) => {
+                  const prevMsg = idx > 0 ? selectedTicket.messages[idx - 1] : null;
+                  const showDateDivider =
+                    !prevMsg ||
+                    formatArabicDate(prevMsg.createdAt) !== formatArabicDate(msg.createdAt);
+
+                  const isSupportMsg = msg.senderRole === 'admin';
+                  const imgUrl = msg.attachmentId
+                    ? attachmentUrls[msg.attachmentId]
+                    : msg.attachmentDataUrl;
+
+                  return (
+                    <React.Fragment key={msg.id}>
+                      {showDateDivider && (
+                        <div className="flex justify-center">
+                          <span className="rounded-full bg-slate-100 px-3.5 py-1 text-[11px] font-bold text-slate-500 dark:bg-[#141F35] dark:text-slate-400">
+                            {formatDateDivider(msg.createdAt)}
+                          </span>
+                        </div>
+                      )}
+
+                      {isSupportMsg ? (
+                        /* Admin / Support Message — Left aligned with Headset Avatar */
+                        <div className="flex items-end justify-end gap-2.5">
+                          <div className="max-w-[85%] space-y-1.5 sm:max-w-[76%]">
+                            <div className="rounded-2xl rounded-bl-sm border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm leading-relaxed text-slate-800 shadow-xs dark:border-slate-700/80 dark:bg-[#152036] dark:text-slate-100">
+                              <div className="mb-1 text-xs font-extrabold text-[#0080FF] dark:text-sky-400">
+                                الدعم الفني
+                              </div>
+                              {msg.body && <p className="whitespace-pre-wrap">{msg.body}</p>}
+                              {imgUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => setLightboxUrl(imgUrl)}
+                                  className="mt-2.5 block overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700"
+                                >
+                                  <img
+                                    src={imgUrl}
+                                    alt={msg.attachmentName ?? 'مرفق'}
+                                    className="max-h-56 w-auto object-contain"
+                                  />
+                                </button>
+                              )}
+                            </div>
+                            <div className="px-1 text-left text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                              {formatArabicTime(msg.createdAt)}
+                            </div>
+                          </div>
+
+                          {/* Support Avatar Circle with Headset Icon */}
+                          <div
+                            title="الدعم الفني"
+                            className="mb-5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-blue-200 bg-blue-50 text-[#0080FF] dark:border-sky-500/30 dark:bg-[#152540] dark:text-sky-400"
+                          >
+                            <Headset className="h-4 w-4" />
+                          </div>
+                        </div>
+                      ) : (
+                        /* Student Message — Right aligned in Tinted Blue Bubble */
+                        <div className="flex justify-start">
+                          <div className="max-w-[85%] space-y-1.5 sm:max-w-[76%]">
+                            <div className="rounded-2xl rounded-br-sm border border-blue-200/90 bg-blue-50/90 px-4 py-3.5 text-sm leading-relaxed text-slate-900 dark:border-[#1D3F6E] dark:bg-[#102542] dark:text-slate-100">
+                              {msg.body && <p className="whitespace-pre-wrap">{msg.body}</p>}
+                              {imgUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => setLightboxUrl(imgUrl)}
+                                  className="mt-2.5 block overflow-hidden rounded-xl border border-blue-200/80 dark:border-blue-800/70"
+                                >
+                                  <img
+                                    src={imgUrl}
+                                    alt={msg.attachmentName ?? 'مرفق'}
+                                    className="max-h-56 w-auto object-contain"
+                                  />
+                                </button>
+                              )}
+                            </div>
+                            <div className="px-1 text-right text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                              {msg.senderName} • {formatArabicTime(msg.createdAt)}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Sticky Reply Box (Strictly contained inside rounded-2xl card via overflow-hidden) */}
+              <div className="shrink-0 border-t border-slate-200/80 bg-slate-50/80 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-[#111B2E]">
+                {selectedTicket.status === 'closed' ? (
+                  <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-500 dark:border-slate-800 dark:bg-[#0D1526] dark:text-slate-400">
+                    <Lock className="h-4 w-4" />
+                    <span>هذه التذكرة مغلقة — لا يمكن إرسال ردود جديدة.</span>
                   </div>
-                </form>
-              )}
-            </div>
+                ) : (
+                  <form onSubmit={(e) => void handleSendReply(e)} className="space-y-2.5">
+                    {replyError && (
+                      <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                        <AlertCircle className="h-4 w-4 shrink-0" />
+                        <span>{replyError}</span>
+                      </div>
+                    )}
+
+                    {replyFile && replyPreviewUrl && (
+                      <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-[#162238]">
+                        <img
+                          src={replyPreviewUrl}
+                          alt={replyFile.name}
+                          className="h-8 w-8 rounded-lg object-cover"
+                        />
+                        <span className="max-w-[180px] truncate font-semibold text-slate-700 dark:text-slate-200">
+                          {replyFile.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={clearReplyFile}
+                          aria-label="إزالة الصورة"
+                          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-end gap-2.5">
+                      {/* Attachment Button + Input Container */}
+                      <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 focus-within:border-[#0080FF] dark:border-slate-700/80 dark:bg-[#141F35]">
+                        <label
+                          title="إرفاق صورة (PNG أو JPG حتى 2 ميجابايت)"
+                          className="touch-target flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-[#0080FF] dark:hover:bg-slate-800 dark:hover:text-sky-400"
+                        >
+                          <Paperclip className="h-4 w-4" />
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = '';
+                              void handleReplyFileSelect(f);
+                            }}
+                          />
+                        </label>
+
+                        <textarea
+                          rows={1}
+                          value={replyText}
+                          onChange={(e) => setReplyText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              void handleSendReply(e);
+                            }
+                          }}
+                          placeholder="اكتب ردك هنا..."
+                          className="max-h-28 min-h-[38px] w-full resize-none bg-transparent py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={sendingReply || (!replyText.trim() && !replyFile)}
+                        className="touch-target inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#0080FF] px-5 py-3 font-heading text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5] disabled:opacity-50 sm:text-sm"
+                      >
+                        <Send className="h-4 w-4" />
+                        <span>{sendingReply ? 'جاري...' : 'إرسال الرد'}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </>
           ) : (
-            <div className="app-card rounded-3xl p-10 text-center text-sm text-slate-500">
-              اختر تذكرة لعرض المحادثة.
+            <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-[#141F35]">
+                <Headset className="h-7 w-7" />
+              </div>
+              <h3 className="mt-4 font-heading text-base font-extrabold text-slate-800 dark:text-white">
+                اختر تذكرة لعرض المحادثة
+              </h3>
+              <p className="mt-1 max-w-xs text-xs text-slate-500 dark:text-slate-400">
+                اختر أي تذكرة من القائمة أو افتح تذكرة دعم جديدة للتواصل معنا.
+              </p>
             </div>
           )}
-        </div>
+        </section>
       </div>
+
+      {/* Side Drawer for Creating New Ticket */}
+      <NewTicketDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        onCreated={(id) => {
+          setStatusFilter('all');
+          setSelectedId(id);
+          setMobileShowChat(true);
+        }}
+      />
+
+      {/* Image Lightbox Modal */}
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <div className="relative max-h-[90vh] max-w-4xl">
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              aria-label="إغلاق المعاينة"
+              className="absolute -top-3 -left-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-900 shadow-lg"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={lightboxUrl}
+              alt="معاينة المرفق"
+              className="max-h-[85vh] w-auto rounded-2xl object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+            <div className="mt-2 flex items-center justify-center gap-1.5 text-xs text-slate-300">
+              <ImageIcon className="h-3.5 w-3.5" />
+              <span>اضغط خارج الصورة للإغلاق</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

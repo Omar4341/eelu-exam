@@ -129,6 +129,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   const isExamScreen = location.pathname.startsWith('/exam/');
   const isAuthScreen = location.pathname === '/login' || location.pathname === '/register';
+  const isTicketsScreen =
+    location.pathname === '/tickets' || location.pathname.startsWith('/tickets/');
   const unreadCount = notifications.filter((n) => !n.isRead).length;
   const openTicketsCount =
     currentUser?.role === 'admin' ? tickets.filter((t) => t.status === 'open').length : 0;
@@ -581,8 +583,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
       </footer>
 
-      {/* Floating Support Pill Button (Bottom-Left — Students & Guests only) */}
-      {currentUser?.role !== 'admin' && (
+      {/* Floating Support Pill Button (Hidden on /tickets and for Admin) */}
+      {!isTicketsScreen && currentUser?.role !== 'admin' && (
         <Link
           to={currentUser ? '/tickets' : '/login'}
           className="touch-target fixed bottom-20 left-4 z-30 flex items-center gap-2.5 rounded-full bg-[#0E64D2] px-5 py-3 text-sm font-bold text-white shadow-[0_10px_25px_rgba(0,100,210,0.42)] transition hover:scale-105 hover:bg-[#0080FF] md:bottom-6 md:left-6"
