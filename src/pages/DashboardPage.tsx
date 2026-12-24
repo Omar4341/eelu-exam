@@ -17,7 +17,7 @@ import {
   BentoDiscussionCapArt,
   BentoNotebooksArt,
   BentoStudentDeskArt,
-  HeroCurvedUnderline,
+  EeluDrawnWordmark,
   HeroIllustrationScene,
 } from '../components/BassthalkArt';
 import { useApp } from '../context/AppContext';
@@ -240,11 +240,8 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
               <div className="text-center lg:text-right">
                 <h1 className="font-heading text-3xl leading-[1.28] font-black text-white sm:text-5xl lg:text-[3.35rem]">
                   <span className="hero-enter-1 block">مرحباً بك في</span>
-                  <span className="hero-enter-2 relative mt-1 inline-block">
-                    <span dir="ltr" className="tracking-wide text-[#FACC15]">
-                      EELU EXAMS
-                    </span>
-                    <HeroCurvedUnderline className="-mt-0.5 lg:mx-0" />
+                  <span className="hero-enter-2 relative mt-2 inline-flex justify-center lg:justify-start">
+                    <EeluDrawnWordmark variant="hero" />
                   </span>
                 </h1>
 

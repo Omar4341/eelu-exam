@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { SiteEntrySplash } from './components/SiteEntrySplash';
 import { AppProvider, useApp } from './context/AppContext';
 import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/AdminPage';
@@ -39,7 +40,7 @@ const AppRoutes: React.FC = () => {
     <Layout>
       <Routes>
         <Route path="/" element={currentUser ? <DashboardPage mode="dashboard" /> : <LandingPage />} />
-        <Route path="/welcome" element={<LandingPage />} />
+        <Route path="/welcome" element={<LandingPage hideHero />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<LoginPage />} />
         {/* Accessible to BOTH Guests (ephemeral practice) and Logged-in Students */}
@@ -88,6 +89,7 @@ const AppRoutes: React.FC = () => {
 export const App: React.FC = () => {
   return (
     <AppProvider>
+      <SiteEntrySplash />
       <BrowserRouter>
         <ScrollToTop />
         <AppRoutes />

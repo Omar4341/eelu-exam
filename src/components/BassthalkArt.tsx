@@ -1,7 +1,141 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+
+const BRAND_STROKES: Array<{
+  id: string;
+  d: string;
+  word: 'eelu' | 'exams';
+  delayMs: number;
+  durationMs: number;
+}> = [
+  // E
+  { id: 'e1-main', d: 'M 18 7 H 6 V 26 H 18', word: 'eelu', delayMs: 50, durationMs: 280 },
+  { id: 'e1-mid', d: 'M 6 16.5 H 16', word: 'eelu', delayMs: 270, durationMs: 120 },
+  // E
+  { id: 'e2-main', d: 'M 37 7 H 25 V 26 H 37', word: 'eelu', delayMs: 340, durationMs: 280 },
+  { id: 'e2-mid', d: 'M 25 16.5 H 35', word: 'eelu', delayMs: 560, durationMs: 120 },
+  // L
+  { id: 'l-main', d: 'M 44 7 V 26 H 55', word: 'eelu', delayMs: 630, durationMs: 220 },
+  // U
+  {
+    id: 'u-main',
+    d: 'M 62 7 V 19.5 C 62 24 65 26.2 69 26.2 C 73 26.2 76 24 76 19.5 V 7',
+    word: 'eelu',
+    delayMs: 790,
+    durationMs: 280,
+  },
+  // E
+  { id: 'e3-main', d: 'M 101 7 H 89 V 26 H 101', word: 'exams', delayMs: 1040, durationMs: 280 },
+  { id: 'e3-mid', d: 'M 89 16.5 H 99', word: 'exams', delayMs: 1260, durationMs: 120 },
+  // X
+  { id: 'x-1', d: 'M 108 7 L 122 26', word: 'exams', delayMs: 1330, durationMs: 160 },
+  { id: 'x-2', d: 'M 122 7 L 108 26', word: 'exams', delayMs: 1450, durationMs: 160 },
+  // A
+  { id: 'a-main', d: 'M 129 26 L 137 7 L 145 26', word: 'exams', delayMs: 1560, durationMs: 240 },
+  { id: 'a-bar', d: 'M 131.6 20 H 142.4', word: 'exams', delayMs: 1750, durationMs: 120 },
+  // M
+  { id: 'm-main', d: 'M 152 26 V 7 L 161 19 L 170 7 V 26', word: 'exams', delayMs: 1820, durationMs: 320 },
+  // S
+  {
+    id: 's-main',
+    d: 'M 190 10.2 C 189.2 7.8 186.8 6.8 183.8 6.8 C 179.8 6.8 177.5 8.8 177.5 11.4 C 177.5 14.3 180.2 15.4 184 16.4 C 188 17.4 191 18.6 191 21.4 C 191 24.2 188.2 26.2 184 26.2 C 180.6 26.2 178.2 25.1 177.2 22.8',
+    word: 'exams',
+    delayMs: 2080,
+    durationMs: 340,
+  },
+];
+
+function useSplashReady(): boolean {
+  const [ready, setReady] = useState<boolean>(() =>
+    Boolean((window as unknown as { __eeluSplashDone?: boolean }).__eeluSplashDone)
+  );
+
+  useEffect(() => {
+    if (ready) return;
+    const onReady = () => setReady(true);
+    window.addEventListener('eelu:splash-done', onReady, { once: true });
+    // Safety fallback if mounted outside splash context
+    const fallback = window.setTimeout(onReady, 4200);
+    return () => {
+      window.removeEventListener('eelu:splash-done', onReady);
+      window.clearTimeout(fallback);
+    };
+  }, [ready]);
+
+  return ready;
+}
 
 /**
- * 1. Official EELU EXAMS Mascot Logo — Clean transparent stacked lockup (no white box)
+ * Reusable SVG Line-Drawing Wordmark for "EELU EXAMS"
+ * Supports both Navbar (blue/navy) and Hero (bold golden yellow) variants.
+ */
+export const EeluDrawnWordmark: React.FC<{
+  variant?: 'navbar' | 'hero';
+  className?: string;
+}> = ({ variant = 'navbar', className = '' }) => {
+  const ready = useSplashReady();
+  const isHero = variant === 'hero';
+  const baseOffsetMs = isHero ? 180 : 0;
+
+  return (
+    <svg
+      viewBox="0 0 198 38"
+      className={`w-auto overflow-visible ${
+        isHero
+          ? 'h-12 drop-shadow-[0_4px_14px_rgba(250,204,21,0.28)] sm:h-16 lg:h-[74px]'
+          : 'h-7'
+      } ${className}`}
+      role="img"
+      aria-label="EELU EXAMS"
+      fill="none"
+    >
+      {BRAND_STROKES.map((s) => (
+        <path
+          key={s.id}
+          d={s.d}
+          pathLength={100}
+          strokeWidth={isHero ? '3.7' : '3.5'}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={`${ready ? 'brand-draw-stroke' : 'opacity-0'} ${
+            isHero
+              ? 'stroke-[#FACC15]'
+              : s.word === 'eelu'
+                ? 'stroke-[#0077ED] dark:stroke-sky-400'
+                : 'stroke-[#0E335D] dark:stroke-white'
+          }`}
+          style={
+            ready
+              ? {
+                  animationDelay: `${s.delayMs + baseOffsetMs}ms`,
+                  animationDuration: `${s.durationMs}ms`,
+                }
+              : undefined
+          }
+        />
+      ))}
+      <path
+        d="M 5 33.8 Q 98 29.2 192 33.2"
+        pathLength={100}
+        strokeWidth={isHero ? '2.8' : '2.3'}
+        strokeLinecap="round"
+        className={`${ready ? 'brand-draw-stroke' : 'opacity-0'} ${
+          isHero ? 'stroke-[#F5B82E]' : 'stroke-[#0080FF] dark:stroke-sky-400'
+        }`}
+        style={
+          ready
+            ? {
+                animationDelay: `${2320 + baseOffsetMs}ms`,
+                animationDuration: '440ms',
+              }
+            : undefined
+        }
+      />
+    </svg>
+  );
+};
+
+/**
+ * 1. Official EELU EXAMS Mascot Logo — Clean transparent lockup with true SVG stroke-drawing wordmark
  */
 export const EeluMascotLogo: React.FC<{
   theme?: 'on-blue' | 'on-light';
@@ -11,6 +145,9 @@ export const EeluMascotLogo: React.FC<{
   if (layout === 'horizontal') {
     const imgSize =
       size === 'lg' ? 'h-12 w-auto' : size === 'sm' ? 'h-9 w-auto' : 'h-11 w-auto';
+    const wordmarkHeight =
+      size === 'lg' ? 'h-8' : size === 'sm' ? 'h-6' : 'h-7';
+
     return (
       <div className="inline-flex items-center gap-2.5 select-none">
         <img
@@ -18,17 +155,7 @@ export const EeluMascotLogo: React.FC<{
           alt="EELU EXAMS Logo"
           className={`${imgSize} shrink-0 object-contain drop-shadow-xs`}
         />
-        <div className="flex flex-col leading-tight text-right">
-          <span
-            dir="ltr"
-            className="font-heading text-base font-black tracking-wide text-[#0855B8] sm:text-[17px] dark:text-sky-400"
-          >
-            EELU EXAMS
-          </span>
-          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-            منصة الامتحانات
-          </span>
-        </div>
+        <EeluDrawnWordmark variant="navbar" className={wordmarkHeight} />
       </div>
     );
   }
@@ -41,10 +168,10 @@ export const EeluMascotLogo: React.FC<{
         : 'h-11 w-auto';
   const textCls =
     size === 'lg'
-      ? 'text-xl font-black'
+      ? 'text-xl font-extrabold'
       : size === 'sm'
-        ? 'text-xs font-black'
-        : 'text-[13px] font-black';
+        ? 'text-xs font-extrabold'
+        : 'text-[14px] font-extrabold';
   const labelColor =
     theme === 'on-blue' ? 'text-white' : 'text-[#0080FF] dark:text-[#48CFFF]';
 
@@ -61,7 +188,7 @@ export const EeluMascotLogo: React.FC<{
       />
       <span
         dir="ltr"
-        className={`-mt-0.5 font-heading tracking-wide ${textCls} ${labelColor}`}
+        className={`-mt-0.5 font-brand tracking-[0.06em] ${textCls} ${labelColor}`}
       >
         EELU EXAMS
       </span>
@@ -335,7 +462,7 @@ export const BentoNotebooksArt: React.FC = () => (
  * 4. Bento Card 4 Illustration: Student Studying at Desk with Laptop, Lamp & Notebook
  */
 export const BentoStudentDeskArt: React.FC = () => (
-  <svg viewBox="0 0 300 240" className="h-full w-full max-h-60 select-none" aria-hidden="true">
+  <svg viewBox="0 0 300 240" className="h-52 w-full max-w-[275px] select-none sm:h-60" aria-hidden="true">
     {/* Drafting geometric lines behind */}
     <polygon points="8,92 62,122 8,122" stroke="#0B3B49" strokeWidth="2" fill="none" />
     {/* Speech bubble */}
@@ -395,7 +522,7 @@ export const BentoStudentDeskArt: React.FC = () => (
  * 5. Bento Card 5 Illustration: Mint Chat Browser Window + Tilted Academic Cap
  */
 export const BentoDiscussionCapArt: React.FC = () => (
-  <svg viewBox="0 0 280 220" className="h-full w-full max-h-56 select-none" aria-hidden="true">
+  <svg viewBox="0 0 280 220" className="h-48 w-full max-w-[260px] select-none sm:h-56" aria-hidden="true">
     {/* Browser Window Bubble */}
     <rect x="0" y="28" width="214" height="148" rx="20" fill="#7CE3AE" />
     <path d="M126 175 L154 206 L162 175 Z" fill="#7CE3AE" />
@@ -470,24 +597,32 @@ export const SubjectPickerArt: React.FC = () => (
  * 7. Split-Screen Login Illustration (3D Keyhole Portal with Clouds + Hot-Air-Balloon Key)
  */
 export const LoginKeyholeArt: React.FC = () => (
-  <svg viewBox="0 0 520 500" className="w-full max-w-md select-none" aria-hidden="true">
-    {/* Subtle deep-blue floating clouds */}
+  <svg viewBox="0 0 520 500" className="w-full max-w-md overflow-visible select-none" aria-hidden="true">
+    {/* Subtle deep-blue floating clouds (parallax drift) */}
     <path
       d="M72 138 H112 C112 127 98 122 92 129 C87 120 72 124 72 138 Z"
       fill="#055AC2"
+      className="login-cloud-slow"
     />
     <path
       d="M210 162 H268 C268 148 250 142 242 150 C235 136 210 142 210 162 Z"
       fill="#38A3FF"
       opacity="0.7"
+      className="login-cloud-med"
     />
     <path
       d="M142 204 H196 C196 192 180 186 172 194 C165 182 142 188 142 204 Z"
       fill="#055AC2"
+      className="login-cloud-fast"
     />
 
+    {/* Subtle Twinkling Sky Sparkles */}
+    <circle cx="236" cy="96" r="3.5" fill="#D6F3FF" className="login-sparkle-1" />
+    <circle cx="468" cy="112" r="4" fill="#B5ECFF" className="login-sparkle-2" />
+    <circle cx="252" cy="276" r="3" fill="#FFFFFF" className="login-sparkle-3" />
+
     {/* 3D Extruded Keyhole Portal */}
-    <g transform="translate(274, 68)">
+    <g transform="translate(274, 68)" className="login-portal-float">
       {/* 3D Depth Shadow Side */}
       <path
         d="M84 0 C38 0 4 36 4 80 C4 106 17 129 37 143 L4 248 H144 L112 143 C132 129 144 106 144 80 C144 36 114 0 84 0 Z"
@@ -498,39 +633,46 @@ export const LoginKeyholeArt: React.FC = () => (
         d="M108 0 C64 0 30 36 30 80 C30 106 43 129 63 143 L30 248 H186 L153 143 C173 129 186 106 186 80 C186 36 152 0 108 0 Z"
         fill="#FFFFFF"
       />
-      {/* Clouds inside & overlapping keyhole */}
+      {/* Clouds drifting gently across the keyhole */}
       <path
         d="M66 56 H148 C148 38 124 30 114 42 C104 24 66 32 66 56 Z"
         fill="#B5ECFF"
+        className="login-portal-cloud-1"
       />
       <path
         d="M126 172 H178 C178 158 160 152 152 160 C145 148 126 154 126 172 Z"
         fill="#83E2FF"
+        className="login-portal-cloud-2"
       />
       <path
         d="M10 222 H122 C122 198 92 188 78 202 C65 180 10 190 10 222 Z"
         fill="#B5ECFF"
+        className="login-portal-cloud-3"
       />
     </g>
 
     {/* Giant 3D Floating Key Balloon Carrying Study Crate */}
     <g transform="translate(18, 224)">
-      {/* Suspension ropes */}
-      <line x1="28" y1="92" x2="48" y2="206" stroke="#E0F2FE" strokeWidth="2" />
-      <line x1="58" y1="94" x2="62" y2="206" stroke="#E0F2FE" strokeWidth="2" />
-      <line x1="150" y1="80" x2="128" y2="206" stroke="#E0F2FE" strokeWidth="2" />
-      <line x1="184" y1="80" x2="144" y2="206" stroke="#E0F2FE" strokeWidth="2" />
+      <g className="login-key-balloon">
+        {/* Pendulum Ropes + Suspended Crate */}
+        <g className="login-crate-sway" style={{ transformOrigin: '104px 86px' }}>
+          <line x1="28" y1="92" x2="48" y2="206" stroke="#E0F2FE" strokeWidth="2" />
+          <line x1="58" y1="94" x2="62" y2="206" stroke="#E0F2FE" strokeWidth="2" />
+          <line x1="150" y1="80" x2="128" y2="206" stroke="#E0F2FE" strokeWidth="2" />
+          <line x1="184" y1="80" x2="144" y2="206" stroke="#E0F2FE" strokeWidth="2" />
 
-      {/* 3D Pastel Key */}
-      <circle cx="46" cy="52" r="46" fill="#D6F3FF" />
-      <circle cx="46" cy="52" r="18" fill="#0080FF" />
-      <rect x="84" y="36" width="116" height="28" rx="8" fill="#BCE6FF" />
-      <rect x="144" y="60" width="20" height="26" rx="5" fill="#9BD7FF" />
-      <rect x="176" y="60" width="22" height="32" rx="5" fill="#BCE6FF" />
+          {/* Suspended Crate */}
+          <rect x="42" y="204" width="26" height="54" rx="3" fill="#074B9F" />
+          <rect x="68" y="204" width="84" height="54" rx="3" fill="#B5ECFF" />
+        </g>
 
-      {/* Suspended Crate */}
-      <rect x="42" y="204" width="26" height="54" rx="3" fill="#074B9F" />
-      <rect x="68" y="204" width="84" height="54" rx="3" fill="#B5ECFF" />
+        {/* 3D Pastel Key */}
+        <circle cx="46" cy="52" r="46" fill="#D6F3FF" />
+        <circle cx="46" cy="52" r="18" fill="#0080FF" />
+        <rect x="84" y="36" width="116" height="28" rx="8" fill="#BCE6FF" />
+        <rect x="144" y="60" width="20" height="26" rx="5" fill="#9BD7FF" />
+        <rect x="176" y="60" width="22" height="32" rx="5" fill="#BCE6FF" />
+      </g>
     </g>
   </svg>
 );
@@ -539,7 +681,7 @@ export const LoginKeyholeArt: React.FC = () => (
  * 7. Bento Card 1 Vector: Select Year & Subject Folder Stack
  */
 export const BentoSelectYearArt: React.FC = () => (
-  <svg viewBox="0 0 210 175" className="h-36 w-full max-w-[195px] select-none" fill="none" aria-hidden="true">
+  <svg viewBox="0 0 210 175" className="h-48 w-full max-w-[245px] select-none sm:h-52" fill="none" aria-hidden="true">
     {/* Floating Graduation Cap */}
     <g transform="translate(112, 12) rotate(12)">
       <polygon points="34,0 68,14 34,28 0,14" fill="#0E335D" />
@@ -570,7 +712,7 @@ export const BentoSelectYearArt: React.FC = () => (
  * 8. Bento Card 2 Vector: Exams + Optional Videos & PDF Summaries
  */
 export const BentoExamsLibraryArt: React.FC = () => (
-  <svg viewBox="0 0 215 175" className="h-36 w-full max-w-[205px] select-none" fill="none" aria-hidden="true">
+  <svg viewBox="0 0 215 175" className="h-48 w-full max-w-[250px] select-none sm:h-52" fill="none" aria-hidden="true">
     {/* Exam Paper Sheet */}
     <rect x="52" y="24" width="112" height="138" rx="16" fill="#FFFFFF" stroke="#0E335D" strokeWidth="2.5" />
     <rect x="70" y="44" width="54" height="8" rx="4" fill="#0080FF" />

@@ -216,6 +216,7 @@ interface AppContextValue {
   replyToTicket: (data: ReplyTicketInput) => Promise<ReplyTicketResult>;
   setTicketStatus: (ticketId: string, status: 'open' | 'closed') => Promise<SetTicketStatusResult>;
   getTicketAttachmentUrl: (attachmentId: string) => Promise<string | null>;
+  markNotificationRead: (notificationId: string) => void;
   markAllNotificationsRead: () => void;
   resetDemoData: () => void;
 }
@@ -1370,6 +1371,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
+  const markNotificationRead = useCallback(
+    (notificationId: string) => {
+      const uid = stateRef.current.currentUserId;
+      if (!uid) return;
+      commitState((prev) => ({
+        ...prev,
+        notifications: prev.notifications.map((n) =>
+          n.id === notificationId && n.userId === uid ? { ...n, isRead: true } : n
+        ),
+      }));
+    },
+    [commitState]
+  );
+
   const markAllNotificationsRead = useCallback(() => {
     const uid = stateRef.current.currentUserId;
     if (!uid) return;
@@ -1393,7 +1408,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     darkMode: state.darkMode,
     searchQuery,
     setSearchQuery,
-    toggleDarkMode: () => commitState((p) => ({ ...p, darkMode: !p.darkMode })),
+    toggleDarkMode: () =>
+      commitState((p) => {
+        const nextDark = !p.darkMode;
+        const root = document.documentElement;
+        root.classList.toggle('dark', nextDark);
+        root.style.colorScheme = nextDark ? 'dark' : 'light';
+        return { ...p, darkMode: nextDark };
+      }),
     users: state.users,
     folders: state.folders,
     resources: state.resources,
@@ -1442,6 +1464,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     replyToTicket,
     setTicketStatus,
     getTicketAttachmentUrl,
+    markNotificationRead,
     markAllNotificationsRead,
     resetDemoData,
   };

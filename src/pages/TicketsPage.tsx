@@ -7,7 +7,9 @@ import {
   Headset,
   Image as ImageIcon,
   Lock,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Paperclip,
   Plus,
   RotateCcw,
@@ -106,6 +108,7 @@ export const TicketsPage: React.FC = () => {
   const [filteredList, setFilteredList] = useState<TicketListItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileShowChat, setMobileShowChat] = useState(false);
+  const [chatFullscreen, setChatFullscreen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [togglingStatus, setTogglingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -193,6 +196,23 @@ export const TicketsPage: React.FC = () => {
     }
     prevMsgCountRef.current = { ticketId, count: activeMessageCount };
   }, [selectedTicket?.id, activeMessageCount, scrollMessagesToBottom]);
+
+  // Lock page scroll & allow Esc to exit fullscreen chat mode
+  useEffect(() => {
+    if (!chatFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !lightboxUrl) {
+        setChatFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [chatFullscreen, lightboxUrl]);
 
   // Auto-resize reply textarea cleanly up to 112px
   useEffect(() => {
@@ -318,7 +338,7 @@ export const TicketsPage: React.FC = () => {
     <div
       dir="rtl"
       className={`mx-auto w-full max-w-7xl overflow-x-hidden px-3 sm:px-6 ${
-        mobileShowChat ? 'pt-3 pb-3 lg:pt-5 lg:pb-6' : 'pt-5 pb-8'
+        mobileShowChat ? 'pt-3 pb-3 lg:pt-4 lg:pb-4' : 'pt-4 pb-6'
       }`}
     >
       {/* Migration Warning Banner (if backup failed due to full localStorage) */}
@@ -331,7 +351,7 @@ export const TicketsPage: React.FC = () => {
 
       {/* Top Page Header (Hidden on Mobile while viewing an open chat so conversation fits 100% of screen) */}
       <div
-        className={`mb-5 flex-wrap items-center justify-between gap-4 ${
+        className={`mb-4 flex-wrap items-center justify-between gap-4 ${
           mobileShowChat ? 'hidden lg:flex' : 'flex'
         }`}
       >
@@ -362,7 +382,7 @@ export const TicketsPage: React.FC = () => {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* RIGHT PANE (~33%): Search, Filter Tabs, Ticket List */}
         <aside
-          className={`flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-4 lg:h-[calc(100dvh-196px)] lg:min-h-[540px] lg:max-h-[820px] dark:border-slate-800 dark:bg-[#0E1627] ${
+          className={`flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-4 lg:h-[calc(100dvh-184px)] lg:min-h-[420px] lg:max-h-[780px] dark:border-slate-800 dark:bg-[#0E1627] ${
             mobileShowChat ? 'hidden lg:flex' : 'flex'
           }`}
         >
@@ -424,7 +444,7 @@ export const TicketsPage: React.FC = () => {
           </div>
 
           {/* Scrollable Tickets List (Natural scroll on mobile, contained thin scrollbar on desktop) */}
-          <div className="tickets-scroll flex-1 space-y-2.5 p-3 lg:overflow-y-auto">
+          <div className="tickets-scroll min-h-0 flex-1 space-y-2.5 p-3 lg:overflow-y-auto">
             {filteredList.length === 0 ? (
               <div className="flex h-52 flex-col items-center justify-center px-4 text-center">
                 <MessageSquare className="h-9 w-9 text-slate-300 dark:text-slate-700" />
@@ -505,9 +525,13 @@ export const TicketsPage: React.FC = () => {
 
         {/* LEFT PANE (~67%): Conversation Card (Header + Messages + Sticky Reply Box STRICTLY INSIDE CARD) */}
         <section
-          className={`flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-8 lg:h-[calc(100dvh-196px)] lg:min-h-[540px] lg:max-h-[820px] dark:border-slate-800 dark:bg-[#0E1627] ${
-            mobileShowChat ? 'flex h-[calc(100dvh-164px)] min-h-[430px]' : 'hidden lg:flex'
-          }`}
+          className={
+            chatFullscreen
+              ? 'fixed inset-0 z-50 flex h-dvh w-screen flex-col overflow-hidden bg-white dark:bg-[#0B1220]'
+              : `flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-8 lg:h-[calc(100dvh-184px)] lg:min-h-[420px] lg:max-h-[780px] dark:border-slate-800 dark:bg-[#0E1627] ${
+                  mobileShowChat ? 'flex h-[calc(100dvh-164px)] min-h-[420px]' : 'hidden lg:flex'
+                }`
+          }
         >
           {selectedTicket ? (
             <>
@@ -517,9 +541,14 @@ export const TicketsPage: React.FC = () => {
                   {/* Mobile Back Button */}
                   <button
                     type="button"
-                    onClick={() => setMobileShowChat(false)}
+                    onClick={() => {
+                      setChatFullscreen(false);
+                      setMobileShowChat(false);
+                    }}
                     aria-label="العودة لقائمة التذاكر"
-                    className="touch-target flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 lg:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    className={`touch-target flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 ${
+                      chatFullscreen ? 'hidden' : 'lg:hidden'
+                    }`}
                   >
                     <ArrowRight className="h-4 w-4" />
                   </button>
@@ -567,6 +596,30 @@ export const TicketsPage: React.FC = () => {
                     {STATUS_META[selectedTicket.status].label}
                   </span>
 
+                  <button
+                    type="button"
+                    onClick={() => setChatFullscreen((v) => !v)}
+                    title={chatFullscreen ? 'تصغير الشات (Esc)' : 'تكبير الشات بملء الشاشة'}
+                    aria-label={chatFullscreen ? 'تصغير الشات' : 'تكبير الشات'}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-extrabold transition ${
+                      chatFullscreen
+                        ? 'border-sky-300 bg-[#0080FF] text-white hover:bg-[#0861C5] dark:border-sky-500/40 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-[#0080FF] hover:text-[#0080FF] dark:border-slate-700 dark:bg-[#19263F] dark:text-slate-200 dark:hover:border-sky-400 dark:hover:text-sky-300'
+                    }`}
+                  >
+                    {chatFullscreen ? (
+                      <>
+                        <Minimize2 className="h-3.5 w-3.5" />
+                        <span>تصغير</span>
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="h-3.5 w-3.5" />
+                        <span>تكبير الشات</span>
+                      </>
+                    )}
+                  </button>
+
                   {isAdmin &&
                     (selectedTicket.status === 'closed' ? (
                       <button
@@ -604,7 +657,7 @@ export const TicketsPage: React.FC = () => {
                 <div
                   ref={messagesContainerRef}
                   onScroll={handleMessagesScroll}
-                  className="tickets-scroll flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6"
+                  className="tickets-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6"
                 >
                 {selectedTicket.messages.map((msg, idx) => {
                   const prevMsg = idx > 0 ? selectedTicket.messages[idx - 1] : null;
@@ -835,7 +888,7 @@ export const TicketsPage: React.FC = () => {
       {/* Image Lightbox Modal */}
       {lightboxUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/85 p-4"
           onClick={() => setLightboxUrl(null)}
         >
           <div className="relative max-h-[90vh] max-w-4xl">

@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Bell,
   BookOpen,
+  CheckCheck,
   ClipboardCheck,
   GraduationCap,
   Home,
@@ -18,14 +20,15 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { AcademicBackdrop } from './AcademicBackdrop';
 import { EeluMascotLogo } from './BassthalkArt';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
 
-const ThemePillToggle: React.FC<{ darkMode: boolean; onToggle: () => void }> = ({
-  darkMode,
-  onToggle,
-}) => (
+const ThemePillToggle: React.FC<{
+  darkMode: boolean;
+  onToggle: (e: React.MouseEvent<HTMLButtonElement>) => void;
+}> = ({ darkMode, onToggle }) => (
   <button
     type="button"
     role="switch"
@@ -34,15 +37,15 @@ const ThemePillToggle: React.FC<{ darkMode: boolean; onToggle: () => void }> = (
     title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
     aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
     dir="ltr"
-    className="relative inline-flex h-8 w-[62px] shrink-0 cursor-pointer items-center rounded-full border border-slate-200/90 bg-slate-100/95 p-1 shadow-inner transition-colors duration-300 hover:border-blue-300 focus:outline-none focus:ring-2 focus:ring-[#0080FF]/35 dark:border-slate-700 dark:bg-slate-800/90 dark:hover:border-sky-500/50"
+    className="relative inline-flex h-10 w-[76px] shrink-0 cursor-pointer items-center rounded-full border border-[#a9cde9] bg-sky-100/95 p-1 shadow-inner transition-[background-color,border-color,box-shadow] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[#0080FF] hover:shadow-[0_0_0_3px_rgba(0,128,255,0.12)] focus:outline-none focus:ring-2 focus:ring-[#0080FF]/40 active:scale-[0.97] dark:border-sky-500/35 dark:bg-[#131F38] dark:hover:border-sky-400/70"
   >
-    {/* Background Icons (Sun left, Moon+Star right) */}
-    <span className="pointer-events-none flex w-full items-center justify-between px-1">
+    {/* Background Track Icons (Sun left, Moon+Star right) */}
+    <span className="pointer-events-none flex w-full items-center justify-between px-1.5">
       {/* Sun Icon */}
       <svg
         viewBox="0 0 24 24"
-        className={`h-4 w-4 transition-colors duration-300 ${
-          !darkMode ? 'opacity-0' : 'text-slate-400'
+        className={`h-[18px] w-[18px] transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          !darkMode ? 'scale-75 opacity-0' : 'scale-100 text-slate-400 opacity-85'
         }`}
         fill="none"
         aria-hidden="true"
@@ -59,8 +62,8 @@ const ThemePillToggle: React.FC<{ darkMode: boolean; onToggle: () => void }> = (
       {/* Crescent Moon + 4-Point Sparkle Star */}
       <svg
         viewBox="0 0 24 24"
-        className={`h-4 w-4 transition-colors duration-300 ${
-          darkMode ? 'opacity-0' : 'text-slate-400'
+        className={`h-[18px] w-[18px] transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          darkMode ? 'scale-75 opacity-0' : 'scale-100 text-sky-700/65 opacity-90'
         }`}
         fill="none"
         aria-hidden="true"
@@ -76,34 +79,48 @@ const ThemePillToggle: React.FC<{ darkMode: boolean; onToggle: () => void }> = (
       </svg>
     </span>
 
-    {/* Sliding Circular Thumb */}
+    {/* Larger Sliding Circular Thumb with Crossfading & Rotating Sun/Moon */}
     <span
-      className={`pointer-events-none absolute top-1 left-1 flex h-6 w-6 items-center justify-center rounded-full bg-white text-[#1E293B] shadow-md transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        darkMode ? 'translate-x-[30px]' : 'translate-x-0'
+      className={`pointer-events-none absolute top-1 left-1 flex h-8 w-8 items-center justify-center rounded-full bg-white shadow-[0_4px_12px_rgba(14,51,93,0.22)] transition-transform duration-500 ease-[cubic-bezier(0.34,1.28,0.64,1)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
+        darkMode ? 'translate-x-[36px]' : 'translate-x-0'
       }`}
     >
-      {darkMode ? (
-        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-[#0E335D]" fill="none" aria-hidden="true">
-          <path
-            d="M19.5 14.2A7.2 7.2 0 0 1 9.8 4.5a7.2 7.2 0 1 0 9.7 9.7Z"
-            fill="currentColor"
-          />
-          <path
-            d="M17.5 4.2l.65 1.85 1.85.65-1.85.65-.65 1.85-.65-1.85L15 6.7l1.85-.65.65-1.85Z"
-            fill="currentColor"
-          />
-        </svg>
-      ) : (
-        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-[#F59E0B]" fill="none" aria-hidden="true">
-          <circle cx="12" cy="12" r="4" fill="currentColor" />
-          <path
-            d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"
-            stroke="currentColor"
-            strokeWidth="2.1"
-            strokeLinecap="round"
-          />
-        </svg>
-      )}
+      {/* Moon inside thumb */}
+      <svg
+        viewBox="0 0 24 24"
+        className={`absolute h-[18px] w-[18px] text-[#0E335D] transition-all duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          darkMode ? 'scale-100 rotate-0 opacity-100' : 'scale-50 -rotate-90 opacity-0'
+        }`}
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M19.5 14.2A7.2 7.2 0 0 1 9.8 4.5a7.2 7.2 0 1 0 9.7 9.7Z"
+          fill="currentColor"
+        />
+        <path
+          d="M17.5 4.2l.65 1.85 1.85.65-1.85.65-.65 1.85-.65-1.85L15 6.7l1.85-.65.65-1.85Z"
+          fill="currentColor"
+        />
+      </svg>
+
+      {/* Sun inside thumb */}
+      <svg
+        viewBox="0 0 24 24"
+        className={`absolute h-[18px] w-[18px] text-[#F59E0B] transition-all duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          darkMode ? 'scale-50 rotate-90 opacity-0' : 'scale-100 rotate-0 opacity-100'
+        }`}
+        fill="none"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="4.2" fill="currentColor" />
+        <path
+          d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"
+          stroke="currentColor"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+        />
+      </svg>
     </span>
   </button>
 );
@@ -116,6 +133,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     announcement,
     tickets,
     notifications,
+    markNotificationRead,
     markAllNotificationsRead,
     signOut,
     signInAsDemo,
@@ -126,6 +144,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [dismissedAt, setDismissedAt] = useState<string | null>(null);
+  const notifContainerRef = useRef<HTMLDivElement | null>(null);
+  const profileContainerRef = useRef<HTMLDivElement | null>(null);
+  const desktopNavRef = useRef<HTMLElement | null>(null);
+  const [navIndicator, setNavIndicator] = useState<{
+    left: number;
+    width: number;
+    visible: boolean;
+    animated: boolean;
+  }>({ left: 0, width: 0, visible: false, animated: false });
 
   const isExamScreen = location.pathname.startsWith('/exam/');
   const isAuthScreen = location.pathname === '/login' || location.pathname === '/register';
@@ -151,6 +178,62 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  useEffect(() => {
+    if (!notifOpen && !profileMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (notifOpen && notifContainerRef.current && !notifContainerRef.current.contains(target)) {
+        setNotifOpen(false);
+      }
+      if (
+        profileMenuOpen &&
+        profileContainerRef.current &&
+        !profileContainerRef.current.contains(target)
+      ) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setNotifOpen(false);
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [notifOpen, profileMenuOpen]);
+
+  // Smoothly slide active navbar indicator pill & underline between links
+  useLayoutEffect(() => {
+    const navEl = desktopNavRef.current;
+    if (!navEl) return;
+
+    const updateIndicator = (shouldAnimate: boolean) => {
+      const activeLink = navEl.querySelector<HTMLElement>('a[data-nav-tab="true"][aria-current="page"]');
+      if (!activeLink) {
+        setNavIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        return;
+      }
+      const navRect = navEl.getBoundingClientRect();
+      const linkRect = activeLink.getBoundingClientRect();
+      setNavIndicator((prev) => ({
+        left: linkRect.left - navRect.left,
+        width: linkRect.width,
+        visible: true,
+        animated: shouldAnimate && prev.visible,
+      }));
+    };
+
+    updateIndicator(true);
+    const onResize = () => updateIndicator(false);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [location.pathname, currentUser?.userId, openTicketsCount]);
+
   const navItems: Array<{
     to: string;
     label: string;
@@ -174,18 +257,62 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         { to: '/subjects', label: 'المواد والامتحانات', icon: BookOpen },
       ];
 
+  const handleThemeToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+    };
+
+    if (prefersReduced || typeof doc.startViewTransition !== 'function') {
+      document.documentElement.classList.add('theme-switching');
+      toggleDarkMode();
+      window.setTimeout(() => document.documentElement.classList.remove('theme-switching'), 450);
+      return;
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const maxRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+
+    const transition = doc.startViewTransition(() => {
+      flushSync(() => {
+        toggleDarkMode();
+      });
+    });
+
+    void transition.ready.then(() => {
+      document.documentElement.animate(
+        {
+          clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${maxRadius}px at ${x}px ${y}px)`],
+        },
+        {
+          duration: 540,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          pseudoElement: '::view-transition-new(root)',
+        }
+      );
+    });
+  };
+
   if (isExamScreen || isAuthScreen) {
     return <main className="min-h-screen">{children}</main>;
   }
 
   return (
-    <div className="flex min-h-screen flex-col pb-20 md:pb-0">
+    <div className="relative flex min-h-screen flex-col pb-20 md:pb-0">
+      {/* Subtle Animated Academic Knowledge Background */}
+      <AcademicBackdrop />
+
       {/* Fixed Full-Width Frosted Glass Navbar (Calm, Zero-Jitter, Light & Dark) */}
       <header
-        className={`fixed top-0 right-0 left-0 z-40 border-b backdrop-blur-2xl transition-shadow duration-300 ${
+        className={`fixed top-0 right-0 left-0 z-40 border-b backdrop-blur-md transition-shadow duration-300 ${
           isScrolled
-            ? 'border-slate-200/85 bg-white/88 shadow-[0_14px_34px_-16px_rgba(14,51,93,0.18)] dark:border-slate-800/90 dark:bg-[#0B1324]/88 dark:shadow-[0_16px_38px_-14px_rgba(0,0,0,0.6)]'
-            : 'border-slate-200/60 bg-white/82 shadow-[0_4px_20px_-14px_rgba(14,51,93,0.09)] dark:border-slate-800/60 dark:bg-[#0B1324]/80'
+            ? 'border-[#b9d7ee]/90 bg-[#e6f3fc]/92 shadow-[0_14px_34px_-16px_rgba(14,51,93,0.18)] dark:border-slate-800/90 dark:bg-[#0B1324]/90 dark:shadow-[0_16px_38px_-14px_rgba(0,0,0,0.6)]'
+            : 'border-[#b9d7ee]/70 bg-[#e6f3fc]/86 shadow-[0_4px_20px_-14px_rgba(14,51,93,0.09)] dark:border-slate-800/60 dark:bg-[#0B1324]/84'
         }`}
       >
         <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8 md:grid md:grid-cols-[1fr_auto_1fr]">
@@ -196,18 +323,39 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </Link>
           </div>
 
-          {/* Center Nav Links (Desktop — Clean Editorial Text Links) */}
-          <nav className="hidden items-center gap-1 md:flex md:justify-self-center" aria-label="التنقل الرئيسي">
+          {/* Center Nav Links (Desktop — Gliding Active Pill & Underline) */}
+          <nav
+            ref={desktopNavRef}
+            className="relative hidden items-center gap-1 md:flex md:justify-self-center"
+            aria-label="التنقل الرئيسي"
+          >
+            {/* Gliding Active Highlight Pill + Bottom Bar */}
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute top-0 bottom-0 left-0 rounded-xl bg-[#0080FF]/10 dark:bg-sky-400/12 ${
+                navIndicator.animated
+                  ? 'transition-[transform,width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+                  : 'transition-opacity duration-200'
+              } ${navIndicator.visible ? 'opacity-100' : 'opacity-0'}`}
+              style={{
+                width: `${navIndicator.width}px`,
+                transform: `translate3d(${navIndicator.left}px, 0, 0)`,
+              }}
+            >
+              <span className="absolute inset-x-3 bottom-0.5 h-[2.5px] rounded-full bg-[#0080FF] shadow-[0_0_10px_rgba(0,128,255,0.45)] dark:bg-sky-400 dark:shadow-[0_0_10px_rgba(56,189,248,0.5)]" />
+            </span>
+
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
+                data-nav-tab="true"
                 className={({ isActive }) =>
-                  `relative inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm transition-all duration-200 ${
+                  `relative z-10 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-bold transition-colors duration-200 active:scale-[0.97] ${
                     isActive
-                      ? 'font-extrabold text-[#0080FF] after:absolute after:inset-x-3 after:bottom-0.5 after:h-[2.5px] after:rounded-full after:bg-[#0080FF] dark:text-sky-400 dark:after:bg-sky-400'
-                      : 'font-bold text-slate-700 hover:scale-[1.03] hover:text-[#0080FF] dark:text-slate-200 dark:hover:text-sky-400'
+                      ? 'text-[#0080FF] dark:text-sky-400'
+                      : 'text-slate-700 hover:text-[#0080FF] dark:text-slate-200 dark:hover:text-sky-400'
                   }`
                 }
               >
@@ -222,11 +370,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             {currentUser && (
               <NavLink
                 to="/welcome"
+                data-nav-tab="true"
                 className={({ isActive }) =>
-                  `relative inline-flex items-center rounded-xl px-3.5 py-2 text-sm transition-all duration-200 ${
+                  `relative z-10 inline-flex items-center rounded-xl px-3.5 py-2 text-sm font-bold transition-colors duration-200 active:scale-[0.97] ${
                     isActive
-                      ? 'font-extrabold text-[#0080FF] after:absolute after:inset-x-3 after:bottom-0.5 after:h-[2.5px] after:rounded-full after:bg-[#0080FF] dark:text-sky-400 dark:after:bg-sky-400'
-                      : 'font-bold text-slate-600 hover:scale-[1.03] hover:text-[#0080FF] dark:text-slate-300 dark:hover:text-sky-400'
+                      ? 'text-[#0080FF] dark:text-sky-400'
+                      : 'text-slate-600 hover:text-[#0080FF] dark:text-slate-300 dark:hover:text-sky-400'
                   }`
                 }
               >
@@ -252,7 +401,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
           {/* Left (RTL End): Theme Toggle + Auth Buttons OR Notifications + User Pill */}
           <div className="flex items-center gap-2 sm:gap-2.5 md:justify-self-end">
-            <ThemePillToggle darkMode={darkMode} onToggle={toggleDarkMode} />
+            <ThemePillToggle darkMode={darkMode} onToggle={handleThemeToggle} />
 
             {!currentUser ? (
               <div className="flex items-center gap-2">
@@ -272,7 +421,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             ) : (
               <div className="flex items-center gap-2">
                 {/* Notifications */}
-                <div className="relative">
+                <div className="relative" ref={notifContainerRef}>
                   <button
                     type="button"
                     onClick={() => {
@@ -293,12 +442,14 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   {notifOpen && (
                     <div className="absolute left-0 mt-2.5 w-80 rounded-2xl border border-slate-200 bg-white p-3 text-slate-800 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
                       <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
-                        <span className="font-heading text-sm font-bold">الإشعارات</span>
+                        <span className="font-heading text-sm font-bold">
+                          الإشعارات{unreadCount > 0 ? ` (${unreadCount})` : ''}
+                        </span>
                         {unreadCount > 0 && (
                           <button
                             type="button"
                             onClick={markAllNotificationsRead}
-                            className="text-xs font-bold text-[#0080FF] hover:underline"
+                            className="text-xs font-bold text-[#0080FF] hover:underline dark:text-sky-400"
                           >
                             تحديد الكل كمقروء
                           </button>
@@ -313,17 +464,37 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                               key={n.id}
                               type="button"
                               onClick={() => {
+                                if (!n.isRead) {
+                                  markNotificationRead(n.id);
+                                }
                                 setNotifOpen(false);
                                 if (n.link) navigate(n.link);
                               }}
-                              className={`block w-full rounded-xl p-2.5 text-right text-xs transition ${
+                              className={`block w-full rounded-xl border p-2.5 text-right text-xs transition ${
                                 n.isRead
-                                  ? 'bg-slate-50 dark:bg-slate-800/50'
-                                  : 'bg-blue-50 font-semibold dark:bg-blue-950/50'
+                                  ? 'border-slate-200/70 bg-slate-50/75 opacity-80 hover:opacity-100 dark:border-slate-800 dark:bg-slate-800/45'
+                                  : 'border-blue-200/90 bg-blue-50/90 font-semibold hover:bg-blue-100/70 dark:border-sky-500/35 dark:bg-sky-500/12 dark:hover:bg-sky-500/20'
                               }`}
                             >
-                              <div className="font-bold text-slate-900 dark:text-white">{n.title}</div>
-                              <div className="mt-0.5 text-slate-600 dark:text-slate-300">{n.body}</div>
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+                                  {!n.isRead && (
+                                    <span className="h-2 w-2 shrink-0 rounded-full bg-[#0080FF] dark:bg-sky-400" />
+                                  )}
+                                  <span>{n.title}</span>
+                                </div>
+                                {n.isRead ? (
+                                  <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                    <CheckCheck className="h-3.5 w-3.5" />
+                                    مقروء
+                                  </span>
+                                ) : (
+                                  <span className="shrink-0 rounded-full bg-[#0080FF]/12 px-1.5 py-0.5 text-[10px] font-extrabold text-[#0080FF] dark:bg-sky-400/20 dark:text-sky-300">
+                                    جديد
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-1 text-slate-600 dark:text-slate-300">{n.body}</div>
                             </button>
                           ))}
                         </div>
@@ -333,7 +504,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 </div>
 
                 {/* User Pill */}
-                <div className="relative">
+                <div className="relative" ref={profileContainerRef}>
                   <button
                     type="button"
                     onClick={() => {
@@ -518,11 +689,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         );
       })()}
 
-      {/* Main Content */}
-      <main className="flex-1">{children}</main>
+      {/* Main Content (Smooth Route Entrance) */}
+      <main className="relative z-10 flex-1">
+        <div key={location.pathname} className="page-route-enter">
+          {children}
+        </div>
+      </main>
 
       {/* Clean Footer */}
-      <footer className="mt-16 border-t border-slate-200/80 bg-white px-6 pt-12 pb-24 md:px-14 md:pb-12 dark:border-slate-800 dark:bg-[#0D1526]">
+      <footer className="relative z-10 mt-16 border-t border-[#b2d2ec] bg-[#cde5f7] px-6 pt-12 pb-24 md:px-14 md:pb-12 dark:border-slate-800 dark:bg-[#0D1526]">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-10 md:flex-row md:items-center">
           <div className="space-y-4 md:w-1/2">
             <EeluMascotLogo theme="on-light" size="lg" />
@@ -602,7 +777,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {currentUser && (
         <nav
           aria-label="التنقل السفلي للموبايل"
-          className="fixed right-0 bottom-0 left-0 z-40 flex items-center justify-around border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-900/95"
+          className="fixed right-0 bottom-0 left-0 z-40 flex items-center justify-around border-t border-[#b9d7ee] bg-[#e6f3fc]/95 px-2 py-1.5 backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-900/95"
         >
           {navItems.map((item) => {
             const Icon = item.icon;

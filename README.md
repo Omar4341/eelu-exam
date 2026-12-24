@@ -10,9 +10,9 @@
 
 | الطبقة | التقنية |
 | --- | --- |
-| الواجهة الأمامية | React 19 + Vite 6 + TypeScript + Tailwind CSS v4 (أنيميشن CSS فقط) |
+| الواجهة الأمامية | React 19 + Vite 6 + TypeScript + Tailwind CSS v4 + GSAP (لانترو الماسكوت) + أنيميشن CSS/SVG |
 | المعادلات والأكواد | KaTeX للمعادلات الرياضية + كتل كود LTR |
-| الأيقونات | Lucide React + رسوم فيكتور SVG مخصصة (`BassthalkArt.tsx`) |
+| الأيقونات | Lucide React + رسوم فيكتور SVG مخصصة (`BassthalkArt.tsx`، `AcademicBackdrop.tsx`) |
 | قاعدة البيانات والدخول | Supabase (Postgres + RLS + Google/Email Auth + Storage + RPCs) |
 | الوضع التجريبي المحلي | محرك حالة محلي في `AppContext.tsx` يعمل فوراً بدون إعداد سيرفر (يتحول لـ Supabase عند إضافة مفاتيح `.env`) |
 | الاختبارات | Vitest لمنطق التصحيح والمزامنة (`tests/grading.test.ts`) |
@@ -155,8 +155,11 @@ eelu-exam/
 │   │   ├── supabase.ts                  # تهيئة عميل Supabase (يفعّل تلقائياً مع .env)
 │   │   └── translate.ts                 # ترجمة فورية للأسئلة والشرح
 │   ├── components/
-│   │   ├── Layout.tsx                   # الهيدر العائم، زر Dark/Light، شريط التنبيهات، والفوتر
-│   │   ├── BassthalkArt.tsx             # اللوجو ورسوم الـ SVG الفيكتور
+│   │   ├── Layout.tsx                   # الهيدر العائم، مؤشر التنقل الانزلاقي، زرار Dark/Light بالموجة الدائرية، الإشعارات، والفوتر
+│   │   ├── BassthalkArt.tsx             # شعار EELU EXAMS المرسوم (SVG Line Drawing) ورسوم الفيكتور المتحركة
+│   │   ├── AcademicBackdrop.tsx         # خلفية علمية متحركة هادية برموز الكتب والدراسة
+│   │   ├── MascotIntro.tsx              # انترو الطالب الخريج المتحرك بـ GSAP عند فتح الموقع
+│   │   ├── SiteEntrySplash.tsx          # شاشة الدخول وتنسيق بداية أنميشن الرسم بعد الانترو
 │   │   ├── MathBlock.tsx                # عرض معادلات KaTeX
 │   │   └── admin/                       # مكونات لوحة الأدمن (Overview, Tests, SOC, UserProfileModal)
 │   └── pages/
@@ -203,6 +206,32 @@ VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR_PUBLIC_ANON_KEY
 ```
 ثم نفّذ ملف [`supabase/migrations/0001_initial_schema.sql`](./supabase/migrations/0001_initial_schema.sql) في Supabase SQL Editor.
+
+---
+
+## أحدث التحديثات والتحسينات (Changelog — برانش `dev`)
+
+ملخص سريع للتعديلات الأخيرة علشان الفريق يتابع اللي اتضاف والملفات اللي اتعدّلت:
+
+- **الإشعارات (`Layout.tsx` + `AppContext.tsx`):**
+  - الضغط على أي إشعار بيحوّله تلقائياً لمقروء (`markNotificationRead`) ويحدّث عداد الجرس فوراً.
+  - تمييز بصري واضح بين الإشعار الجديد (`جديد` + نقطة زرقاء) والمقروء (`✓✓ مقروء`)، مع إغلاق القائمة عند الضغط خارجها أو بزر `Esc`.
+- **شات الشكاوى والدعم الفني (`TicketsPage.tsx` + `index.css`):**
+  - إصلاح مشكلة السكرول على اللاب توب (إزالة قفل `overscroll-behavior-y` وضبط ارتفاع البانل و`min-h-0` عشان الشات ومربع الرد يظهروا كاملين ويسكرولوا بسلاسة).
+  - إضافة زرار **«تكبير الشات»** جنب شارة الحالة لفتح المحادثة بملء الشاشة بالكامل (مع زر «تصغير» أو `Esc`).
+- **صفحة «نتائجي ومحاولاتي» (`ResultsPage.tsx`):**
+  - تقسيم النتائج تلقائياً داخل **مجلدات لكل مادة** (مقفولة افتراضياً) مع عرض عدد المحاولات ومتوسط الدرجات وفلترة سريعة بالمواد.
+  - إضافة أنيميشن فتح وطي ناعم (CSS Grid Accordion + دوران السهم `180°`) بدون أي نطة أو lag.
+- **الـ Navbar وتجربة التنقل والثيم (`Layout.tsx` + `BassthalkArt.tsx` + `index.css`):**
+  - إزالة كلمة «منصة الامتحانات» من الـ Navbar، وتطوير كلمة `EELU EXAMS` لحركة رسم حقيقية (**SVG Line Drawing Animation**) في الـ Navbar وفي الهيرو الدهبي.
+  - إضافة مؤشر انزلاقي ناعم (`Gliding Active Indicator`) بين أزرار الـ Navbar + أنيميشن دخول سلس للصفحات (`page-route-enter`) + `scrollbar-gutter: stable` لمنع اهتزاز الصفحة.
+  - تكبير زرار الدارك/لايت (`40×76px`) وإضافة انتقال **موجة دائرية ناعمة** عبر `View Transitions API` (مع fallback سلس لباقي المتصفحات).
+  - تظبيط **الوضع النهاري (Light Mode)** بلون سماوي هادي مريح للعين (`#D8ECFA`) مع الحفاظ على الوضع الليلي (`#0B111E`).
+- **الهوية البصرية والانترو وصفحة «عن المنصة» (`SiteEntrySplash.tsx`, `MascotIntro.tsx`, `AcademicBackdrop.tsx`, `LandingPage.tsx`):**
+  - إضافة **انترو الطالب الخريج المتحرك بـ GSAP** عند فتح الموقع (مع زر «تخطي الانترو» أو `Esc`).
+  - إضافة **خلفية علمية متحركة هادية** برموز الكتب والعلم خلف صفحات المنصة.
+  - تحريك رسمة المفتاح وبوابة القفل (`LoginKeyholeArt`) في صفحة الدخول/إنشاء الحساب.
+  - تحسين صفحة **«عن المنصة» (`/welcome`)**: إزالة مربع الهيرو المكرر ومربع تصفح المواد، تناسق وتكبير رسومات وخطوط كروت الخطوات الأربعة (1–4)، وإضافة دائرة شخبطة يدوية متحركة تترسم حول `EELU EXAMS`.
 
 ---
 

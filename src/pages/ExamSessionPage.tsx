@@ -21,6 +21,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { AcademicBackdrop } from '../components/AcademicBackdrop';
 import { MathBlock } from '../components/MathBlock';
 import { useApp } from '../context/AppContext';
 import { defaultEmptyPayload, isAllowedImageUpload } from '../lib/grading';
@@ -486,9 +487,10 @@ export const ExamSessionPage: React.FC = () => {
   })();
 
   return (
-    <div className="min-h-screen bg-[#F7F9FC] pb-16 dark:bg-[#0B111E]">
+    <div className="relative min-h-screen bg-[#D8ECFA] pb-16 dark:bg-[#0B111E]">
+      <AcademicBackdrop subtle />
       {/* Clean Distraction-Free Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
+      <header className="sticky top-0 z-30 border-b border-[#B9D7EE]/85 bg-[#E6F3FC]/92 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto max-w-5xl px-4 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -612,7 +614,7 @@ export const ExamSessionPage: React.FC = () => {
       </header>
 
       {/* Centered Single-Column Exam Workspace */}
-      <div className="mx-auto mt-6 max-w-3xl space-y-5 px-4">
+      <div className="relative z-10 mx-auto mt-6 max-w-3xl space-y-5 px-4">
         {isGuest && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
             <span>

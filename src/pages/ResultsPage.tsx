@@ -2,12 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   FileText,
+  Folder as FolderIcon,
+  FolderOpen,
   Home,
   Hourglass,
   Languages,
@@ -25,13 +28,52 @@ import { useApp } from '../context/AppContext';
 import { translateText } from '../lib/translate';
 import type { AttemptAnswer, Folder, QuestionKey, StudentQuestion } from '../types/domain';
 
-const SUBJECT_ACCENT: Record<Folder['icon'], { bar: string; mono: string }> = {
-  code: { bar: 'bg-[#0080FF]', mono: 'text-[#0080FF] dark:text-sky-400' },
-  database: { bar: 'bg-indigo-500', mono: 'text-indigo-600 dark:text-indigo-400' },
-  sigma: { bar: 'bg-emerald-500', mono: 'text-emerald-600 dark:text-emerald-400' },
-  book: { bar: 'bg-amber-500', mono: 'text-amber-600 dark:text-amber-400' },
-  network: { bar: 'bg-cyan-500', mono: 'text-cyan-600 dark:text-cyan-400' },
-  layers: { bar: 'bg-rose-500', mono: 'text-rose-600 dark:text-rose-400' },
+const SUBJECT_ACCENT: Record<
+  Folder['icon'],
+  { bar: string; mono: string; softBg: string; border: string; tab: string }
+> = {
+  code: {
+    bar: 'bg-[#0080FF]',
+    mono: 'text-[#0080FF] dark:text-sky-400',
+    softBg: 'bg-blue-50/80 dark:bg-sky-500/10',
+    border: 'border-blue-200/80 dark:border-sky-500/25',
+    tab: 'bg-[#0080FF]/90 dark:bg-sky-500/80',
+  },
+  database: {
+    bar: 'bg-indigo-500',
+    mono: 'text-indigo-600 dark:text-indigo-400',
+    softBg: 'bg-indigo-50/80 dark:bg-indigo-500/10',
+    border: 'border-indigo-200/80 dark:border-indigo-500/25',
+    tab: 'bg-indigo-500/90 dark:bg-indigo-400/80',
+  },
+  sigma: {
+    bar: 'bg-emerald-500',
+    mono: 'text-emerald-600 dark:text-emerald-400',
+    softBg: 'bg-emerald-50/80 dark:bg-emerald-500/10',
+    border: 'border-emerald-200/80 dark:border-emerald-500/25',
+    tab: 'bg-emerald-500/90 dark:bg-emerald-400/80',
+  },
+  book: {
+    bar: 'bg-amber-500',
+    mono: 'text-amber-600 dark:text-amber-400',
+    softBg: 'bg-amber-50/80 dark:bg-amber-500/10',
+    border: 'border-amber-200/80 dark:border-amber-500/25',
+    tab: 'bg-amber-500/90 dark:bg-amber-400/80',
+  },
+  network: {
+    bar: 'bg-cyan-500',
+    mono: 'text-cyan-600 dark:text-cyan-400',
+    softBg: 'bg-cyan-50/80 dark:bg-cyan-500/10',
+    border: 'border-cyan-200/80 dark:border-cyan-500/25',
+    tab: 'bg-cyan-500/90 dark:bg-cyan-400/80',
+  },
+  layers: {
+    bar: 'bg-rose-500',
+    mono: 'text-rose-600 dark:text-rose-400',
+    softBg: 'bg-rose-50/80 dark:bg-rose-500/10',
+    border: 'border-rose-200/80 dark:border-rose-500/25',
+    tab: 'bg-rose-500/90 dark:bg-rose-400/80',
+  },
 };
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -111,6 +153,8 @@ export const ResultsPage: React.FC = () => {
   const [translatedExplanations, setTranslatedExplanations] = useState<Record<string, string>>({});
   const [translatingKey, setTranslatingKey] = useState<string | null>(null);
   const [animatedPct, setAnimatedPct] = useState<number>(0);
+  const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>('all');
+  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
 
   const activeDetailAttempt = attemptId ? attempts.find((a) => a.id === attemptId) : undefined;
   const targetDetailPct =
@@ -844,137 +888,415 @@ export const ResultsPage: React.FC = () => {
   }
 
   // =========================================================================
-  // 2. Results List View (/results)
+  // 2. Results List View (/results) — Grouped into Subject Folders
   // =========================================================================
   const myAttempts = attempts.filter((a) => a.userId === currentUser?.userId);
 
+  const groupedBySubject = (() => {
+    const map = new Map<
+      string,
+      {
+        folderId: string;
+        folder?: Folder;
+        attempts: typeof myAttempts;
+        latestTime: number;
+      }
+    >();
+
+    for (const att of myAttempts) {
+      const exam = exams.find((e) => e.id === att.examId);
+      const folder = exam ? folders.find((f) => f.id === exam.folderId) : undefined;
+      const key = folder?.id ?? 'uncategorized';
+      const attTime = new Date(att.submittedAt ?? att.startedAt).getTime();
+
+      const existing = map.get(key);
+      if (existing) {
+        existing.attempts.push(att);
+        existing.latestTime = Math.max(existing.latestTime, attTime);
+      } else {
+        map.set(key, {
+          folderId: key,
+          folder,
+          attempts: [att],
+          latestTime: attTime,
+        });
+      }
+    }
+
+    return Array.from(map.values())
+      .map((group) => {
+        const sortedAttempts = [...group.attempts].sort(
+          (a, b) =>
+            new Date(b.submittedAt ?? b.startedAt).getTime() -
+            new Date(a.submittedAt ?? a.startedAt).getTime()
+        );
+        const gradedAttempts = sortedAttempts.filter(
+          (a) => a.status !== 'in_progress' && a.score !== null && a.maxScore > 0
+        );
+        const avgPct =
+          gradedAttempts.length > 0
+            ? Math.round(
+                gradedAttempts.reduce((sum, a) => sum + ((a.score ?? 0) / a.maxScore) * 100, 0) /
+                  gradedAttempts.length
+              )
+            : null;
+        const inProgressCount = sortedAttempts.filter((a) => a.status === 'in_progress').length;
+        return {
+          ...group,
+          attempts: sortedAttempts,
+          avgPct,
+          inProgressCount,
+          completedCount: gradedAttempts.length,
+        };
+      })
+      .sort((a, b) => b.latestTime - a.latestTime);
+  })();
+
+  const visibleGroups =
+    selectedSubjectFilter === 'all'
+      ? groupedBySubject
+      : groupedBySubject.filter((g) => g.folderId === selectedSubjectFilter);
+
+  const allExpanded =
+    visibleGroups.length > 0 && visibleGroups.every((g) => Boolean(expandedFolders[g.folderId]));
+
+  const toggleAllFolders = () => {
+    if (allExpanded) {
+      setExpandedFolders({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const g of visibleGroups) {
+        next[g.folderId] = true;
+      }
+      setExpandedFolders(next);
+    }
+  };
+
+  const toggleSubjectFolder = (folderId: string) => {
+    setExpandedFolders((prev) => ({ ...prev, [folderId]: !prev[folderId] }));
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 pt-8 sm:px-6">
-      <div>
-        <h1 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
-          نتائجي ومحاولاتي
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          اضغط على أي محاولة لعرض بطاقة النتيجة التفصيلية ومراجعة كل سؤال وإجابته.
-        </p>
+      {/* Header + Summary Counts */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
+            نتائجي ومحاولاتي
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            نتائجك منظمة داخل مجلدات لكل مادة — اضغط على أي مجلد لفتحه أو طيّه ومراجعة اختباراتك.
+          </p>
+        </div>
+
+        {myAttempts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">
+              <FolderIcon className="h-3.5 w-3.5 text-[#0080FF] dark:text-sky-400" />
+              {groupedBySubject.length} {groupedBySubject.length === 1 ? 'مادة' : 'مواد'}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">
+              <FileText className="h-3.5 w-3.5 text-emerald-500" />
+              {myAttempts.length} {myAttempts.length === 1 ? 'محاولة' : 'محاولات'}
+            </span>
+          </div>
+        )}
       </div>
+
+      {/* Subject Filter Pills + Collapse/Expand All */}
+      {groupedBySubject.length > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedSubjectFilter('all')}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                selectedSubjectFilter === 'all'
+                  ? 'bg-[#0080FF] text-white shadow-xs'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-[#0080FF] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-500/40'
+              }`}
+            >
+              كل المواد ({myAttempts.length})
+            </button>
+            {groupedBySubject.map((group) => {
+              const isSelected = selectedSubjectFilter === group.folderId;
+              return (
+                <button
+                  key={group.folderId}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSubjectFilter(group.folderId);
+                    setExpandedFolders((prev) => ({ ...prev, [group.folderId]: true }));
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                    isSelected
+                      ? 'bg-[#0080FF] text-white shadow-xs'
+                      : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-[#0080FF] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-500/40'
+                  }`}
+                >
+                  <span>{group.folder?.title ?? 'مواد أخرى'}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                      isSelected
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                    }`}
+                  >
+                    {group.attempts.length}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleAllFolders}
+            className="text-xs font-bold text-slate-500 transition hover:text-[#0080FF] dark:text-slate-400 dark:hover:text-sky-400"
+          >
+            {allExpanded ? 'طي كل المجلدات' : 'فتح كل المجلدات'}
+          </button>
+        </div>
+      )}
 
       {myAttempts.length === 0 ? (
         <div className="app-card rounded-3xl p-10 text-center text-sm text-slate-500">
           لم تخض أي اختبار بعد. ابدأ من مجلدات المواد في الرئيسية!
         </div>
       ) : (
-        <div className="space-y-3">
-          {myAttempts.map((att) => {
-            const exam = exams.find((e) => e.id === att.examId);
-            const folder = exam ? folders.find((f) => f.id === exam.folderId) : undefined;
+        <div className="space-y-5">
+          {visibleGroups.map((group) => {
+            const folder = group.folder;
             const accent = folder ? SUBJECT_ACCENT[folder.icon] : SUBJECT_ACCENT.code;
-            const monogram = (folder?.code ?? 'EX').replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'EX';
-            const pct =
-              att.score !== null && att.maxScore > 0
-                ? Math.round((att.score / att.maxScore) * 100)
-                : null;
+            const monogram =
+              (folder?.code ?? 'EX').replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'EX';
+            const isExpanded = Boolean(expandedFolders[group.folderId]);
+
             return (
-              <div
-                key={att.id}
-                className="group relative flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/85 bg-white/95 px-5 py-4 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[0_14px_30px_-14px_rgba(15,23,42,0.14)] dark:border-slate-800/90 dark:bg-[#0F172A]/90 dark:hover:border-slate-700"
-              >
-                <div className="flex min-w-0 items-center gap-4">
-                  {/* Minimalist Architectural Subject Monogram / Cover Thumbnail */}
-                  <div className="relative flex h-12 w-12 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50 dark:border-white/10 dark:bg-white/[0.04]">
-                    {folder?.coverImageUrl ? (
-                      <img
-                        src={folder.coverImageUrl}
-                        alt={folder.title}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <>
-                        <span className={`font-mono text-sm font-black tracking-wider ${accent.mono}`}>
-                          {monogram}
-                        </span>
-                        <span className={`mt-1 h-[2.5px] w-5 rounded-full ${accent.bar}`} />
-                      </>
-                    )}
-                  </div>
+              <section key={group.folderId} className="relative pt-2.5">
+                {/* Folder Top Tab Silhouette */}
+                <div
+                  className={`absolute top-0 right-5 flex h-3.5 w-28 items-center rounded-t-xl border border-b-0 border-slate-200/90 bg-white px-3 dark:border-slate-800 dark:bg-[#101A2F]`}
+                >
+                  <span className={`h-1 w-10 rounded-full ${accent.tab}`} />
+                </div>
 
-                  {/* Clean Editorial Typography Hierarchy */}
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                      {folder && (
-                        <>
-                          <span className="font-semibold text-slate-700 dark:text-slate-300">
-                            {folder.title}
+                {/* Subject Folder Container */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 shadow-[0_6px_24px_-12px_rgba(15,23,42,0.1)] transition-[border-color,box-shadow] duration-200 dark:border-slate-800/95 dark:bg-[#0F172A]/95">
+                  {/* Clickable Folder Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-slate-50/70 dark:hover:bg-slate-800/35">
+                    <button
+                      type="button"
+                      onClick={() => toggleSubjectFolder(group.folderId)}
+                      className="flex min-w-0 flex-1 items-center gap-3.5 text-right"
+                    >
+                      {/* Subject Monogram / Cover + Folder State Badge */}
+                      <div className="relative flex h-12 w-12 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50 dark:border-white/10 dark:bg-white/[0.04]">
+                        {folder?.coverImageUrl ? (
+                          <img
+                            src={folder.coverImageUrl}
+                            alt={folder.title}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <>
+                            <span
+                              className={`font-mono text-sm font-black tracking-wider ${accent.mono}`}
+                            >
+                              {monogram}
+                            </span>
+                            <span className={`mt-1 h-[2.5px] w-5 rounded-full ${accent.bar}`} />
+                          </>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`inline-flex items-center ${accent.mono}`}>
+                            {isExpanded ? (
+                              <FolderOpen className="h-4 w-4" />
+                            ) : (
+                              <FolderIcon className="h-4 w-4" />
+                            )}
                           </span>
-                          <span className="text-slate-300 dark:text-slate-600">·</span>
-                          <span className="font-mono text-[11px]">{folder.code}</span>
-                          <span className="text-slate-300 dark:text-slate-600">·</span>
-                        </>
+                          <h2 className="truncate font-heading text-base font-black text-slate-900 sm:text-lg dark:text-white">
+                            {folder?.title ?? 'اختبارات عامة'}
+                          </h2>
+                          {folder?.code && (
+                            <span
+                              dir="ltr"
+                              className="rounded-md border border-slate-200/80 bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                            >
+                              {folder.code}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          <span>
+                            {group.attempts.length}{' '}
+                            {group.attempts.length === 1 ? 'نتيجة / محاولة' : 'نتائج ومحاولات'}
+                          </span>
+                          {group.avgPct !== null && (
+                            <>
+                              <span className="text-slate-300 dark:text-slate-700">•</span>
+                              <span className="text-emerald-600 dark:text-emerald-400">
+                                متوسط الدرجات: {group.avgPct}%
+                              </span>
+                            </>
+                          )}
+                          {group.inProgressCount > 0 && (
+                            <>
+                              <span className="text-slate-300 dark:text-slate-700">•</span>
+                              <span className="text-[#0080FF] dark:text-sky-400">
+                                {group.inProgressCount} قيد الحل
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      {folder && (
+                        <Link
+                          to={`/subjects/${folder.id}`}
+                          className="hidden items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-600 transition hover:border-[#0080FF] hover:text-[#0080FF] sm:inline-flex dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:border-sky-400 dark:hover:text-sky-300"
+                        >
+                          <BookOpen className="h-3.5 w-3.5" />
+                          <span>محتوى المادة</span>
+                        </Link>
                       )}
-                      <span>المحاولة {att.attemptNumber}</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleSubjectFolder(group.folderId)}
+                        aria-expanded={isExpanded}
+                        aria-label={isExpanded ? 'طي مجلد المادة' : 'فتح مجلد المادة'}
+                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/80 bg-slate-50 text-slate-500 transition-colors duration-200 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:text-white"
+                      >
+                        <ChevronDown
+                          className={`h-4 w-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                            isExpanded ? 'rotate-180' : 'rotate-0'
+                          }`}
+                        />
+                      </button>
                     </div>
+                  </div>
 
-                    <h3 className="mt-0.5 truncate font-heading text-[16px] font-bold tracking-tight text-slate-900 dark:text-slate-50">
-                      {exam?.title ?? 'اختبار'}
-                    </h3>
+                  {/* Nested Results Under Subject Folder (Smooth GPU-friendly Grid Accordion) */}
+                  <div
+                    aria-hidden={!isExpanded}
+                    className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                    }`}
+                  >
+                    <div className="overflow-hidden">
+                      <div
+                        className={`space-y-2.5 border-t border-slate-100 bg-slate-50/55 p-3.5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:p-4 dark:border-slate-800/80 dark:bg-[#0B1222]/65 ${
+                          isExpanded ? 'translate-y-0' : '-translate-y-2'
+                        }`}
+                      >
+                        {group.attempts.map((att) => {
+                        const exam = exams.find((e) => e.id === att.examId);
+                        const pct =
+                          att.score !== null && att.maxScore > 0
+                            ? Math.round((att.score / att.maxScore) * 100)
+                            : null;
+                        const dateLabel = new Date(
+                          att.submittedAt ?? att.startedAt
+                        ).toLocaleDateString('ar-EG', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        });
 
-                    <div className="mt-1 flex items-center gap-2 text-xs font-semibold">
-                      {att.status === 'in_progress' ? (
-                        <span className="inline-flex items-center gap-1.5 text-[#0080FF] dark:text-sky-400">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#0080FF] dark:bg-sky-400" />
-                          قيد الحل
-                        </span>
-                      ) : att.needsManualGrading ? (
-                        <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                          بانتظار تصحيح المقالي
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                          مكتمل ({pct}%)
-                        </span>
-                      )}
+                        return (
+                          <div
+                            key={att.id}
+                            className="group relative flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200/85 bg-white px-4 py-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md dark:border-slate-800 dark:bg-[#111B30] dark:hover:border-slate-700"
+                          >
+                            {/* Subtle Subject Accent Strip */}
+                            <div
+                              className={`absolute top-3 right-0 bottom-3 w-1 rounded-l-full ${accent.bar}`}
+                            />
+
+                            <div className="min-w-0 flex-1 pr-2">
+                              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                                <span>المحاولة {att.attemptNumber}</span>
+                                <span className="text-slate-300 dark:text-slate-700">·</span>
+                                <span>{dateLabel}</span>
+                              </div>
+
+                              <h3 className="mt-0.5 truncate font-heading text-[15px] font-bold tracking-tight text-slate-900 dark:text-slate-50">
+                                {exam?.title ?? 'اختبار'}
+                              </h3>
+
+                              <div className="mt-1 flex items-center gap-2 text-xs font-semibold">
+                                {att.status === 'in_progress' ? (
+                                  <span className="inline-flex items-center gap-1.5 text-[#0080FF] dark:text-sky-400">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-[#0080FF] dark:bg-sky-400" />
+                                    قيد الحل
+                                  </span>
+                                ) : att.needsManualGrading ? (
+                                  <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                                    بانتظار تصحيح المقالي
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                    مكتمل ({pct}%)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Score Readout + Action */}
+                            <div className="flex items-center gap-4">
+                              {att.score !== null && (
+                                <div className="text-left">
+                                  <div className="font-mono text-base font-bold text-slate-900 dark:text-white">
+                                    <span>{att.score}</span>
+                                    <span className="text-xs font-normal text-slate-400">
+                                      {' '}
+                                      / {att.maxScore}
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 h-1.5 w-16 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                                    <div
+                                      className={`h-full rounded-full ${accent.bar}`}
+                                      style={{ width: `${Math.min(100, Math.max(4, pct ?? 0))}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              )}
+
+                              {att.status === 'in_progress' ? (
+                                <Link
+                                  to={`/exam/${att.examId}`}
+                                  className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-700"
+                                >
+                                  <span>استكمال</span>
+                                  <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+                                </Link>
+                              ) : (
+                                <Link
+                                  to={`/results/${att.id}`}
+                                  className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 transition hover:border-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-[#0080FF] dark:hover:bg-[#0080FF]"
+                                >
+                                  <span>عرض المراجعة</span>
+                                  <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+                                </Link>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      </div>
                     </div>
                   </div>
                 </div>
-
-                {/* Score Readout + Refined Action */}
-                <div className="flex items-center gap-4">
-                  {att.score !== null && (
-                    <div className="text-left">
-                      <div className="font-mono text-base font-bold text-slate-900 dark:text-white">
-                        <span>{att.score}</span>
-                        <span className="text-xs font-normal text-slate-400"> / {att.maxScore}</span>
-                      </div>
-                      <div className="mt-1 h-1 w-16 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                        <div
-                          className={`h-full rounded-full ${accent.bar}`}
-                          style={{ width: `${Math.min(100, Math.max(4, pct ?? 0))}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {att.status === 'in_progress' ? (
-                    <Link
-                      to={`/exam/${att.examId}`}
-                      className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-700"
-                    >
-                      <span>استكمال</span>
-                      <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
-                    </Link>
-                  ) : (
-                    <Link
-                      to={`/results/${att.id}`}
-                      className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 transition hover:border-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-[#0080FF] dark:hover:bg-[#0080FF]"
-                    >
-                      <span>عرض المراجعة</span>
-                      <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
-                    </Link>
-                  )}
-                </div>
-              </div>
+              </section>
             );
           })}
         </div>
