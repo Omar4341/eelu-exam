@@ -120,25 +120,10 @@ export const LandingPage: React.FC = () => {
                   />
                 </div>
 
-                <div className="relative z-10 text-center">
+                <div className="relative z-10 pb-1 text-center">
                   <div className="font-heading text-xl leading-tight font-black text-white">
                     جمعنالك كل حاجة
-                    <span className="mt-0.5 block text-[#FACC15]">في حتة واحدة</span>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-2 gap-2 border-t border-white/15 pt-3.5 text-[11px]">
-                    <div className="rounded-xl bg-white/10 px-2.5 py-1.5">
-                      <div className="font-heading text-sm font-black text-white">
-                        {folders.filter((f) => !f.isArchived).length}
-                      </div>
-                      <div className="text-blue-100/80">مادة دراسية</div>
-                    </div>
-                    <div className="rounded-xl bg-white/10 px-2.5 py-1.5">
-                      <div className="font-heading text-sm font-black text-[#FACC15]">
-                        {exams.filter((e) => e.isPublished).length}
-                      </div>
-                      <div className="text-blue-100/80">اختبار متاح</div>
-                    </div>
+                    <span className="mt-1 block text-[#FACC15]">في حتة واحدة</span>
                   </div>
                 </div>
               </div>
@@ -286,11 +271,29 @@ export const LandingPage: React.FC = () => {
                   className="group flex flex-col justify-between rounded-2xl bg-[#0694FF] p-5 text-white shadow-md transition duration-200 hover:-translate-y-1 hover:bg-[#0D549B]"
                 >
                   <div>
-                    <div className="mb-4 flex h-28 flex-col items-center justify-center gap-2 rounded-xl bg-white/20">
-                      <Icon className="h-10 w-10 text-white transition group-hover:scale-110" />
-                      <span className="font-heading text-sm font-extrabold tracking-wide">
-                        {folder.code}
-                      </span>
+                    <div className="relative mb-4 flex h-32 flex-col items-center justify-center gap-2 overflow-hidden rounded-xl bg-white/15">
+                      {folder.coverImageUrl ? (
+                        <>
+                          <img
+                            src={folder.coverImageUrl}
+                            alt={folder.title}
+                            className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-105"
+                          />
+                          <span
+                            dir="ltr"
+                            className="absolute top-2 right-2 rounded-md bg-slate-950/55 px-2 py-0.5 font-mono text-[11px] font-extrabold text-white backdrop-blur-xs"
+                          >
+                            {folder.code}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Icon className="h-10 w-10 text-white transition group-hover:scale-110" />
+                          <span className="font-heading text-sm font-extrabold tracking-wide">
+                            {folder.code}
+                          </span>
+                        </>
+                      )}
                     </div>
 
                     <div className="mb-3 flex items-center justify-between gap-2">

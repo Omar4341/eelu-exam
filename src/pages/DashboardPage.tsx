@@ -12,7 +12,6 @@ import {
   Layers,
   Network,
   Sigma,
-  Star,
 } from 'lucide-react';
 import {
   BentoDiscussionCapArt,
@@ -34,7 +33,35 @@ const FOLDER_ICONS: Record<Folder['icon'], React.FC<{ className?: string }>> = {
   layers: Layers,
 };
 
-type ExplorerFilter = 'all' | 'favorites';
+const FOLDER_THEMES: Record<
+  Folder['icon'],
+  { gradient: string; tab: string }
+> = {
+  code: {
+    gradient: 'from-[#062554] via-[#0B4B9E] to-[#0080FF]',
+    tab: 'bg-[#0B4B9E]',
+  },
+  database: {
+    gradient: 'from-[#171E54] via-[#2D3A8C] to-[#4F46E5]',
+    tab: 'bg-[#2D3A8C]',
+  },
+  sigma: {
+    gradient: 'from-[#0B2D48] via-[#0F5278] to-[#0284C7]',
+    tab: 'bg-[#0F5278]',
+  },
+  book: {
+    gradient: 'from-[#1C2A44] via-[#2B436B] to-[#3B669E]',
+    tab: 'bg-[#2B436B]',
+  },
+  network: {
+    gradient: 'from-[#072B3B] via-[#0D5870] to-[#0891B2]',
+    tab: 'bg-[#0D5870]',
+  },
+  layers: {
+    gradient: 'from-[#15224A] via-[#233E82] to-[#2563EB]',
+    tab: 'bg-[#233E82]',
+  },
+};
 
 function formatArabicCount(count: number, singular = 'عنصر', dual = 'عنصران', plural = 'عناصر') {
   if (count === 0) return 'فارغ حالياً';
@@ -69,10 +96,8 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
     exams,
     attempts,
     searchQuery,
-    toggleFavoriteFolder,
   } = useApp();
   const navigate = useNavigate();
-  const [filter, setFilter] = useState<ExplorerFilter>('all');
   const [showAllActive, setShowAllActive] = useState(false);
   const [guestYearFilter, setGuestYearFilter] = useState<number>(
     currentUser?.academicYearId ?? 2
@@ -147,10 +172,6 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
           progressPct,
         };
       })
-      .filter((item) => {
-        if (filter === 'favorites') return Boolean(item.folder.isFavorite);
-        return true;
-      })
       .filter(({ folder }) => {
         if (!searchQuery.trim()) return true;
         const q = searchQuery.trim().toLowerCase();
@@ -160,16 +181,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
           folder.description.toLowerCase().includes(q)
         );
       });
-  }, [folders, exams, resources, myAttempts, currentUser, filter, searchQuery]);
-
-  const filterButtons: Array<{
-    id: ExplorerFilter;
-    label: string;
-    icon?: React.FC<{ className?: string }>;
-  }> = [
-    { id: 'all', label: 'كل المواد' },
-    { id: 'favorites', label: 'المفضلة', icon: Star },
-  ];
+  }, [folders, exams, resources, myAttempts, currentUser, activeYearId, searchQuery]);
 
   return (
     <div className="space-y-12">
@@ -284,26 +296,11 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                     />
                   </div>
 
-                  {/* Editorial Punchline + Real Data Micro Strip */}
-                  <div className="relative z-10 text-center">
+                  {/* Editorial Punchline */}
+                  <div className="relative z-10 pb-1 text-center">
                     <div className="font-heading text-xl leading-tight font-black text-white">
                       جمعنالك كل حاجة
-                      <span className="mt-0.5 block text-[#FACC15]">في حتة واحدة</span>
-                    </div>
-
-                    <div className="mt-4 grid grid-cols-2 gap-2 border-t border-white/15 pt-3.5 text-[11px]">
-                      <div className="rounded-xl bg-white/10 px-2.5 py-1.5">
-                        <div className="font-heading text-sm font-black text-white">
-                          {folders.filter((f) => !f.isArchived).length}
-                        </div>
-                        <div className="text-blue-100/80">مادة دراسية</div>
-                      </div>
-                      <div className="rounded-xl bg-white/10 px-2.5 py-1.5">
-                        <div className="font-heading text-sm font-black text-[#FACC15]">
-                          {exams.filter((e) => e.isPublished).length}
-                        </div>
-                        <div className="text-blue-100/80">اختبار متاح</div>
-                      </div>
+                      <span className="mt-1 block text-[#FACC15]">في حتة واحدة</span>
                     </div>
                   </div>
                 </div>
@@ -447,7 +444,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
           </section>
         )}
 
-        {/* 3. Animated Subject Folder Explorer (Resource-Type Filters Live Inside Each Folder) */}
+        {/* 3. Subject Folder Explorer (Clean Folder Silhouette + Full-Width Cover Support) */}
         <section id="subjects-explorer" className="scroll-mt-24 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -460,12 +457,12 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {(isGuest || currentUser?.role === 'admin') && (
+            {(isGuest || currentUser?.role === 'admin') && (
+              <div className="flex items-center gap-2">
                 <select
                   value={guestYearFilter}
                   onChange={(e) => setGuestYearFilter(Number(e.target.value))}
-                  className="touch-target rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-extrabold text-slate-700 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="touch-target rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   <option value={0}>كل الفرق</option>
                   {ACADEMIC_YEARS.map((y) => (
@@ -474,142 +471,138 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                     </option>
                   ))}
                 </select>
-              )}
-              {filterButtons.map((btn) => {
-                const Icon = btn.icon;
-                const active = filter === btn.id;
-                return (
-                  <button
-                    key={btn.id}
-                    type="button"
-                    onClick={() => setFilter(btn.id)}
-                    className={`touch-target inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-extrabold transition sm:text-sm ${
-                      active
-                        ? 'border-[#0E335D] bg-[#0E335D] text-white shadow-sm dark:border-[#0080FF] dark:bg-[#0080FF]'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-                    }`}
-                  >
-                    {Icon && <Icon className="h-3.5 w-3.5" />}
-                    <span>{btn.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+              </div>
+            )}
           </div>
 
-          {/* 3D Animated Folder Grid */}
+          {/* Refined Folder Cards Grid */}
           {folderSummaries.length === 0 ? (
             <div className="app-card rounded-3xl p-10 text-center text-sm text-slate-500">
-              لا توجد مجلدات مواد في المفضلة حالياً.
+              لا توجد مجلدات مواد متاحة حالياً.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {folderSummaries.map(({ folder, totalItems, progressPct }) => {
                 const Icon = FOLDER_ICONS[folder.icon] ?? BookOpen;
+                const theme = FOLDER_THEMES[folder.icon] ?? FOLDER_THEMES.code;
                 const targetUrl = `/subjects/${folder.id}`;
-                const activeFilterCountLabel = formatArabicCount(totalItems);
+                const itemCountLabel = formatArabicCount(totalItems);
+                const folderYear =
+                  ACADEMIC_YEARS.find((y) => y.id === folder.academicYearId)?.shortLabel ??
+                  yearShort;
 
-                  return (
+                return (
+                  <div
+                    key={folder.id}
+                    onClick={() => navigate(targetUrl)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        navigate(targetUrl);
+                      }
+                    }}
+                    className="group relative flex cursor-pointer flex-col pt-2.5 text-right focus:outline-none"
+                  >
+                    {/* Subtle Top Folder Tab */}
                     <div
-                      key={folder.id}
-                      onClick={() => navigate(targetUrl)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          navigate(targetUrl);
-                        }
-                      }}
-                      className="eelu-folder-card app-card group relative cursor-pointer overflow-hidden rounded-3xl p-5 text-right focus:outline-none focus:ring-2 focus:ring-[#0080FF]"
-                    >
-                      {/* Top Row: Animated 3D Folder Icon (or Custom Cover Photo) + Favorite & Code */}
-                      <div className="flex items-start justify-between gap-4">
-                        {/* 3D Animated Folder Visual */}
-                        <div className="relative h-20 w-24 shrink-0">
-                          {/* Back Folder Tab */}
-                          <div className="absolute top-0 right-0 h-4 w-11 rounded-t-lg bg-[#0D549B]" />
-                          {/* Back Folder Body */}
-                          <div className="absolute top-2.5 inset-x-0 bottom-0 rounded-2xl bg-[#0D549B] shadow-inner" />
+                      aria-hidden="true"
+                      className={`mr-5 h-3 w-24 rounded-t-xl transition-colors duration-200 ${
+                        folder.coverImageUrl
+                          ? 'bg-slate-300/90 group-hover:bg-[#0080FF] dark:bg-slate-700 dark:group-hover:bg-sky-500'
+                          : `${theme.tab} opacity-85 group-hover:opacity-100`
+                      }`}
+                    />
 
-                          {/* Peeking Sheet / Preview Paper inside folder (rises on hover!) */}
-                          <div className="eelu-folder-sheet absolute top-3.5 right-2 left-2 h-11 rounded-xl border border-blue-100 bg-white shadow-xs dark:border-slate-600 dark:bg-slate-800">
-                            <div className="mt-2 mx-2 h-1.5 w-10 rounded-full bg-[#4BF7A1]" />
-                            <div className="mt-1.5 mx-2 h-1 w-14 rounded-full bg-slate-200 dark:bg-slate-600" />
-                          </div>
-
-                          {/* Front Folder Flap (tilts open on hover!) */}
-                          <div className="eelu-folder-flap absolute top-6 inset-x-0 bottom-0 flex items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#0080FF] to-[#0694FF] text-white shadow-md">
-                            {folder.coverImageUrl ? (
-                              <img
-                                src={folder.coverImageUrl}
-                                alt={folder.title}
-                                className="eelu-folder-cover h-full w-full object-cover"
-                              />
-                            ) : (
-                              <div className="flex items-center gap-1.5">
-                                <Icon className="h-6 w-6 text-white drop-shadow-xs" />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Folder Title, Item Count & Favorite */}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="rounded-lg bg-[#EAF4FF] px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-[#83E2FF]">
-                              {folder.code}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleFavoriteFolder(folder.id);
-                              }}
-                              aria-label="إضافة للمفضلة"
-                              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 dark:hover:bg-slate-800"
-                            >
-                              <Star
-                                className={`h-4 w-4 ${
-                                  folder.isFavorite ? 'fill-amber-400 text-amber-400' : ''
-                                }`}
-                              />
-                            </button>
-                          </div>
-
-                          <h3 className="mt-2 truncate font-heading text-lg font-black text-slate-900 transition group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-[#48CFFF]">
-                            {folder.title}
-                          </h3>
-
-                          <div className="mt-1 flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400">
-                            <FolderIcon className="h-3.5 w-3.5 text-[#0080FF]" />
-                            <span>{activeFilterCountLabel}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Subtle Bottom Metadata & Progress */}
-                      <div className="mt-5 flex items-center justify-between gap-3 border-t border-slate-100 pt-3.5 dark:border-slate-800">
-                        <div className="flex-1">
-                          <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-slate-500">
-                            <span>إنجاز الامتحانات {progressPct}%</span>
-                            <span>{yearShort}</span>
-                          </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                            <div
-                              className="h-full rounded-full bg-[#0080FF] transition-all duration-300"
-                              style={{ width: `${progressPct}%` }}
+                    {/* Main Folder Card Shell */}
+                    <div className="eelu-folder-card flex flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl border border-slate-200/90 bg-white shadow-[0_10px_28px_-14px_rgba(14,51,93,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-[#0080FF] dark:border-slate-800 dark:bg-[#0E1627] dark:shadow-[0_14px_34px_-16px_rgba(0,0,0,0.5)]">
+                      {/* Wide Cover Visual (16:9-like clean banner — fits custom cover photos seamlessly) */}
+                      <div className="relative h-40 w-full overflow-hidden bg-slate-100 dark:bg-slate-900">
+                        {folder.coverImageUrl ? (
+                          <>
+                            <img
+                              src={folder.coverImageUrl}
+                              alt={folder.title}
+                              className="eelu-folder-cover h-full w-full object-cover object-center"
                             />
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-950/10 to-slate-950/20"
+                            />
+                          </>
+                        ) : (
+                          <div
+                            className={`relative flex h-full w-full items-center justify-center bg-gradient-to-bl ${theme.gradient}`}
+                          >
+                            {/* Subtle architectural grid lines */}
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 opacity-[0.12]"
+                              style={{
+                                backgroundImage:
+                                  'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.85) 1px, transparent 0)',
+                                backgroundSize: '18px 18px',
+                              }}
+                            />
+                            <div className="relative z-10 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/25 bg-white/15 text-white shadow-lg backdrop-blur-md transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-105">
+                              <Icon className="h-7 w-7" />
+                            </div>
                           </div>
-                        </div>
+                        )}
 
-                        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-1 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-blue-950/60 dark:text-[#83E2FF]">
-                          <ArrowLeft className="h-4 w-4" />
+                        {/* Top-Right: Subject Code Pill */}
+                        <span
+                          dir="ltr"
+                          className="absolute top-3 right-3 rounded-lg border border-white/25 bg-slate-950/45 px-2.5 py-1 font-mono text-[11px] font-extrabold text-white backdrop-blur-md"
+                        >
+                          {folder.code}
+                        </span>
+
+                        {/* Top-Left: Item Count Pill */}
+                        <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-lg border border-white/20 bg-slate-950/45 px-2.5 py-1 text-[11px] font-bold text-white/95 backdrop-blur-md">
+                          <FolderIcon className="h-3 w-3 text-[#FACC15]" />
+                          <span>{itemCountLabel}</span>
                         </span>
                       </div>
+
+                      {/* Card Content */}
+                      <div className="flex flex-1 flex-col justify-between p-5">
+                        <div>
+                          <h3 className="font-heading text-lg leading-snug font-black text-slate-900 transition-colors group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
+                            {folder.title}
+                          </h3>
+                          {folder.description && (
+                            <p className="mt-1 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
+                              {folder.description}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Progress + Open Arrow */}
+                        <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3.5 dark:border-slate-800/90">
+                          <div className="flex-1">
+                            <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                              <span>إنجاز الامتحانات {progressPct}%</span>
+                              <span>{folderYear}</span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                              <div
+                                className="h-full rounded-full bg-[#0080FF] transition-all duration-300"
+                                style={{ width: `${progressPct}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-1 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-blue-950/60 dark:text-sky-400 dark:group-hover:bg-[#0080FF] dark:group-hover:text-white">
+                            <ArrowLeft className="h-4 w-4" />
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                  );
-                })}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>

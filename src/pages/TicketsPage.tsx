@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowRight,
   GraduationCap,
   Headset,
@@ -119,8 +120,23 @@ export const TicketsPage: React.FC = () => {
   // Attachment object URLs loaded from IndexedDB + Lightbox
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({});
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const scrollMessagesToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior });
+  }, []);
+
+  const handleMessagesScroll = useCallback(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBottom(distanceFromBottom > 140);
+  }, []);
 
   // Query real tickets through async ticketService
   useEffect(() => {
@@ -149,6 +165,42 @@ export const TicketsPage: React.FC = () => {
     () => filteredList.find((t) => t.id === selectedId) ?? filteredList[0] ?? null,
     [filteredList, selectedId]
   );
+
+  // Scroll ONLY the inner messages container to latest message when switching tickets
+  useEffect(() => {
+    if (!selectedTicket?.id) return;
+    setShowScrollBottom(false);
+    const raf = requestAnimationFrame(() => {
+      scrollMessagesToBottom('auto');
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedTicket?.id, mobileShowChat, scrollMessagesToBottom]);
+
+  // Smoothly scroll inner messages pane when a new message arrives in the active ticket
+  const activeMessageCount = selectedTicket?.messages.length ?? 0;
+  const prevMsgCountRef = useRef<{ ticketId: string | null; count: number }>({
+    ticketId: null,
+    count: 0,
+  });
+  useEffect(() => {
+    const ticketId = selectedTicket?.id ?? null;
+    if (
+      ticketId &&
+      prevMsgCountRef.current.ticketId === ticketId &&
+      activeMessageCount > prevMsgCountRef.current.count
+    ) {
+      requestAnimationFrame(() => scrollMessagesToBottom('smooth'));
+    }
+    prevMsgCountRef.current = { ticketId, count: activeMessageCount };
+  }, [selectedTicket?.id, activeMessageCount, scrollMessagesToBottom]);
+
+  // Auto-resize reply textarea cleanly up to 112px
+  useEffect(() => {
+    const ta = replyTextareaRef.current;
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(ta.scrollHeight, 112)}px`;
+  }, [replyText]);
 
   // Resolve IndexedDB attachment URLs for the selected ticket's messages
   useEffect(() => {
@@ -229,9 +281,9 @@ export const TicketsPage: React.FC = () => {
     setReplyText('');
     clearReplyFile();
     setReplyError(null);
-    setTimeout(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    }, 60);
+    requestAnimationFrame(() => {
+      scrollMessagesToBottom('smooth');
+    });
   };
 
   const handleSelectTicket = (id: string) => {
@@ -239,6 +291,9 @@ export const TicketsPage: React.FC = () => {
     setReplyError(null);
     setStatusError(null);
     setMobileShowChat(true);
+    if (window.innerWidth < 1024) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   };
 
   const handleToggleTicketStatus = async (nextStatus: 'open' | 'closed') => {
@@ -260,7 +315,12 @@ export const TicketsPage: React.FC = () => {
   ];
 
   return (
-    <div dir="rtl" className="mx-auto w-full max-w-7xl overflow-x-hidden px-4 pt-6 pb-8 sm:px-6">
+    <div
+      dir="rtl"
+      className={`mx-auto w-full max-w-7xl overflow-x-hidden px-3 sm:px-6 ${
+        mobileShowChat ? 'pt-3 pb-3 lg:pt-5 lg:pb-6' : 'pt-5 pb-8'
+      }`}
+    >
       {/* Migration Warning Banner (if backup failed due to full localStorage) */}
       {ticketMigrationWarning && (
         <div className="mb-4 flex items-center gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
@@ -269,8 +329,12 @@ export const TicketsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Top Page Header (Right: Title & Subtitle | Left: "+ تذكرة جديدة" or Admin Open Counter) */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+      {/* Top Page Header (Hidden on Mobile while viewing an open chat so conversation fits 100% of screen) */}
+      <div
+        className={`mb-5 flex-wrap items-center justify-between gap-4 ${
+          mobileShowChat ? 'hidden lg:flex' : 'flex'
+        }`}
+      >
         <div className="min-w-0">
           <h1 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
             {isAdmin ? 'إدارة شكاوى الطلاب' : 'الشكاوى والدعم الفني'}
@@ -294,11 +358,11 @@ export const TicketsPage: React.FC = () => {
         )}
       </div>
 
-      {/* Main Two-Pane Workspace (Right ~32% Ticket List | Left ~68% Conversation Card) */}
+      {/* Main Two-Pane Workspace (Right ~33% Ticket List | Left ~67% Conversation Card) */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* RIGHT PANE (~33%): Search, Filter Tabs, Ticket List */}
         <aside
-          className={`flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-4 lg:h-[680px] dark:border-slate-800 dark:bg-[#0E1627] ${
+          className={`flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-4 lg:h-[calc(100dvh-196px)] lg:min-h-[540px] lg:max-h-[820px] dark:border-slate-800 dark:bg-[#0E1627] ${
             mobileShowChat ? 'hidden lg:flex' : 'flex'
           }`}
         >
@@ -359,8 +423,8 @@ export const TicketsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Scrollable Tickets List */}
-          <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+          {/* Scrollable Tickets List (Natural scroll on mobile, contained thin scrollbar on desktop) */}
+          <div className="tickets-scroll flex-1 space-y-2.5 p-3 lg:overflow-y-auto">
             {filteredList.length === 0 ? (
               <div className="flex h-52 flex-col items-center justify-center px-4 text-center">
                 <MessageSquare className="h-9 w-9 text-slate-300 dark:text-slate-700" />
@@ -441,8 +505,8 @@ export const TicketsPage: React.FC = () => {
 
         {/* LEFT PANE (~67%): Conversation Card (Header + Messages + Sticky Reply Box STRICTLY INSIDE CARD) */}
         <section
-          className={`flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-8 lg:h-[680px] dark:border-slate-800 dark:bg-[#0E1627] ${
-            mobileShowChat ? 'flex min-h-[75vh]' : 'hidden lg:flex'
+          className={`flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-8 lg:h-[calc(100dvh-196px)] lg:min-h-[540px] lg:max-h-[820px] dark:border-slate-800 dark:bg-[#0E1627] ${
+            mobileShowChat ? 'flex h-[calc(100dvh-164px)] min-h-[430px]' : 'hidden lg:flex'
           }`}
         >
           {selectedTicket ? (
@@ -535,8 +599,13 @@ export const TicketsPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Scrollable Messages Body */}
-              <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
+              {/* Scrollable Messages Body (Contained Scroll + Floating Jump-to-Latest Button) */}
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <div
+                  ref={messagesContainerRef}
+                  onScroll={handleMessagesScroll}
+                  className="tickets-scroll flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6"
+                >
                 {selectedTicket.messages.map((msg, idx) => {
                   const prevMsg = idx > 0 ? selectedTicket.messages[idx - 1] : null;
                   const showDateDivider =
@@ -623,7 +692,18 @@ export const TicketsPage: React.FC = () => {
                     </React.Fragment>
                   );
                 })}
-                <div ref={messagesEndRef} />
+                </div>
+
+                {showScrollBottom && (
+                  <button
+                    type="button"
+                    onClick={() => scrollMessagesToBottom('smooth')}
+                    className="absolute bottom-3 left-4 z-10 inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/95 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] shadow-lg backdrop-blur-md transition hover:scale-105 hover:bg-blue-50 dark:border-slate-700 dark:bg-[#131E33]/95 dark:text-sky-400 dark:hover:bg-[#1A2844]"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                    <span>آخر الرسائل</span>
+                  </button>
+                )}
               </div>
 
               {/* Sticky Reply Box (Strictly contained inside rounded-2xl card via overflow-hidden) */}
@@ -697,6 +777,7 @@ export const TicketsPage: React.FC = () => {
                         </label>
 
                         <textarea
+                          ref={replyTextareaRef}
                           rows={1}
                           value={replyText}
                           onChange={(e) => setReplyText(e.target.value)}
@@ -707,7 +788,7 @@ export const TicketsPage: React.FC = () => {
                             }
                           }}
                           placeholder="اكتب ردك هنا..."
-                          className="max-h-28 min-h-[38px] w-full resize-none bg-transparent py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white"
+                          className="tickets-scroll max-h-28 min-h-[38px] w-full resize-none overflow-y-auto bg-transparent py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white"
                         />
                       </div>
 

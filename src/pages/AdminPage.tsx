@@ -397,23 +397,31 @@ export const AdminPage: React.FC = () => {
               return (
                 <div
                   key={folder.id}
-                  className={`app-card rounded-3xl p-5 transition ${
+                  className={`app-card overflow-hidden rounded-3xl transition ${
                     folder.isArchived ? 'opacity-60' : ''
                   }`}
                 >
-                  <div className="flex items-start gap-3.5">
-                    <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#0080FF] to-[#0861C5] text-white shadow-sm">
-                      {folder.coverImageUrl ? (
-                        <img
-                          src={folder.coverImageUrl}
-                          alt={folder.title}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <FolderIcon className="h-6 w-6" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
+                  {/* Proper Wide Cover Preview Banner in Admin Folder Manager */}
+                  <div className="relative flex h-32 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white">
+                    {folder.coverImageUrl ? (
+                      <img
+                        src={folder.coverImageUrl}
+                        alt={folder.title}
+                        className="h-full w-full object-cover object-center"
+                      />
+                    ) : (
+                      <FolderIcon className="h-9 w-9 text-white/85" />
+                    )}
+                    <span
+                      dir="ltr"
+                      className="absolute top-2.5 right-2.5 rounded-lg bg-slate-950/55 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-white backdrop-blur-xs"
+                    >
+                      {folder.code}
+                    </span>
+                  </div>
+
+                  <div className="p-5">
+                    <div className="min-w-0">
                       <h3 className="truncate font-heading text-base font-black text-slate-900 dark:text-white">
                         {folder.title}
                       </h3>
@@ -429,55 +437,55 @@ export const AdminPage: React.FC = () => {
                         </span>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => openFolderEdit(folder)}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      تعديل
-                    </button>
+                    <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => openFolderEdit(folder)}
+                        className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        تعديل
+                      </button>
 
-                    <label
-                      title="تغيير صورة الغلاف"
-                      className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0080FF] hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900"
-                    >
-                      <ImageIcon className="h-4 w-4" />
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) handleFolderCoverUpload(folder.id, file);
-                        }}
-                      />
-                    </label>
+                      <label
+                        title="تغيير صورة الغلاف"
+                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0080FF] hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <ImageIcon className="h-4 w-4" />
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) handleFolderCoverUpload(folder.id, file);
+                          }}
+                        />
+                      </label>
 
-                    <button
-                      type="button"
-                      onClick={() => updateFolder(folder.id, { isArchived: !folder.isArchived })}
-                      title={folder.isArchived ? 'إظهار المجلد' : 'إخفاء المجلد'}
-                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
-                    >
-                      {folder.isArchived ? (
-                        <Eye className="h-4 w-4 text-emerald-600" />
-                      ) : (
-                        <EyeOff className="h-4 w-4" />
-                      )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => updateFolder(folder.id, { isArchived: !folder.isArchived })}
+                        title={folder.isArchived ? 'إظهار المجلد' : 'إخفاء المجلد'}
+                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        {folder.isArchived ? (
+                          <Eye className="h-4 w-4 text-emerald-600" />
+                        ) : (
+                          <EyeOff className="h-4 w-4" />
+                        )}
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => updateFolder(folder.id, { isArchived: true })}
-                      title="أرشفة المجلد"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white dark:border-rose-900 dark:bg-rose-950/40"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => updateFolder(folder.id, { isArchived: true })}
+                        title="أرشفة المجلد"
+                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white dark:border-rose-900 dark:bg-rose-950/40"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
