@@ -53,9 +53,10 @@ export interface SupportBotReply {
 interface KnowledgeChunk {
   id: string;
   title: string;
-  keywords: string[];
+  keywords: Array<{ term: string; weight: number }>;
   answer: string;
   category: TicketCategory;
+  offerEscalation?: boolean;
 }
 
 /**
@@ -69,102 +70,140 @@ const SUPPORT_KB_CHUNKS: KnowledgeChunk[] = [
     id: 'offline_resume',
     title: 'الحفظ التلقائي وانقطاع الإنترنت',
     keywords: [
-      'انقطع',
-      'فصل',
-      'النت',
-      'انترنت',
-      'إنترنت',
-      'اوفلاين',
-      'أوفلاين',
-      'قفل',
-      'قفلت',
-      'ريفرش',
-      'تحديث',
-      'حفظ',
-      'ضاعت',
-      'استكمال',
-      'اكمل',
+      { term: 'النت فصل', weight: 4 },
+      { term: 'انقطع النت', weight: 4 },
+      { term: 'فصل النت', weight: 4 },
+      { term: 'انترنت', weight: 3 },
+      { term: 'اوفلاين', weight: 3 },
+      { term: 'بدون نت', weight: 4 },
+      { term: 'قفلت الصفحه', weight: 4 },
+      { term: 'ريفرش', weight: 3 },
+      { term: 'اجاباتي ضاعت', weight: 4 },
+      { term: 'استكمال الامتحان', weight: 4 },
+      { term: 'حفظ تلقائي', weight: 3 },
+      { term: 'انقطع', weight: 2 },
+      { term: 'ضاعت', weight: 2 },
+      { term: 'فصل', weight: 2 },
     ],
     answer:
-      'كل إجابة تختارها تُحفظ فوراً على جهازك وتتم مزامنتها تلقائياً عند تغيير السؤال أو كل بضع ثوانٍ. لو النت فصل أو الصفحة اتقفلت، ادخل على نفس الاختبار وهتلاقي كل إجاباتك في مكانها وتقدر تكمّل من نفس النقطة.',
+      'كل إجابة تختارها تُحفظ فوراً على جهازك وتتم مزامنتها تلقائياً عند تغيير السؤال أو كل بضع ثوانٍ. لو النت فصل أو الصفحة اتقفلت، ادخل على نفس الاختبار تاني وهتلاقي كل إجاباتك محفوظة في مكانها وتقدر تكمّل من نفس النقطة.',
     category: 'technical',
-  },
-  {
-    id: 'grading_system',
-    title: 'التصحيح وتوزيع الدرجات والمقالي',
-    keywords: [
-      'درجة',
-      'درجات',
-      'الدرجة',
-      'تصحيح',
-      'مقالي',
-      'المقالي',
-      'معلق',
-      'معلّق',
-      'بانتظار',
-      'نتيجة',
-      'نتيجتي',
-      'مراجعة',
-      'غلط',
-    ],
-    answer:
-      'الأسئلة الموضوعية (الاختيار، صح/خطأ، الإكمال، والتوصيل) بتتصحح تلقائياً بمجرد التسليم. أما الأسئلة المقالية فتظهر بحالة «بانتظار التصحيح» لحد ما يراجعها الأدمن، وأول ما تتصحح بيوصلك إشعار فوري بالدرجة النهائية.',
-    category: 'grade_review',
   },
   {
     id: 'attachments_upload',
     title: 'رفع الصور والمرفقات',
     keywords: [
-      'صورة',
-      'صوره',
-      'رفع',
-      'مرفق',
-      'ملف',
-      'svg',
-      'png',
-      'jpg',
-      'حجم',
-      'ميجا',
-      'مش بيرفع',
+      { term: 'svg', weight: 5 },
+      { term: 'png', weight: 4 },
+      { term: 'jpg', weight: 4 },
+      { term: 'يرفع صوره', weight: 5 },
+      { term: 'يرفع الصوره', weight: 5 },
+      { term: 'رفع صوره', weight: 4 },
+      { term: 'ارفاق صوره', weight: 4 },
+      { term: 'مش بيرفع', weight: 4 },
+      { term: 'حجم الصوره', weight: 4 },
+      { term: 'مرفق', weight: 3 },
+      { term: 'صوره', weight: 2 },
+      { term: 'الصوره', weight: 2 },
     ],
     answer:
-      'المنصة تقبل رفع صور بصيغة PNG أو JPG فقط وبحد أقصى 2 ميجابايت للمرفق (ويُمنع رفع ملفات SVG لأسباب أمنية). لو الصورة حجمها أكبر، صغّرها أو التقط لقطة شاشة بصيغة JPG وجرّب تاني.',
+      'المنصة تقبل رفع الصور بصيغة PNG أو JPG فقط وبحد أقصى 2 ميجابايت للمرفق، ويُمنع رفع ملفات SVG لأسباب أمنية. لو الصورة حجمها أكبر من 2 ميجابايت، صغّرها أو التقط لقطة شاشة بصيغة JPG وجرّب تاني.',
     category: 'technical',
   },
   {
-    id: 'exam_review_translation',
-    title: 'مراجعة الإجابات والترجمة والشرح',
+    id: 'exam_issue_report',
+    title: 'مشكلة في سؤال أو اختبار',
     keywords: [
-      'شرح',
-      'ترجمة',
-      'ترجمه',
-      'اجابة',
-      'إجابة',
-      'الاجابات',
-      'الإجابات',
-      'مراجعة',
-      'تحقق',
-      'تغيير الاجابة',
+      { term: 'سؤال غلط', weight: 5 },
+      { term: 'خطا في سؤال', weight: 5 },
+      { term: 'خطا في السؤال', weight: 5 },
+      { term: 'مشكله في الامتحان', weight: 5 },
+      { term: 'مشكله في الاختبار', weight: 5 },
+      { term: 'الاجابه الصحيحه غلط', weight: 5 },
+      { term: 'الامتحان مش بيفتح', weight: 5 },
+      { term: 'الاختبار مقفول', weight: 4 },
+      { term: 'الوقت خلص', weight: 4 },
+      { term: 'ابلاغ عن خطا', weight: 4 },
+      { term: 'بلغ عن خطا', weight: 4 },
     ],
     answer:
-      'يمكنك تفعيل ترجمة السؤال للعربية داخل شاشة الاختبار، وبعد تسليم الاختبار تظهر لك صفحة النتائج الكاملة متضمنةً ملخص الإجابات والشرح لكل سؤال. لاحظ أنه في حالة تفعيل التحقق الفوري وتأكيد إجابة سؤال، يتم تثبيت الإجابة ولا يمكن تعديلها بعد ذلك.',
+      'لو لاحظت خطأ في سؤال أو مشكلة داخل اختبار معين، تقدر تفتح صفحة نتيجة الاختبار وتضغط «مشكلة في الامتحان» فيترفق اسم الاختبار ورقم محاولتك تلقائياً للأدمن. وتقدر كمان تفتح تذكرة للأدمن من هنا مباشرة وتكتب رقم السؤال.',
+    category: 'exam_issue',
+    offerEscalation: true,
+  },
+  {
+    id: 'grading_system',
+    title: 'التصحيح وتوزيع الدرجات والمقالي',
+    keywords: [
+      { term: 'توزيع الدرجات', weight: 5 },
+      { term: 'حساب الدرجه', weight: 5 },
+      { term: 'مراجعه درجه', weight: 5 },
+      { term: 'درجتي غلط', weight: 5 },
+      { term: 'التصحيح التلقائي', weight: 4 },
+      { term: 'تصحيح المقالي', weight: 4 },
+      { term: 'بانتظار التصحيح', weight: 4 },
+      { term: 'الدرجه النهائيه', weight: 4 },
+      { term: 'درجتي', weight: 3 },
+      { term: 'الدرجه', weight: 2 },
+      { term: 'درجات', weight: 2 },
+      { term: 'تصحيح', weight: 2 },
+      { term: 'نتيجتي', weight: 2 },
+    ],
+    answer:
+      'الأسئلة الموضوعية (الاختيار، صح/خطأ، الإكمال، والتوصيل) بتتصحح تلقائياً بمجرد التسليم. أما الأسئلة المقالية فتظهر بحالة «بانتظار التصحيح» لحد ما يراجعها الأدمن، وأول ما تتصحح بتتحدث درجتك النهائية ويوصلك إشعار فوري. لو حابب تطلب مراجعة درجة اختبار محدد، أقدر أحوّلك للأدمن الآن.',
+    category: 'grade_review',
+    offerEscalation: true,
+  },
+  {
+    id: 'exam_review_translation',
+    title: 'مراجعة الإجابات والترجمة والتحقق الفوري',
+    keywords: [
+      { term: 'ترجمه السؤال', weight: 5 },
+      { term: 'ترجمه', weight: 4 },
+      { term: 'التحقق الفوري', weight: 5 },
+      { term: 'تغيير الاجابه', weight: 4 },
+      { term: 'اغير اجابتي', weight: 4 },
+      { term: 'شرح الاجابه', weight: 4 },
+      { term: 'شرح السؤال', weight: 4 },
+      { term: 'مراجعه الاجابات', weight: 4 },
+    ],
+    answer:
+      'يمكنك تفعيل ترجمة السؤال للعربية داخل شاشة الاختبار، وبعد التسليم تظهر لك صفحة النتائج كاملة متضمنةً ملخص الإجابات والشرح لكل سؤال. لاحظ أنه عند تفعيل التحقق الفوري وتأكيد إجابة سؤال، يتم تثبيت الإجابة فوراً ولا يمكن تعديلها بعد ذلك.',
     category: 'exam_issue',
   },
   {
     id: 'guest_mode',
     title: 'وضع الزائر وحفظ المحاولات',
-    keywords: ['زائر', 'جيست', 'guest', 'حساب', 'تسجيل', 'مقفول', 'مقفل', 'مش ظاهر'],
+    keywords: [
+      { term: 'وضع الزائر', weight: 5 },
+      { term: 'زائر', weight: 4 },
+      { term: 'جيست', weight: 4 },
+      { term: 'guest', weight: 4 },
+      { term: 'المواد مقفوله', weight: 4 },
+      { term: 'مواد مش ظاهره', weight: 4 },
+      { term: 'مش ظاهر عندي', weight: 3 },
+    ],
     answer:
-      'في وضع الزائر يمكنك معاينة المواد والاختبارات التي يتيحها الأدمن للزوار فقط، ولا يتم حفظ محاولاتك أو درجاتك بعد الخروج. سجّل الدخول بحسابك لتظهر لك كل مواد فرقتك الدراسية وتُحفظ نتائجك بالكامل.',
+      'في وضع الزائر تقدر تتصفح المواد والاختبارات اللي يتيحها الأدمن للزوار فقط، ولا يتم حفظ محاولاتك أو درجاتك بعد الخروج. سجّل الدخول بحسابك لتظهر لك كل مواد فرقتك الدراسية وتُحفظ نتائجك بالكامل.',
     category: 'general',
   },
   {
-    id: 'academic_year_policy',
-    title: 'سياسة الفرقة الدراسية',
-    keywords: ['فرقة', 'فرقه', 'الفرقة', 'الفرقه', 'سنة', 'سنه', 'تغيير الفرقة', 'نقل'],
+    id: 'account_login',
+    title: 'الحساب وتسجيل الدخول',
+    keywords: [
+      { term: 'كلمه السر', weight: 5 },
+      { term: 'الباسورد', weight: 5 },
+      { term: 'باسورد', weight: 4 },
+      { term: 'تسجيل الدخول', weight: 4 },
+      { term: 'حساب جوجل', weight: 4 },
+      { term: 'تغيير الاسم', weight: 4 },
+      { term: 'الايميل', weight: 3 },
+      { term: 'تعديل بياناتي', weight: 4 },
+    ],
     answer:
-      'بعد اختيار فرقتك الدراسية يتم تثبيتها على حسابك. لو اخترتها بالخطأ، أقدر أصححها لك تلقائياً الآن (لمرة واحدة فقط)، وبعدها أي تعديل إضافي بيتم عبر طلب يراجعه أدمن المنصة.',
-    category: 'general',
+      'تقدر تدخل بحسابك الجامعي أو حساب Google من صفحة تسجيل الدخول. لو محتاج تعدّل اسمك أو بيانات حسابك أو واجهتك مشكلة في الدخول، أقدر أحوّلك لأدمن المنصة لمراجعة حسابك.',
+    category: 'technical',
+    offerEscalation: true,
   },
 ];
 
@@ -191,6 +230,14 @@ const YEAR_TOKENS: Array<{ id: number; patterns: RegExp[] }> = [
   { id: 4, patterns: [/\b4\b/, /الرابعه/, /رابعه/, /فرقه 4/, /الفرقه 4/] },
 ];
 
+function parseSingleYearToken(token: string): number | null {
+  if (token === '1' || token.includes('اول')) return 1;
+  if (token === '2' || token.includes('ثاني') || token.includes('تاني')) return 2;
+  if (token === '3' || token.includes('ثالث') || token.includes('تالت')) return 3;
+  if (token === '4' || token.includes('رابع')) return 4;
+  return null;
+}
+
 /**
  * Smartly extracts the requested target academic year from Arabic/English text.
  * Handles sentences mentioning both the mistaken year and real year, e.g.:
@@ -204,12 +251,11 @@ export function extractTargetAcademicYear(
 
   // 1. Prefer explicit destination phrases ("وانا فرقة اولى", "تحويل الى فرقة 3", "المفروض رابعة")
   const destRe =
-    /(?:وانا|انا|المفروض|حولني|احول|تحويل|انقلني|الي|لـ|ل|في|علي)\s+(?:ال)?(?:فرقه|سنه)?\s*(الاولي|اولي|الثانيه|التانيه|ثانيه|تانيه|الثالثه|التالته|ثالثه|تالته|الرابعه|رابعه|[1-4])\b/g;
+    /(?:وانا|انا|المفروض|حولني|احول|تحويل|انقلني|الي|لـ|ل|في|علي|عايز)\s+(?:ال)?(?:فرقه|فرقتي|سنه)?\s*(الاولي|اولي|الثانيه|التانيه|ثانيه|تانيه|الثالثه|التالته|ثالثه|تالته|الرابعه|رابعه|[1-4])\b/g;
   const destMatches: number[] = [];
   let m: RegExpExecArray | null;
   while ((m = destRe.exec(norm)) !== null) {
-    const token = m[1];
-    const parsed = parseSingleYearToken(token);
+    const parsed = parseSingleYearToken(m[1]);
     if (parsed !== null) destMatches.push(parsed);
   }
   const destNonCurrent = destMatches.filter((id) => id !== currentYearId);
@@ -231,23 +277,40 @@ export function extractTargetAcademicYear(
   return null;
 }
 
-function parseSingleYearToken(token: string): number | null {
-  if (token === '1' || token.includes('اول')) return 1;
-  if (token === '2' || token.includes('ثاني') || token.includes('تاني')) return 2;
-  if (token === '3' || token.includes('ثالث') || token.includes('تالت')) return 3;
-  if (token === '4' || token.includes('رابع')) return 4;
-  return null;
+export function isConfirmationText(rawText: string): boolean {
+  const norm = normalizeArabic(rawText);
+  return /^(نعم|ايوه|ايوا|اه|اكيد|موافق|تاكيد|تمام|حولني|نفذ|اوك|ok|yes)$/.test(norm);
 }
 
-function isAcademicYearChangeIntent(norm: string): boolean {
+function isPureGreeting(norm: string): boolean {
   return (
-    /(فرقه|سنه|السنه الدراسيه)/.test(norm) &&
-    /(تغيير|تغير|غير|غلط|بالغلط|خطا|حول|تحويل|تعديل|اعدل|نقل|انا|عملت|اخترت|مش)/.test(norm)
+    norm.length <= 28 &&
+    /^(اهلا|اهلين|السلام عليكم|سلام عليكم|سلام|مرحبا|ازيك|ازيكم|عامل ايه|هاي|هلو|صباح الخير|مساء الخير|الو|hi|hello)/.test(
+      norm
+    )
   );
 }
 
+function isThanksOrClosing(norm: string): boolean {
+  return (
+    norm.length <= 36 &&
+    /(شكرا|تسلم|متشكر|الف شكر|يعطيك العافيه|خلاص اتحلت|اتحلت|تمام شكرا|كده تمام|ربنا يبارك)/.test(
+      norm
+    )
+  );
+}
+
+function isAcademicYearChangeIntent(norm: string): boolean {
+  const hasYearNoun = /(فرقه|فرقتي|الفرقه|سنه|سنتي|السنه الدراسيه|الصف الدراسي|الدفعه)/.test(norm);
+  const hasChangeOrIdentity =
+    /(تغيير|تغير|غير|اغير|نغير|تعديل|اعدل|غلط|بالغلط|غلطت|خطا|حول|احول|تحويل|انقل|نقل|انا|عملت|اخترت|سجلت|مش|بدل|ابدل|تبديل|اولي|ثانيه|تانيه|ثالثه|تالته|رابعه|[1-4])/.test(
+      norm
+    );
+  return hasYearNoun && hasChangeOrIdentity;
+}
+
 function isHumanEscalationIntent(norm: string): boolean {
-  return /(عنصر بشري|بشري|موظف|شخص حقيقي|كلم حد|اتكلم مع|حولني|افتح تذكره|فتح تذكره|اعمل تذكره|ابعت شكوي|ارسل شكوي|تواصل مع الادمن|تواصل مع ادمن|كلم الادمن|كلم ادمن)/.test(
+  return /(عنصر بشري|بشري|موظف|شخص حقيقي|كلم حد|اتكلم مع|حولني للادمن|حولني لعنصر|افتح تذكره|فتح تذكره|اعمل تذكره|ابعت شكوي|ارسل شكوي|تواصل مع الادمن|تواصل مع ادمن|كلم الادمن|كلم ادمن|عايز الادمن)/.test(
     norm
   );
 }
@@ -257,7 +320,9 @@ function isPendingEssayIntent(norm: string): boolean {
 }
 
 function isAttemptResumeIntent(norm: string): boolean {
-  return /(امتحان مفتوح|محاوله مفتوحه|النت فصل|قفلت الصفحه|اكمل الامتحان|استكمال)/.test(norm);
+  return /(امتحان مفتوح|محاوله مفتوحه|النت فصل|انقطع النت|قفلت الصفحه|اكمل الامتحان|استكمال)/.test(
+    norm
+  );
 }
 
 export function buildHandoffDraft(
@@ -276,7 +341,7 @@ export function buildHandoffDraft(
   if (!overrideCategory) {
     if (/(درجه|تصحيح|مقالي)/.test(combined)) category = 'grade_review';
     else if (/(امتحان|اختبار|سؤال)/.test(combined)) category = 'exam_issue';
-    else if (/(نت|خطا|مشكله|صوره|رفع|لا يعمل|باج)/.test(combined)) category = 'technical';
+    else if (/(نت|خطا|صوره|رفع|لا يعمل|باج)/.test(combined)) category = 'technical';
   }
 
   const subject =
@@ -308,7 +373,8 @@ export function createInitialBotMessages(
           id: `bot-init-${Date.now()}`,
           sender: 'bot',
           createdAt: now,
-          text: `أهلاً يا ${firstName} 👋\nفرقتك الحالية هي **${currentYearName}**.\nلاحظت إنك استخدمت ميزة التصحيح التلقائي للفرقة مرة واحدة مسبقاً، لذلك أي تعديل إضافي يحتاج مراجعة سريعة من أدمن المنصة.\nاكتب لي الفرقة اللي محتاج تحوّل لها أو اضغط الزر بالأسفل لإرسال الطلب مباشرة للأدمن.`,
+          sourceLabel: 'سياسة الفرقة الدراسية',
+          text: `أهلاً يا ${firstName} 👋\nفرقتك الحالية هي **${currentYearName}**.\nلاحظت إنك استخدمت ميزة التصحيح التلقائي للفرقة مرة واحدة مسبقاً، لذلك أي تعديل إضافي يحتاج مراجعة سريعة من أدمن المنصة.\nاضغط الزر بالأسفل لإرسال الطلب مباشرة للأدمن:`,
           action: {
             type: 'escalate_human',
             label: 'إرسال طلب تغيير الفرقة للأدمن',
@@ -327,7 +393,8 @@ export function createInitialBotMessages(
         id: `bot-init-${Date.now()}`,
         sender: 'bot',
         createdAt: now,
-        text: `أهلاً يا ${firstName} 👋\nفرقتك الحالية المسجلة هي **${currentYearName}**.\nلو اخترتها بالغلط، أقدر أصححها لك **تلقائياً وفي نفس اللحظة** (متاحة لمرة واحدة لكل طالب) ويُغلق الطلب فوراً!\nاختر فرقتك الصحيحة من الأزرار بالأسفل أو اكتب لي اللي حصل:`,
+        sourceLabel: 'التصحيح التلقائي للفرقة',
+        text: `أهلاً يا ${firstName} 👋\nفرقتك المسجلة حالياً هي **${currentYearName}**.\nلو اخترتها بالغلط، أقدر أصححها لك **تلقائياً وفي نفس اللحظة** (متاحة لمرة واحدة لكل طالب) ويُغلق الطلب فوراً!\nاختر فرقتك الصحيحة من الأزرار بالأسفل أو اكتب لي:`,
         action: {
           type: 'select_year',
           currentYearId: user.academicYearId,
@@ -362,8 +429,22 @@ export const supportBotService = {
     const trimmed = userMessage.trim();
     const norm = normalizeArabic(trimmed);
     const { user } = ctx;
+    const firstName = user.fullName.split(' ')[0] || 'صديقي';
 
-    // 1. Direct request for human agent
+    // 1. Friendly Greeting / Thanks
+    if (isPureGreeting(norm)) {
+      return {
+        text: `أهلاً بيك يا ${firstName} 👋 منوّر EELU EXAMS! قولي إيه المشكلة أو الاستفسار اللي بيواجهك وهساعدك فوراً، أو اختار من الأسئلة السريعة تحت.`,
+      };
+    }
+
+    if (isThanksOrClosing(norm)) {
+      return {
+        text: `العفو يا ${firstName}! تحت أمرك في أي وقت وبالتوفيق في امتحاناتك 🎓 لو احتجت أي حاجة تانية اكتب لي هنا أو افتح تذكرة للأدمن.`,
+      };
+    }
+
+    // 2. Direct request for human agent
     if (isHumanEscalationIntent(norm) && !isAcademicYearChangeIntent(norm)) {
       return {
         text: 'تحت أمرك! جهزتلك تذكرة دعم جاهزة بملخص رسالتك عشان يتواصل معاك أدمن المنصة في أقرب وقت.',
@@ -387,12 +468,9 @@ export const supportBotService = {
       };
     }
 
-    // 2. Academic Year Correction Tool (handles both explicit requests and quick replies with a year)
-    const lastBotAskedForYear =
-      history.length > 0 &&
-      history[history.length - 1]?.sender === 'bot' &&
-      history[history.length - 1]?.action?.type === 'select_year';
-
+    // 3. Academic Year Correction Tool (highest business priority!)
+    const lastBotMsg = [...history].reverse().find((m) => m.sender === 'bot');
+    const lastBotAskedForYear = lastBotMsg?.action?.type === 'select_year';
     const extractedYear = extractTargetAcademicYear(trimmed, user.academicYearId);
 
     if (isAcademicYearChangeIntent(norm) || (lastBotAskedForYear && extractedYear !== null)) {
@@ -417,7 +495,7 @@ export const supportBotService = {
 
       if (extractedYear === null) {
         return {
-          text: `ولا يهمك! فرقتك الحالية هي **${getYearNameAr(user.academicYearId)}**. اختر فرقتك الصحيحة من الأزرار بالأسفل عشان أحوّلك فوراً وأقفل الطلب تلقائياً:`,
+          text: `ولا يهمك يا ${firstName}! فرقتك المسجلة حالياً هي **${getYearNameAr(user.academicYearId)}**.\nاختر فرقتك الصحيحة من الأزرار بالأسفل عشان أحوّلك تلقائياً وأقفل الطلب فوراً:`,
           sourceLabel: 'التصحيح التلقائي للفرقة',
           action: {
             type: 'select_year',
@@ -441,7 +519,7 @@ export const supportBotService = {
 
       const targetName = getYearNameAr(extractedYear);
       return {
-        text: `تمام، فهمت إنك سجّلت **${getYearNameAr(user.academicYearId)}** بالخطأ ومحتاج تحوّل إلى **${targetName}**.\nأقدر أنفّذ التحويل الآن تلقائياً وأغلق الطلب فوراً (متاحة مرة واحدة لكل طالب). هل نؤكد التحويل؟`,
+        text: `تمام يا ${firstName}، فهمت إنك سجّلت **${getYearNameAr(user.academicYearId)}** بالخطأ ومحتاج تحوّل إلى **${targetName}**.\nأقدر أنفّذ التحويل الآن تلقائياً وأقفل الطلب فوراً (متاحة مرة واحدة لكل طالب). اضغط تأكيد أو اكتب «نعم»:`,
         sourceLabel: 'التصحيح التلقائي للفرقة',
         action: {
           type: 'confirm_auto_year_change',
@@ -452,25 +530,25 @@ export const supportBotService = {
       };
     }
 
-    // 3. Pending Essay Status Tool (personalized to current student only)
+    // 4. Pending Essay Status Tool (personalized to current student only)
     if (isPendingEssayIntent(norm)) {
       if (ctx.pendingEssayAttempts.length > 0) {
         const list = ctx.pendingEssayAttempts
           .map((a, idx) => `${idx + 1}. ${a.examTitle}`)
           .join('\n');
         return {
-          text: `عندك حالياً ${ctx.pendingEssayAttempts.length} اختبار بانتظار تصحيح الأسئلة المقالية:\n${list}\n\nبمجرد انتهاء الأدمن من تصحيح المقالي، هتتحدث درجتك النهائية تلقائياً وهيوصلك إشعار فوري.`,
+          text: `عندك حالياً ${ctx.pendingEssayAttempts.length} اختبار بانتظار تصحيح الأسئلة المقالية:\n${list}\n\nبمجرد انتهاء الأدمن من التصحيح، هتتحدث درجتك النهائية تلقائياً وهيوصلك إشعار فوري.`,
           sourceLabel: 'متابعة محاولاتك',
         };
       }
       return {
-        text: 'راجعت محاولاتك الحالية ومفيش عندك أي اختبار مقالي معلّق حالياً — كل اختباراتك المكتملة تم تصحيحها بالكامل. لو فيه استفسار عن درجة اختبار معين تقدر تفتح تذكرة مراجعة درجة للأدمن.',
+        text: 'راجعت محاولاتك الحالية ومفيش عندك أي اختبار مقالي معلّق حالياً — كل اختباراتك المكتملة تم تصحيحها بالكامل. لو عندك استفسار عن درجة اختبار معين تقدر تفتح تذكرة مراجعة للأدمن.',
         sourceLabel: 'متابعة محاولاتك',
         suggestedEscalation: true,
       };
     }
 
-    // 4. In-Progress / Resume Attempt Check
+    // 5. In-Progress / Resume Attempt Check
     if (isAttemptResumeIntent(norm) && ctx.inProgressAttempts.length > 0) {
       const list = ctx.inProgressAttempts
         .map((a) => `• ${a.examTitle} (محفوظ ${a.answeredCount} إجابة)`)
@@ -481,14 +559,14 @@ export const supportBotService = {
       };
     }
 
-    // 5. Local RAG Retrieval over Platform Knowledge Chunks
+    // 6. Weighted Local RAG Retrieval over Platform Knowledge Chunks
     let bestChunk: KnowledgeChunk | null = null;
     let bestScore = 0;
     for (const chunk of SUPPORT_KB_CHUNKS) {
       let score = 0;
       for (const kw of chunk.keywords) {
-        if (norm.includes(normalizeArabic(kw))) {
-          score += kw.length >= 5 ? 2 : 1;
+        if (norm.includes(normalizeArabic(kw.term))) {
+          score += kw.weight;
         }
       }
       if (score > bestScore) {
@@ -497,17 +575,37 @@ export const supportBotService = {
       }
     }
 
-    if (bestChunk && bestScore >= 1) {
-      return {
-        text: `${bestChunk.answer}\n\nهل ده حل مشكلتك، ولا تحب أحوّلك لأدمن المنصة؟`,
+    if (bestChunk && bestScore >= 2) {
+      const reply: SupportBotReply = {
+        text: `${bestChunk.answer}\n\nهل ده حل مشكلتك، ولا تحب أحوّلك لعنصر بشري؟`,
         sourceLabel: bestChunk.title,
         suggestedEscalation: true,
       };
+      if (bestChunk.offerEscalation) {
+        reply.action = {
+          type: 'escalate_human',
+          label: 'فتح تذكرة لأدمن المنصة',
+          prefill: buildHandoffDraft(
+            [
+              ...history,
+              {
+                id: 'tmp',
+                sender: 'user',
+                text: trimmed,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+            user,
+            bestChunk.category
+          ),
+        };
+      }
+      return reply;
     }
 
-    // 6. Polite fallback with instant human escalation
+    // 7. Polite fallback with instant human escalation
     return {
-      text: 'محتاج تفاصيل أكتر أو مراجعة مباشرة من أدمن المنصة عشان نساعدك بدقة في النقطة دي.\nتقدر توضّح المشكلة أكتر هنا، أو تضغط الزر بالأسفل لفتح تذكرة مباشرة مع عنصر بشري.',
+      text: 'محتاج تفاصيل أكتر أو مراجعة مباشرة من أدمن المنصة عشان أساعدك بدقة في النقطة دي.\nتقدر توضّح المشكلة أكتر هنا، أو تضغط الزر بالأسفل لفتح تذكرة مباشرة مع عنصر بشري بملخص رسالتك.',
       suggestedEscalation: true,
       action: {
         type: 'escalate_human',

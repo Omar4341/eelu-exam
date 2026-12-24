@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractTargetAcademicYear,
+  isConfirmationText,
   supportBotService,
   type SupportBotUserContext,
 } from '../src/services/supportBotService';
@@ -29,6 +30,8 @@ describe('supportBotService', () => {
     expect(extractTargetAcademicYear('عملت فرقة تانية بالغلط وأنا فرقة أولى', 2)).toBe(1);
     expect(extractTargetAcademicYear('اخترت فرقة 2 خطأ وعايز أحول لفرقة ٣', 2)).toBe(3);
     expect(extractTargetAcademicYear('أنا رابعة مش تانية', 2)).toBe(4);
+    expect(isConfirmationText('نعم')).toBe(true);
+    expect(isConfirmationText('تأكيد')).toBe(true);
   });
 
   it('proposes automatic 1-time year correction when student has not used it yet', async () => {
@@ -55,18 +58,47 @@ describe('supportBotService', () => {
     }
   });
 
-  it('reports pending essay attempts directly to the student without leaking others data', async () => {
-    const reply = await supportBotService.ask('إيه حالة تصحيح الأسئلة المقالية؟', makeCtx());
-    expect(reply.text).toContain('ميدتيرم البرمجة الكائنية');
-    expect(reply.sourceLabel).toBe('متابعة محاولاتك');
+  it('handles all 4 quick-prompt chips accurately without false keyword collisions', async () => {
+    const yearChipReply = await supportBotService.ask(
+      'اخترت فرقتي الدراسية بالغلط وعايز أغيّرها',
+      makeCtx()
+    );
+    expect(yearChipReply.action?.type).toBe('select_year');
+    expect(yearChipReply.sourceLabel).toBe('التصحيح التلقائي للفرقة');
+
+    const essayChipReply = await supportBotService.ask(
+      'إيه حالة تصحيح الأسئلة المقالية عندي؟',
+      makeCtx()
+    );
+    expect(essayChipReply.sourceLabel).toBe('متابعة محاولاتك');
+    expect(essayChipReply.text).toContain('ميدتيرم البرمجة الكائنية');
+
+    const offlineChipReply = await supportBotService.ask(
+      'النت فصل وأنا بحل الامتحان، إجاباتي ضاعت؟',
+      makeCtx()
+    );
+    expect(offlineChipReply.sourceLabel).toBe('الحفظ التلقائي والاستكمال');
+
+    const uploadChipReply = await supportBotService.ask(
+      'ليه مش بيرضى يرفع الصورة في التذكرة؟',
+      makeCtx()
+    );
+    expect(uploadChipReply.text).toContain('PNG');
+    expect(uploadChipReply.text).toContain('SVG');
   });
 
-  it('answers platform FAQ questions from local RAG chunks and supports direct human handoff', async () => {
-    const faqReply = await supportBotService.ask('ليه مش بيرضى يرفع صورة SVG في التذكرة؟', makeCtx());
-    expect(faqReply.text).toContain('PNG');
-    expect(faqReply.text).toContain('SVG');
+  it('handles greetings, thanks, exam issue reports, and direct human escalation accurately', async () => {
+    const greet = await supportBotService.ask('السلام عليكم', makeCtx());
+    expect(greet.text).toContain('أهلاً');
 
-    const humanReply = await supportBotService.ask('عايز أتكلم مع عنصر بشري من الإدارة', makeCtx());
+    const thanks = await supportBotService.ask('شكراً تسلم', makeCtx());
+    expect(thanks.text).toContain('العفو');
+
+    const examIssue = await supportBotService.ask('في سؤال غلط في الامتحان', makeCtx());
+    expect(examIssue.sourceLabel).toBe('مشكلة في سؤال أو اختبار');
+    expect(examIssue.action?.type).toBe('escalate_human');
+
+    const humanReply = await supportBotService.ask('عايز أتكلم مع عنصر بشري', makeCtx());
     expect(humanReply.action?.type).toBe('escalate_human');
   });
 });
