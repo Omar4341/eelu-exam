@@ -556,11 +556,16 @@ export const SEED_ATTEMPTS: Attempt[] = [
 export const SEED_TICKETS: Ticket[] = [
   {
     id: 'tkt-101',
+    ticketNumber: 'TKT-1001',
     userId: 'stu-ahmed-1',
     studentName: 'أحمد محمود',
+    studentAcademicYearId: 2,
     subject: 'استفسار حول موعد إتاحة شيت SQL الجديد',
-    category: 'general',
-    status: 'replied',
+    category: 'exam_issue',
+    status: 'answered',
+    lastMessagePreview:
+      'وعليكم السلام يا أحمد، تم رفعه بالفعل داخل مجلد قواعد بيانات SQL مع اختبار سريع للتدريب.',
+    lastActivityAt: '2026-12-20T15:30:00Z',
     createdAt: '2026-12-20T11:00:00Z',
     updatedAt: '2026-12-20T15:30:00Z',
     messages: [

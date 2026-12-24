@@ -20,6 +20,17 @@ import {
   mergeAnswersBySeq,
   sanitizeQuestionForStudent,
 } from '../lib/grading';
+import {
+  migrateTicketsOnce,
+  STATE_STORAGE_KEY,
+  ticketService,
+  type CreateTicketInput,
+  type CreateTicketResult,
+  type ReplyTicketInput,
+  type ReplyTicketResult,
+  type SetTicketStatusResult,
+  type TicketListItem,
+} from '../services/ticketService';
 import type {
   AnswerPayload,
   AppNotification,
@@ -35,6 +46,7 @@ import type {
   QuestionKey,
   StudentQuestion,
   Ticket,
+  TicketCategory,
   TicketStatus,
   UserProfile,
   UserRole,
@@ -58,7 +70,7 @@ interface PersistedState {
   auditLogs: AuditLogEntry[];
 }
 
-const STORAGE_KEY = 'eelu_exams_state_v2';
+const STORAGE_KEY = STATE_STORAGE_KEY;
 export const GUEST_USER_ID = 'guest';
 
 function createSeedState(): PersistedState {
@@ -81,16 +93,19 @@ function createSeedState(): PersistedState {
   };
 }
 
-function loadInitialState(): PersistedState {
+function loadInitialState(): { state: PersistedState; migrationWarning: string | null } {
+  const migration = migrateTicketsOnce();
+  const migrationWarning = !migration.ok ? (migration.error ?? null) : null;
+
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      return JSON.parse(raw) as PersistedState;
+      return { state: JSON.parse(raw) as PersistedState, migrationWarning };
     }
   } catch {
     // Fallback to seed data
   }
-  return createSeedState();
+  return { state: createSeedState(), migrationWarning };
 }
 
 interface AppContextValue {
@@ -190,22 +205,17 @@ interface AppContextValue {
   ) => void;
   terminateAttempt: (attemptId: string) => void;
 
-  // Tickets & Notifications
-  createTicket: (data: {
-    subject: string;
-    category: Ticket['category'];
-    body: string;
-    relatedExamId?: string;
-    attachmentDataUrl?: string;
-    attachmentName?: string;
-  }) => { ok: boolean; error?: string };
-  replyToTicket: (
-    ticketId: string,
-    body: string,
-    newStatus?: TicketStatus,
-    attachmentDataUrl?: string,
-    attachmentName?: string
-  ) => void;
+  // Tickets & Notifications (routed through async ticketService)
+  ticketMigrationWarning: string | null;
+  listTickets: (filters?: {
+    status?: 'all' | TicketStatus;
+    category?: 'all' | TicketCategory;
+    search?: string;
+  }) => Promise<TicketListItem[]>;
+  createTicket: (data: CreateTicketInput) => Promise<CreateTicketResult>;
+  replyToTicket: (data: ReplyTicketInput) => Promise<ReplyTicketResult>;
+  setTicketStatus: (ticketId: string, status: 'open' | 'closed') => Promise<SetTicketStatusResult>;
+  getTicketAttachmentUrl: (attachmentId: string) => Promise<string | null>;
   markAllNotificationsRead: () => void;
   resetDemoData: () => void;
 }
@@ -213,7 +223,10 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setStateRaw] = useState<PersistedState>(loadInitialState);
+  const [{ state: initialState, migrationWarning }] = useState(loadInitialState);
+  const [state, setStateRaw] = useState<PersistedState>(initialState);
+  const [ticketMigrationWarning] = useState<string | null>(migrationWarning);
+  const migrationBlockedRef = useRef<boolean>(Boolean(migrationWarning));
   const stateRef = useRef<PersistedState>(state);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -244,6 +257,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     stateRef.current = state;
+    // If ticket backup failed on startup, never overwrite the untouched old localStorage data
+    if (migrationBlockedRef.current) return;
     try {
       // Guest attempts are strictly ephemeral in-memory and NEVER persisted to storage
       const persistedCopy: PersistedState = {
@@ -252,7 +267,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(persistedCopy));
     } catch {
-      // Ignore quota errors in demo mode
+      // Ignore passive sync errors; explicit ticket operations verify persistence directly
     }
   }, [state]);
 
@@ -1217,127 +1232,135 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
-  const createTicket: AppContextValue['createTicket'] = useCallback(
-    ({ subject, category, body, relatedExamId, attachmentDataUrl, attachmentName }) => {
-      const snap = stateRef.current;
-      const actor = snap.users.find((u) => u.userId === snap.currentUserId);
-      if (!actor) return { ok: false, error: 'يرجى تسجيل الدخول.' };
-      const openCount = snap.tickets.filter(
-        (t) => t.userId === actor.userId && t.status === 'open'
-      ).length;
-      if (openCount >= 5) {
+  const tryPersistStateWithTickets = useCallback(
+    (
+      nextTickets: Ticket[],
+      extraNotifs: AppNotification[] = [],
+      extraAudit?: AuditLogEntry
+    ): { ok: boolean; error?: string } => {
+      const prev = stateRef.current;
+      const next: PersistedState = {
+        ...prev,
+        tickets: nextTickets,
+        notifications:
+          extraNotifs.length > 0 ? [...extraNotifs, ...prev.notifications] : prev.notifications,
+        auditLogs: extraAudit ? [extraAudit, ...prev.auditLogs] : prev.auditLogs,
+      };
+      try {
+        const persistedCopy: PersistedState = {
+          ...next,
+          attempts: next.attempts.filter((a) => a.userId !== GUEST_USER_ID),
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(persistedCopy));
+      } catch {
         return {
           ok: false,
-          error: 'لديك 5 تذاكر مفتوحة بالفعل. يرجى انتظار الرد قبل فتح تذكرة جديدة.',
+          error:
+            'تعذر الحفظ لأن مساحة التخزين في المتصفح ممتلئة. تم الاحتفاظ بنص رسالتك دون فقدانه.',
         };
       }
-      const now = new Date().toISOString();
-      const newTicket: Ticket = {
-        id: `tkt-${Date.now()}`,
-        userId: actor.userId,
-        studentName: actor.fullName,
-        subject,
-        category,
-        status: 'open',
-        relatedExamId,
-        createdAt: now,
-        updatedAt: now,
-        messages: [
-          {
-            id: `msg-${Date.now()}`,
-            senderId: actor.userId,
-            senderName: actor.fullName,
-            senderRole: actor.role,
-            body,
-            attachmentDataUrl,
-            attachmentName,
-            createdAt: now,
-          },
-        ],
-      };
-
-      commitState((prev) => {
-        const adminNotifs: AppNotification[] = prev.users
-          .filter((u) => u.role === 'admin' && u.userId !== actor.userId)
-          .map((adm) => ({
-            id: `ntf-${Date.now()}-${adm.userId}`,
-            userId: adm.userId,
-            title: `شكوى جديدة من ${actor.fullName}`,
-            body: subject,
-            link: '/tickets',
-            isRead: false,
-            createdAt: now,
-          }));
-
-        return {
-          ...prev,
-          tickets: [newTicket, ...prev.tickets],
-          notifications: [...adminNotifs, ...prev.notifications],
-          auditLogs: appendAudit(prev, 'TICKET_CREATED', 'ticket', newTicket.id, `تذكرة جديدة: ${subject}`),
-        };
-      });
+      migrationBlockedRef.current = false;
+      stateRef.current = next;
+      setStateRaw(next);
       return { ok: true };
     },
-    [commitState]
+    []
+  );
+
+  const listTickets: AppContextValue['listTickets'] = useCallback(
+    async (filters) => {
+      const snap = stateRef.current;
+      const actor = snap.users.find((u) => u.userId === snap.currentUserId) ?? null;
+      return ticketService.listTickets({
+        tickets: snap.tickets,
+        users: snap.users,
+        actor,
+        status: filters?.status,
+        category: filters?.category,
+        search: filters?.search,
+      });
+    },
+    []
+  );
+
+  const createTicket: AppContextValue['createTicket'] = useCallback(
+    async (input) => {
+      const snap = stateRef.current;
+      const actor = snap.users.find((u) => u.userId === snap.currentUserId) ?? null;
+      let pendingTickets: Ticket[] | null = null;
+
+      const res = await ticketService.createTicket(input, {
+        actor,
+        existingTickets: snap.tickets,
+        users: snap.users,
+        persistTickets: (nextTickets) => {
+          pendingTickets = nextTickets;
+          return tryPersistStateWithTickets(nextTickets);
+        },
+      });
+
+      if (res.ok && pendingTickets) {
+        tryPersistStateWithTickets(pendingTickets, res.notifications ?? [], res.auditLog);
+      }
+      return res;
+    },
+    [tryPersistStateWithTickets]
   );
 
   const replyToTicket: AppContextValue['replyToTicket'] = useCallback(
-    (ticketId, body, newStatus, attachmentDataUrl, attachmentName) => {
-      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
-      if (!actor) return;
-      const now = new Date().toISOString();
-      commitState((prev) => {
-        const target = prev.tickets.find((t) => t.id === ticketId);
-        if (!target) return prev;
-        const resolvedStatus: TicketStatus =
-          newStatus ?? (actor.role === 'admin' ? 'replied' : target.status);
+    async (input) => {
+      const snap = stateRef.current;
+      const actor = snap.users.find((u) => u.userId === snap.currentUserId) ?? null;
+      let pendingTickets: Ticket[] | null = null;
 
-        const newMsg = {
-          id: `msg-${Date.now()}`,
-          senderId: actor.userId,
-          senderName: actor.fullName,
-          senderRole: actor.role,
-          body,
-          attachmentDataUrl,
-          attachmentName,
-          createdAt: now,
-        };
-
-        const nextNotifications =
-          actor.role === 'admin'
-            ? [
-                {
-                  id: `notif-${Date.now()}`,
-                  userId: target.userId,
-                  title: 'تم الرد على شكواك',
-                  body: `رد ${actor.fullName} على تذكرتك "${target.subject}" (تم إرسال إشعار بريد إلكتروني بالرابط).`,
-                  link: '/tickets',
-                  isRead: false,
-                  createdAt: now,
-                },
-                ...prev.notifications,
-              ]
-            : prev.notifications;
-
-        return {
-          ...prev,
-          tickets: prev.tickets.map((t) =>
-            t.id === ticketId
-              ? { ...t, status: resolvedStatus, updatedAt: now, messages: [...t.messages, newMsg] }
-              : t
-          ),
-          notifications: nextNotifications,
-          auditLogs: appendAudit(
-            prev,
-            'TICKET_REPLIED',
-            'ticket',
-            ticketId,
-            `رد على التذكرة "${target.subject}" — الحالة: ${resolvedStatus}`
-          ),
-        };
+      const res = await ticketService.replyToTicket(input, {
+        actor,
+        existingTickets: snap.tickets,
+        users: snap.users,
+        persistTickets: (nextTickets) => {
+          pendingTickets = nextTickets;
+          return tryPersistStateWithTickets(nextTickets);
+        },
       });
+
+      if (res.ok && pendingTickets) {
+        tryPersistStateWithTickets(pendingTickets, res.notifications ?? [], res.auditLog);
+      }
+      return res;
     },
-    [commitState]
+    [tryPersistStateWithTickets]
+  );
+
+  const setTicketStatus: AppContextValue['setTicketStatus'] = useCallback(
+    async (ticketId, status) => {
+      const snap = stateRef.current;
+      const actor = snap.users.find((u) => u.userId === snap.currentUserId) ?? null;
+      let pendingTickets: Ticket[] | null = null;
+
+      const res = await ticketService.setTicketStatus(
+        { ticketId, status },
+        {
+          actor,
+          existingTickets: snap.tickets,
+          users: snap.users,
+          persistTickets: (nextTickets) => {
+            pendingTickets = nextTickets;
+            return tryPersistStateWithTickets(nextTickets);
+          },
+        }
+      );
+
+      if (res.ok && pendingTickets) {
+        tryPersistStateWithTickets(pendingTickets, res.notifications ?? [], res.auditLog);
+      }
+      return res;
+    },
+    [tryPersistStateWithTickets]
+  );
+
+  const getTicketAttachmentUrl: AppContextValue['getTicketAttachmentUrl'] = useCallback(
+    async (attachmentId) => ticketService.getAttachmentUrl(attachmentId),
+    []
   );
 
   const markAllNotificationsRead = useCallback(() => {
@@ -1406,8 +1429,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     importQuestionsBulk,
     gradeEssayAnswer,
     terminateAttempt,
+    ticketMigrationWarning,
+    listTickets,
     createTicket,
     replyToTicket,
+    setTicketStatus,
+    getTicketAttachmentUrl,
     markAllNotificationsRead,
     resetDemoData,
   };

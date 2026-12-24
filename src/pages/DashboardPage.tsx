@@ -103,7 +103,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
       : 88;
 
   const repliedTicketsCount = tickets.filter(
-    (t) => t.userId === currentUser?.userId && t.status === 'replied'
+    (t) => t.userId === currentUser?.userId && t.status === 'answered'
   ).length;
 
   const folderSummaries = useMemo(() => {

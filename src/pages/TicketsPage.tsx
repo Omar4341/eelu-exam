@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MessageSquarePlus, Send, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { isAllowedImageUpload } from '../lib/grading';
+import { validateTicketImageFile } from '../lib/imageValidation';
 import type { Ticket, TicketStatus } from '../types/domain';
 
 const STATUS_BADGE: Record<TicketStatus, { label: string; cls: string }> = {
   open: { label: 'مفتوحة', cls: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300' },
-  replied: {
+  answered: {
     label: 'تم الرد',
     cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
   },
@@ -14,15 +14,17 @@ const STATUS_BADGE: Record<TicketStatus, { label: string; cls: string }> = {
 };
 
 export const TicketsPage: React.FC = () => {
-  const { currentUser, tickets, createTicket, replyToTicket } = useApp();
+  const { currentUser, tickets, createTicket, replyToTicket, getTicketAttachmentUrl } = useApp();
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState<Ticket['category']>('general');
   const [body, setBody] = useState('');
-  const [attachment, setAttachment] = useState<{ dataUrl: string; name: string } | null>(null);
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [replyError, setReplyError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | TicketStatus>('all');
+  const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({});
 
   const isAdmin = currentUser?.role === 'admin';
   const baseTickets = isAdmin
@@ -36,27 +38,52 @@ export const TicketsPage: React.FC = () => {
   const selectedTicket =
     visibleTickets.find((t) => t.id === selectedId) ?? visibleTickets[0] ?? null;
 
-  const handleFile = (file: File) => {
-    const check = isAllowedImageUpload(file);
+  useEffect(() => {
+    let active = true;
+    const ids = (selectedTicket?.messages ?? [])
+      .map((m) => m.attachmentId)
+      .filter((id): id is string => Boolean(id));
+    if (ids.length === 0) return;
+
+    Promise.all(
+      ids.map(async (id) => {
+        const url = await getTicketAttachmentUrl(id);
+        return [id, url] as const;
+      })
+    ).then((pairs) => {
+      if (!active) return;
+      setAttachmentUrls((prev) => {
+        const next = { ...prev };
+        for (const [id, url] of pairs) {
+          if (url) next[id] = url;
+        }
+        return next;
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedTicket, getTicketAttachmentUrl]);
+
+  const handleFile = async (file: File) => {
+    const check = await validateTicketImageFile(file);
     if (!check.ok) {
-      setFormError(check.reason ?? 'ملف غير مسموح.');
+      setFormError(check.error ?? 'ملف غير مسموح.');
       return;
     }
     setFormError(null);
-    const reader = new FileReader();
-    reader.onload = () => setAttachment({ dataUrl: String(reader.result), name: file.name });
-    reader.readAsDataURL(file);
+    setAttachmentFile(file);
   };
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim() || !body.trim()) return;
-    const res = createTicket({
+    const res = await createTicket({
       subject: subject.trim(),
       category,
       body: body.trim(),
-      attachmentDataUrl: attachment?.dataUrl,
-      attachmentName: attachment?.name,
+      attachmentFile,
     });
     if (!res.ok) {
       setFormError(res.error ?? 'تعذر إرسال الشكوى.');
@@ -64,14 +91,23 @@ export const TicketsPage: React.FC = () => {
     }
     setSubject('');
     setBody('');
-    setAttachment(null);
+    setAttachmentFile(null);
     setFormError(null);
   };
 
-  const handleReply = (e: React.FormEvent, statusOverride?: TicketStatus) => {
+  const handleReply = async (e: React.FormEvent, closeAfterReply = false) => {
     e.preventDefault();
     if (!selectedTicket || !replyText.trim()) return;
-    replyToTicket(selectedTicket.id, replyText.trim(), statusOverride);
+    const res = await replyToTicket({
+      ticketId: selectedTicket.id,
+      body: replyText.trim(),
+      closeAfterReply,
+    });
+    if (!res.ok) {
+      setReplyError(res.error ?? 'تعذر إرسال الرد.');
+      return;
+    }
+    setReplyError(null);
     setReplyText('');
   };
 
@@ -96,8 +132,8 @@ export const TicketsPage: React.FC = () => {
                 { id: 'all', label: `الكل (${baseTickets.length})` },
                 { id: 'open', label: `مفتوحة (${openCount})` },
                 {
-                  id: 'replied',
-                  label: `تم الرد (${baseTickets.filter((t) => t.status === 'replied').length})`,
+                  id: 'answered',
+                  label: `تم الرد (${baseTickets.filter((t) => t.status === 'answered').length})`,
                 },
                 {
                   id: 'closed',
@@ -160,14 +196,14 @@ export const TicketsPage: React.FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <label className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200">
                   <Upload className="h-4 w-4" />
-                  {attachment ? attachment.name : 'إرفاق صورة (بدون SVG)'}
+                  {attachmentFile ? attachmentFile.name : 'إرفاق صورة (PNG/JPG)'}
                   <input
                     type="file"
-                    accept="image/png,image/jpeg,image/webp"
+                    accept="image/png,image/jpeg"
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (f) handleFile(f);
+                      if (f) void handleFile(f);
                     }}
                   />
                 </label>
@@ -257,9 +293,9 @@ export const TicketsPage: React.FC = () => {
                         </span>
                       </div>
                       <p className="leading-relaxed">{m.body}</p>
-                      {m.attachmentDataUrl && (
+                      {(m.attachmentId ? attachmentUrls[m.attachmentId] : m.attachmentDataUrl) && (
                         <img
-                          src={m.attachmentDataUrl}
+                          src={m.attachmentId ? attachmentUrls[m.attachmentId] : m.attachmentDataUrl}
                           alt={m.attachmentName ?? 'مرفق'}
                           className="mt-2 max-h-48 rounded-xl object-contain"
                         />
@@ -270,7 +306,8 @@ export const TicketsPage: React.FC = () => {
               </div>
 
               {selectedTicket.status !== 'closed' && (
-                <form onSubmit={(e) => handleReply(e)} className="space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+                <form onSubmit={(e) => void handleReply(e)} className="space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+                  {replyError && <p className="text-xs font-semibold text-rose-600">{replyError}</p>}
                   <textarea
                     rows={2}
                     value={replyText}
@@ -282,7 +319,7 @@ export const TicketsPage: React.FC = () => {
                     {isAdmin && (
                       <button
                         type="button"
-                        onClick={(e) => handleReply(e, 'closed')}
+                        onClick={(e) => void handleReply(e, true)}
                         className="touch-target rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         رد وإغلاق التذكرة

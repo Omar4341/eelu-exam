@@ -10,9 +10,17 @@ export type QuestionType =
 
 export type ResourceType = 'pdf' | 'video' | 'image' | 'link';
 export type AttemptStatus = 'in_progress' | 'submitted' | 'graded' | 'terminated';
-export type TicketStatus = 'open' | 'replied' | 'closed';
+export type TicketStatus = 'open' | 'answered' | 'closed';
+export type TicketCategory = 'technical' | 'grade_review' | 'exam_issue' | 'general';
 export type ReviewPolicy = 'after_submit' | 'after_grading' | 'never';
 export type AnnouncementType = 'event' | 'info' | 'warning' | 'critical';
+
+export const TICKET_CATEGORIES: Array<{ id: TicketCategory; labelAr: string }> = [
+  { id: 'technical', labelAr: 'مشكلة تقنية' },
+  { id: 'grade_review', labelAr: 'مراجعة درجة اختبار' },
+  { id: 'exam_issue', labelAr: 'استفسار عن مادة أو اختبار' },
+  { id: 'general', labelAr: 'استفسار عام' },
+];
 
 export interface PlatformAnnouncement {
   title: string;
@@ -199,20 +207,27 @@ export interface TicketMessage {
   senderName: string;
   senderRole: UserRole;
   body: string;
-  attachmentDataUrl?: string;
+  attachmentId?: string;
+  attachmentMime?: 'image/png' | 'image/jpeg';
+  attachmentSize?: number;
+  attachmentDataUrl?: string; // Legacy read-only fallback; new uploads store IDs in IndexedDB
   attachmentName?: string;
   createdAt: string;
 }
 
 export interface Ticket {
   id: string;
+  ticketNumber: string;
   userId: string;
   studentName: string;
+  studentAcademicYearId?: number | null;
   subject: string;
-  category: 'exam_issue' | 'grade_review' | 'technical' | 'general';
+  category: TicketCategory;
   status: TicketStatus;
   relatedExamId?: string;
   messages: TicketMessage[];
+  lastMessagePreview: string;
+  lastActivityAt: string;
   createdAt: string;
   updatedAt: string;
 }
