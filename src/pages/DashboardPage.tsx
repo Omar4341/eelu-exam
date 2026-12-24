@@ -173,76 +173,147 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
 
   return (
     <div className="space-y-12">
-      {/* 1. Sky Hero + Stylized Headline + Active Exam Resume (Dashboard Mode Only) */}
+      {/* 1. Contained Rounded Royal-Blue Hero Card (Dashboard Mode Only) */}
       {!isSubjectsOnly && (
-        <section className="hero-sky-bg relative -mt-4 flex min-h-[360px] flex-col justify-center overflow-hidden pb-16 pt-16 sm:min-h-[430px] sm:pb-24 sm:pt-24 lg:pb-24 lg:pt-28">
-        {/* Soft Ambient Light Aura */}
-        <div
-          aria-hidden="true"
-          className="hero-glow-orb pointer-events-none absolute top-1/2 left-1/2 h-[300px] w-[540px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(0,128,255,0.16)_0%,rgba(0,128,255,0)_70%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.14)_0%,rgba(14,40,73,0)_72%)]"
-        />
-
-        <svg
-          viewBox="0 0 1200 380"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.16] dark:opacity-[0.11]"
-          fill="none"
-          aria-hidden="true"
-        >
-          <g className="hero-float-a">
-            <circle cx="155" cy="105" r="50" stroke="#0080FF" strokeWidth="2.4" />
-          </g>
-          <g className="hero-float-b">
-            <rect
-              x="190"
-              y="240"
-              width="62"
-              height="46"
-              rx="12"
-              transform="rotate(-10 190 240)"
-              stroke="#0080FF"
-              strokeWidth="2.4"
+        <section className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 sm:pt-8">
+          <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-bl from-[#062454] via-[#0B4696] to-[#0073E6] px-6 py-10 text-white shadow-[0_24px_60px_-20px_rgba(6,36,84,0.45)] sm:px-10 sm:py-12 lg:px-14 lg:py-14 dark:from-[#061836] dark:via-[#0A316B] dark:to-[#0852A8] dark:shadow-[0_28px_64px_-18px_rgba(0,0,0,0.65)]">
+            {/* Subtle Ambient Radial Depth */}
+            <div
+              aria-hidden="true"
+              className="hero-glow-orb pointer-events-none absolute top-1/2 left-1/3 h-[340px] w-[520px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.22)_0%,rgba(6,36,84,0)_70%)]"
             />
-          </g>
-          <g className="hero-float-b">
-            <g transform="translate(945, 82) rotate(10)">
-              <polygon points="60,0 120,26 60,52 0,26" stroke="#0080FF" strokeWidth="2.4" />
-              <path d="M26 36 V60 C26 70 94 70 94 60 V36" stroke="#0080FF" strokeWidth="2.4" />
-              <path d="M114 26 V62" stroke="#48B856" strokeWidth="2.4" />
-            </g>
-          </g>
-          <g className="hero-float-a">
-            <path
-              d="M910 268 C955 238, 990 294, 1042 260"
-              stroke="#0080FF"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-            />
-          </g>
-        </svg>
 
-        <div className="relative z-10 mx-auto max-w-4xl px-4 text-center">
-          <h1 className="font-heading text-4xl leading-[1.28] font-black text-slate-900 sm:text-6xl lg:text-[4.25rem] dark:text-white">
-            <span className="hero-enter-1 block">مرحباً بك في</span>
-            <span className="hero-enter-2 relative mt-2 inline-block">
-              <span
-                dir="ltr"
-                className="bg-gradient-to-l from-[#0080FF] via-[#0D549B] to-[#0080FF] bg-clip-text font-black tracking-wide text-transparent dark:from-[#FACC15] dark:via-[#FDE047] dark:to-[#F59E0B]"
-              >
-                EELU EXAMS
-              </span>
-              <HeroCurvedUnderline className="-mt-0.5" />
-            </span>
-          </h1>
+            {/* Faint Geometric Background Outlines */}
+            <svg
+              viewBox="0 0 1200 420"
+              className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.09]"
+              fill="none"
+              aria-hidden="true"
+            >
+              <g className="hero-float-a">
+                <circle cx="980" cy="85" r="56" stroke="#FFFFFF" strokeWidth="2" />
+              </g>
+              <g className="hero-float-b">
+                <rect
+                  x="830"
+                  y="270"
+                  width="64"
+                  height="48"
+                  rx="12"
+                  transform="rotate(-10 830 270)"
+                  stroke="#FFFFFF"
+                  strokeWidth="2"
+                />
+              </g>
+              <g className="hero-float-a">
+                <path
+                  d="M440 340 C485 310, 520 365, 575 332"
+                  stroke="#FACC15"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                />
+              </g>
+            </svg>
 
-          <p className="hero-enter-3 mx-auto mt-5 max-w-2xl font-heading text-lg leading-relaxed font-extrabold text-[#0D549B] sm:text-2xl lg:text-[1.6rem] dark:text-[#93C5FD]">
-            تجميع شامل{' '}
-            <span className="text-[#0080FF] dark:text-[#FACC15]">للامتحانات السابقة</span>{' '}
-            والكويزات والاسايمنتات الحالية
-          </p>
+            {/* Angled Golden Corner Ribbon (Top-Left in RTL) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-7 -left-11 z-20 w-44 -rotate-45 bg-[#FACC15] py-1.5 text-center font-heading text-xs font-black tracking-wide text-[#082046] shadow-md sm:top-7 sm:-left-10"
+            >
+              دليلك للتفوق
+            </div>
 
+            <div className="relative z-10 grid grid-cols-1 items-center gap-8 lg:grid-cols-[1.2fr_0.8fr] lg:gap-12">
+              {/* Right Side (RTL): Bold 2-Line Heading + Subtitle + 2 Crisp CTAs */}
+              <div className="text-center lg:text-right">
+                <h1 className="font-heading text-3xl leading-[1.28] font-black text-white sm:text-5xl lg:text-[3.35rem]">
+                  <span className="hero-enter-1 block">مرحباً بك في</span>
+                  <span className="hero-enter-2 relative mt-1 inline-block">
+                    <span dir="ltr" className="tracking-wide text-[#FACC15]">
+                      EELU EXAMS
+                    </span>
+                    <HeroCurvedUnderline className="-mt-0.5 lg:mx-0" />
+                  </span>
+                </h1>
+
+                <p className="hero-enter-3 mx-auto mt-4 max-w-xl text-sm leading-relaxed font-semibold text-blue-100/90 sm:text-lg lg:mx-0">
+                  تجميع شامل للامتحانات السابقة والكويزات والاسايمنتات الحالية — اختار مادتك، حل
+                  الاختبار بحفظ تلقائي، وشوف درجتك وشرح كل سؤال فوراً.
+                </p>
+
+                <div className="hero-enter-3 mt-7 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+                  <a
+                    href="#subjects-explorer"
+                    className="touch-target inline-flex items-center justify-center rounded-xl bg-[#FACC15] px-7 py-3 font-heading text-sm font-black text-[#082046] shadow-lg shadow-black/15 transition hover:-translate-y-0.5 hover:bg-[#FDE047] sm:text-base"
+                  >
+                    ابدأ المذاكرة دلوقتي
+                  </a>
+                  <Link
+                    to={currentUser?.role === 'admin' ? '/admin' : '/results'}
+                    className="touch-target inline-flex items-center justify-center rounded-xl border border-white/55 bg-white/5 px-6 py-3 font-heading text-sm font-bold text-white backdrop-blur-xs transition hover:border-white hover:bg-white/15 sm:text-base"
+                  >
+                    {currentUser?.role === 'admin' ? 'لوحة تحكم الأدمن' : 'نتائجي ومراجعاتي'}
+                  </Link>
+                </div>
+              </div>
+
+              {/* Left Side (RTL): Framed Showcase Card (Mascot + Live Platform Snapshot) */}
+              <div className="mx-auto w-full max-w-[290px] sm:max-w-[315px] lg:mr-auto lg:ml-0">
+                <div className="relative overflow-hidden rounded-[24px] border border-white/30 bg-gradient-to-b from-[#072B63]/85 via-[#0B3F8A]/80 to-[#051B3E]/95 p-5 shadow-[0_24px_50px_-14px_rgba(3,14,36,0.55)] backdrop-blur-md">
+                  {/* Soft glow behind mascot */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-1/2 h-44 w-44 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#38BDF8]/20 blur-2xl"
+                  />
+
+                  {/* Top Mini Browser Pill */}
+                  <div
+                    dir="ltr"
+                    className="relative z-10 flex items-center justify-between rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 text-[11px] font-semibold text-blue-100/90"
+                  >
+                    <span className="truncate">eelu-exams.edu.eg</span>
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-[#FACC15]" />
+                  </div>
+
+                  {/* Mascot Visual */}
+                  <div className="relative z-10 my-5 flex justify-center">
+                    <img
+                      src="/eelu-logo.png?v=2"
+                      alt="شعار EELU EXAMS"
+                      className="hero-float-a h-32 w-auto object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.35)] sm:h-36"
+                    />
+                  </div>
+
+                  {/* Editorial Punchline + Real Data Micro Strip */}
+                  <div className="relative z-10 text-center">
+                    <div className="font-heading text-xl leading-tight font-black text-white">
+                      جمعنالك كل حاجة
+                      <span className="mt-0.5 block text-[#FACC15]">في حتة واحدة</span>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-2 gap-2 border-t border-white/15 pt-3.5 text-[11px]">
+                      <div className="rounded-xl bg-white/10 px-2.5 py-1.5">
+                        <div className="font-heading text-sm font-black text-white">
+                          {folders.filter((f) => !f.isArchived).length}
+                        </div>
+                        <div className="text-blue-100/80">مادة دراسية</div>
+                      </div>
+                      <div className="rounded-xl bg-white/10 px-2.5 py-1.5">
+                        <div className="font-heading text-sm font-black text-[#FACC15]">
+                          {exams.filter((e) => e.isPublished).length}
+                        </div>
+                        <div className="text-blue-100/80">اختبار متاح</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Compact Multi-Exam Resume Dock (Below Hero Card when student has open exams) */}
           {activeSessions.length > 0 && (
-            <div className="mx-auto mt-6 max-w-2xl overflow-hidden rounded-2xl border border-slate-200/85 bg-white/90 text-right shadow-[0_14px_34px_-16px_rgba(14,51,93,0.16)] backdrop-blur-md dark:border-slate-700/80 dark:bg-[#0F172A]/90">
-              {/* Compact Status Header Bar */}
+            <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200/85 bg-white/95 text-right shadow-[0_12px_30px_-16px_rgba(14,51,93,0.14)] dark:border-slate-800 dark:bg-[#0F172A]/95">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5 dark:border-slate-800/90">
                 <div className="flex items-center gap-2 text-xs">
                   <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
@@ -273,7 +344,6 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                 )}
               </div>
 
-              {/* Active Exam Row(s) */}
               <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {(showAllActive ? activeSessions : activeSessions.slice(0, 1)).map(
                   ({ attempt, exam, folder, answered, total, pct }) => (
@@ -320,8 +390,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
               </div>
             </div>
           )}
-        </div>
-      </section>
+        </section>
       )}
 
       <div className={`mx-auto max-w-6xl space-y-12 px-4 sm:px-6 ${isSubjectsOnly ? 'pt-6' : ''}`}>
@@ -379,7 +448,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
         )}
 
         {/* 3. Animated Subject Folder Explorer (Resource-Type Filters Live Inside Each Folder) */}
-        <section className="space-y-6">
+        <section id="subjects-explorer" className="scroll-mt-24 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <span className="inline-flex items-center gap-2 rounded-2xl bg-[#EAF4FF] px-4 py-2 font-heading text-sm font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-[#83E2FF]">

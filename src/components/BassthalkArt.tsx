@@ -6,7 +6,33 @@ import React from 'react';
 export const EeluMascotLogo: React.FC<{
   theme?: 'on-blue' | 'on-light';
   size?: 'sm' | 'md' | 'lg';
-}> = ({ theme = 'on-blue', size = 'md' }) => {
+  layout?: 'stacked' | 'horizontal';
+}> = ({ theme = 'on-blue', size = 'md', layout = 'stacked' }) => {
+  if (layout === 'horizontal') {
+    const imgSize =
+      size === 'lg' ? 'h-12 w-auto' : size === 'sm' ? 'h-9 w-auto' : 'h-11 w-auto';
+    return (
+      <div className="inline-flex items-center gap-2.5 select-none">
+        <img
+          src="/eelu-logo.png?v=2"
+          alt="EELU EXAMS Logo"
+          className={`${imgSize} shrink-0 object-contain drop-shadow-xs`}
+        />
+        <div className="flex flex-col leading-tight text-right">
+          <span
+            dir="ltr"
+            className="font-heading text-base font-black tracking-wide text-[#0855B8] sm:text-[17px] dark:text-sky-400"
+          >
+            EELU EXAMS
+          </span>
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+            منصة الامتحانات
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   const imgSize =
     size === 'lg'
       ? 'h-16 w-auto'

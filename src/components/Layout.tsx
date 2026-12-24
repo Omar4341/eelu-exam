@@ -34,7 +34,7 @@ const ThemePillToggle: React.FC<{ darkMode: boolean; onToggle: () => void }> = (
     title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
     aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
     dir="ltr"
-    className="relative inline-flex h-8 w-[62px] shrink-0 cursor-pointer items-center rounded-full border border-white/15 bg-[#0A2545]/65 p-1 shadow-inner transition-colors duration-300 hover:bg-[#0A2545]/80 focus:outline-none focus:ring-2 focus:ring-white/40"
+    className="relative inline-flex h-8 w-[62px] shrink-0 cursor-pointer items-center rounded-full border border-slate-200/90 bg-slate-100/95 p-1 shadow-inner transition-colors duration-300 hover:border-blue-300 focus:outline-none focus:ring-2 focus:ring-[#0080FF]/35 dark:border-slate-700 dark:bg-slate-800/90 dark:hover:border-sky-500/50"
   >
     {/* Background Icons (Sun left, Moon+Star right) */}
     <span className="pointer-events-none flex w-full items-center justify-between px-1">
@@ -42,7 +42,7 @@ const ThemePillToggle: React.FC<{ darkMode: boolean; onToggle: () => void }> = (
       <svg
         viewBox="0 0 24 24"
         className={`h-4 w-4 transition-colors duration-300 ${
-          !darkMode ? 'opacity-0' : 'text-slate-300/75'
+          !darkMode ? 'opacity-0' : 'text-slate-400'
         }`}
         fill="none"
         aria-hidden="true"
@@ -60,7 +60,7 @@ const ThemePillToggle: React.FC<{ darkMode: boolean; onToggle: () => void }> = (
       <svg
         viewBox="0 0 24 24"
         className={`h-4 w-4 transition-colors duration-300 ${
-          darkMode ? 'opacity-0' : 'text-blue-100/80'
+          darkMode ? 'opacity-0' : 'text-slate-400'
         }`}
         fill="none"
         aria-hidden="true"
@@ -76,14 +76,14 @@ const ThemePillToggle: React.FC<{ darkMode: boolean; onToggle: () => void }> = (
       </svg>
     </span>
 
-    {/* Sliding White Circular Thumb */}
+    {/* Sliding Circular Thumb */}
     <span
       className={`pointer-events-none absolute top-1 left-1 flex h-6 w-6 items-center justify-center rounded-full bg-white text-[#1E293B] shadow-md transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         darkMode ? 'translate-x-[30px]' : 'translate-x-0'
       }`}
     >
       {darkMode ? (
-        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-[#1E293B]" fill="none" aria-hidden="true">
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-[#0E335D]" fill="none" aria-hidden="true">
           <path
             d="M19.5 14.2A7.2 7.2 0 0 1 9.8 4.5a7.2 7.2 0 1 0 9.7 9.7Z"
             fill="currentColor"
@@ -180,40 +180,40 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   return (
     <div className="flex min-h-screen flex-col pb-20 md:pb-0">
-      {/* Fixed Floating Pill Navbar — GPU transform-only shrink (zero reflow, zero jitter) */}
-      <header className="pointer-events-none fixed top-0 right-0 left-0 z-40 px-2.5 pt-3 sm:px-6 sm:pt-4">
-        <div
-          className={`pointer-events-auto bassthalk-nav-shadow mx-auto flex min-h-[72px] max-w-7xl origin-top items-center justify-between gap-3 rounded-full bg-[#0080FF] px-4 py-2.5 text-white will-change-transform transition-transform duration-300 ease-out sm:px-7 md:grid md:grid-cols-[1fr_auto_1fr] ${
-            isScrolled ? 'scale-[0.91] -translate-y-1' : 'scale-100 translate-y-0'
-          }`}
-        >
-          {/* Right: Official Mascot Brand + Theme Pill Toggle */}
-          <div className="flex items-center gap-3 sm:gap-4 md:justify-self-start">
-            <Link to="/" className="transition hover:opacity-95">
-              <EeluMascotLogo theme="on-blue" size="md" />
+      {/* Fixed Full-Width Frosted Glass Navbar (Calm, Zero-Jitter, Light & Dark) */}
+      <header
+        className={`fixed top-0 right-0 left-0 z-40 border-b backdrop-blur-2xl transition-shadow duration-300 ${
+          isScrolled
+            ? 'border-slate-200/85 bg-white/88 shadow-[0_14px_34px_-16px_rgba(14,51,93,0.18)] dark:border-slate-800/90 dark:bg-[#0B1324]/88 dark:shadow-[0_16px_38px_-14px_rgba(0,0,0,0.6)]'
+            : 'border-slate-200/60 bg-white/82 shadow-[0_4px_20px_-14px_rgba(14,51,93,0.09)] dark:border-slate-800/60 dark:bg-[#0B1324]/80'
+        }`}
+      >
+        <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8 md:grid md:grid-cols-[1fr_auto_1fr]">
+          {/* Right (RTL Start): Official Mascot Brand Lockup */}
+          <div className="flex items-center gap-3 md:justify-self-start">
+            <Link to="/" className="transition-opacity hover:opacity-85">
+              <EeluMascotLogo layout="horizontal" size="md" />
             </Link>
-
-            <ThemePillToggle darkMode={darkMode} onToggle={toggleDarkMode} />
           </div>
 
-          {/* Center Nav Links (Desktop — pixel-perfectly centered) */}
-          <nav className="hidden items-center gap-1.5 md:flex md:justify-self-center" aria-label="التنقل الرئيسي">
+          {/* Center Nav Links (Desktop — Clean Editorial Text Links) */}
+          <nav className="hidden items-center gap-1 md:flex md:justify-self-center" aria-label="التنقل الرئيسي">
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `relative inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold transition-colors ${
+                  `relative inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm transition-all duration-200 ${
                     isActive
-                      ? 'bg-white text-[#0080FF] shadow-sm'
-                      : 'text-white hover:bg-white/15'
+                      ? 'font-extrabold text-[#0080FF] after:absolute after:inset-x-3 after:bottom-0.5 after:h-[2.5px] after:rounded-full after:bg-[#0080FF] dark:text-sky-400 dark:after:bg-sky-400'
+                      : 'font-bold text-slate-700 hover:scale-[1.03] hover:text-[#0080FF] dark:text-slate-200 dark:hover:text-sky-400'
                   }`
                 }
               >
                 <span>{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[11px] font-black text-white shadow-sm">
+                  <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[11px] font-black text-white shadow-xs">
                     {item.badge}
                   </span>
                 )}
@@ -223,10 +223,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <NavLink
                 to="/welcome"
                 className={({ isActive }) =>
-                  `rounded-full px-3.5 py-2 text-sm font-bold transition-colors ${
+                  `relative inline-flex items-center rounded-xl px-3.5 py-2 text-sm transition-all duration-200 ${
                     isActive
-                      ? 'bg-white text-[#0080FF] shadow-sm'
-                      : 'text-blue-100 hover:bg-white/15 hover:text-white'
+                      ? 'font-extrabold text-[#0080FF] after:absolute after:inset-x-3 after:bottom-0.5 after:h-[2.5px] after:rounded-full after:bg-[#0080FF] dark:text-sky-400 dark:after:bg-sky-400'
+                      : 'font-bold text-slate-600 hover:scale-[1.03] hover:text-[#0080FF] dark:text-slate-300 dark:hover:text-sky-400'
                   }`
                 }
               >
@@ -237,10 +237,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <NavLink
                 to="/admin"
                 className={({ isActive }) =>
-                  `flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-extrabold transition-colors ${
+                  `mr-1 flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-extrabold transition-all duration-200 ${
                     isActive
-                      ? 'bg-[#4BF7A1] text-[#0E335D] shadow-sm'
-                      : 'bg-[#0E335D]/70 text-[#4BF7A1] hover:bg-[#0E335D]'
+                      ? 'bg-[#0080FF] text-white shadow-sm'
+                      : 'bg-blue-50/90 text-[#0066CC] ring-1 ring-blue-200/80 hover:bg-blue-100/80 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-400/25 dark:hover:bg-sky-500/25'
                   }`
                 }
               >
@@ -250,177 +250,181 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             )}
           </nav>
 
-          {/* Left: Auth Buttons (Guest) OR Notifications + User Pill (Authenticated) */}
-          {!currentUser ? (
-            <div className="flex items-center gap-2.5 md:justify-self-end">
-              <Link
-                to="/login"
-                className="touch-target inline-flex items-center justify-center rounded-lg border-2 border-[#0E335D] bg-[#0E335D] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#0A2545] sm:text-sm"
-              >
-                تسجيل الدخول
-              </Link>
-              <Link
-                to="/register"
-                className="touch-target inline-flex items-center justify-center rounded-lg border-2 border-[#4BF7A1] bg-[#4BF7A1] px-4 py-2 text-xs font-extrabold text-[#0E335D] transition hover:bg-[#72F9B6] sm:text-sm"
-              >
-                حساب جديد
-              </Link>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 md:justify-self-end">
-              {/* Notifications */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNotifOpen((v) => !v);
-                    setProfileMenuOpen(false);
-                  }}
-                  className="touch-target relative flex h-10 w-10 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25"
-                  aria-label="الإشعارات"
-                >
-                  <Bell className="h-4 w-4" />
-                  {unreadCount > 0 && (
-                    <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold">
-                      {unreadCount}
-                    </span>
-                  )}
-                </button>
+          {/* Left (RTL End): Theme Toggle + Auth Buttons OR Notifications + User Pill */}
+          <div className="flex items-center gap-2 sm:gap-2.5 md:justify-self-end">
+            <ThemePillToggle darkMode={darkMode} onToggle={toggleDarkMode} />
 
-                {notifOpen && (
-                  <div className="absolute left-0 mt-2.5 w-80 rounded-2xl border border-slate-200 bg-white p-3 text-slate-800 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-                    <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
-                      <span className="font-heading text-sm font-bold">الإشعارات</span>
-                      {unreadCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={markAllNotificationsRead}
-                          className="text-xs font-bold text-[#0080FF] hover:underline"
-                        >
-                          تحديد الكل كمقروء
-                        </button>
+            {!currentUser ? (
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/login"
+                  className="touch-target inline-flex items-center justify-center rounded-xl border border-slate-200/90 bg-white/80 px-3.5 py-2 text-xs font-bold text-[#0066CC] shadow-xs backdrop-blur-md transition hover:scale-[1.03] hover:border-blue-300 hover:bg-blue-50/60 sm:px-4 sm:text-sm dark:border-slate-700 dark:bg-slate-800/80 dark:text-sky-300 dark:hover:bg-slate-800"
+                >
+                  تسجيل الدخول
+                </Link>
+                <Link
+                  to="/register"
+                  className="touch-target inline-flex items-center justify-center rounded-xl bg-gradient-to-l from-[#0080FF] to-[#0061CC] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:scale-[1.03] hover:brightness-110 sm:px-4 sm:text-sm"
+                >
+                  إنشاء حساب
+                </Link>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                {/* Notifications */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifOpen((v) => !v);
+                      setProfileMenuOpen(false);
+                    }}
+                    className="touch-target relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/85 bg-white/80 text-slate-700 transition hover:border-blue-300 hover:text-[#0080FF] dark:border-slate-700/85 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-sky-500/50 dark:hover:text-sky-400"
+                    aria-label="الإشعارات"
+                  >
+                    <Bell className="h-4 w-4" />
+                    {unreadCount > 0 && (
+                      <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {notifOpen && (
+                    <div className="absolute left-0 mt-2.5 w-80 rounded-2xl border border-slate-200 bg-white p-3 text-slate-800 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+                      <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
+                        <span className="font-heading text-sm font-bold">الإشعارات</span>
+                        {unreadCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={markAllNotificationsRead}
+                            className="text-xs font-bold text-[#0080FF] hover:underline"
+                          >
+                            تحديد الكل كمقروء
+                          </button>
+                        )}
+                      </div>
+                      {notifications.length === 0 ? (
+                        <p className="py-6 text-center text-xs text-slate-500">لا توجد إشعارات جديدة</p>
+                      ) : (
+                        <div className="max-h-64 space-y-2 overflow-y-auto">
+                          {notifications.map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                setNotifOpen(false);
+                                if (n.link) navigate(n.link);
+                              }}
+                              className={`block w-full rounded-xl p-2.5 text-right text-xs transition ${
+                                n.isRead
+                                  ? 'bg-slate-50 dark:bg-slate-800/50'
+                                  : 'bg-blue-50 font-semibold dark:bg-blue-950/50'
+                              }`}
+                            >
+                              <div className="font-bold text-slate-900 dark:text-white">{n.title}</div>
+                              <div className="mt-0.5 text-slate-600 dark:text-slate-300">{n.body}</div>
+                            </button>
+                          ))}
+                        </div>
                       )}
                     </div>
-                    {notifications.length === 0 ? (
-                      <p className="py-6 text-center text-xs text-slate-500">لا توجد إشعارات جديدة</p>
-                    ) : (
-                      <div className="max-h-64 space-y-2 overflow-y-auto">
-                        {notifications.map((n) => (
-                          <button
-                            key={n.id}
-                            type="button"
-                            onClick={() => {
-                              setNotifOpen(false);
-                              if (n.link) navigate(n.link);
-                            }}
-                            className={`block w-full rounded-xl p-2.5 text-right text-xs transition ${
-                              n.isRead
-                                ? 'bg-slate-50 dark:bg-slate-800/50'
-                                : 'bg-blue-50 font-semibold dark:bg-blue-950/50'
-                            }`}
-                          >
-                            <div className="font-bold text-slate-900 dark:text-white">{n.title}</div>
-                            <div className="mt-0.5 text-slate-600 dark:text-slate-300">{n.body}</div>
-                          </button>
-                        ))}
+                  )}
+                </div>
+
+                {/* User Pill */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen((v) => !v);
+                      setNotifOpen(false);
+                    }}
+                    className="touch-target flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/90 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-xs transition hover:border-blue-300 hover:bg-blue-50/50 sm:text-sm dark:border-slate-700/90 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:border-sky-500/50"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    <span className="max-w-[125px] truncate">
+                      {currentUser.fullName.split(' ')[0]} •{' '}
+                      {currentUser.role === 'admin' ? 'أدمن' : yearLabel}
+                    </span>
+                  </button>
+
+                  {profileMenuOpen && (
+                    <div className="absolute left-0 mt-2.5 w-64 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+                      <div className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+                        <div className="text-sm font-bold">{currentUser.fullName}</div>
+                        <div className="text-xs text-slate-500">{currentUser.email}</div>
                       </div>
-                    )}
-                  </div>
-                )}
-              </div>
+                      <Link
+                        to="/account"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="mt-1 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <User className="h-4 w-4 text-[#0080FF]" />
+                        حسابي وإعدادات الفرقة
+                      </Link>
+                      <Link
+                        to="/welcome"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <Sparkles className="h-4 w-4 text-emerald-500" />
+                        الصفحة التعريفية للمنصة
+                      </Link>
 
-              {/* User Pill (Navy #0E335D + Mint Dot) */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileMenuOpen((v) => !v);
-                    setNotifOpen(false);
-                  }}
-                  className="touch-target flex items-center gap-2 rounded-full bg-[#0E335D] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#092342] sm:text-sm"
-                >
-                  <span className="h-2 w-2 rounded-full bg-[#4BF7A1]" />
-                  <span className="max-w-[130px] truncate">
-                    {currentUser.fullName.split(' ')[0]} •{' '}
-                    {currentUser.role === 'admin' ? 'أدمن' : yearLabel}
-                  </span>
-                </button>
-
-                {profileMenuOpen && (
-                  <div className="absolute left-0 mt-2.5 w-64 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-                    <div className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-                      <div className="text-sm font-bold">{currentUser.fullName}</div>
-                      <div className="text-xs text-slate-500">{currentUser.email}</div>
-                    </div>
-                    <Link
-                      to="/account"
-                      onClick={() => setProfileMenuOpen(false)}
-                      className="mt-1 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      <User className="h-4 w-4 text-[#0080FF]" />
-                      حسابي وإعدادات الفرقة
-                    </Link>
-                    <Link
-                      to="/welcome"
-                      onClick={() => setProfileMenuOpen(false)}
-                      className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      <Sparkles className="h-4 w-4 text-emerald-500" />
-                      الصفحة التعريفية للمنصة
-                    </Link>
-
-                    <div className="my-1 border-t border-slate-100 pt-1 dark:border-slate-800">
-                      <div className="px-3 py-1 text-[11px] font-bold text-slate-400">
-                        تبديل سريع (وضع التجربة)
+                      <div className="my-1 border-t border-slate-100 pt-1 dark:border-slate-800">
+                        <div className="px-3 py-1 text-[11px] font-bold text-slate-400">
+                          تبديل سريع (وضع التجربة)
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            signInAsDemo('stu-ahmed-1');
+                            setProfileMenuOpen(false);
+                            navigate('/');
+                          }}
+                          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-right text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <GraduationCap className="h-4 w-4 text-[#0080FF]" />
+                          طالب (أحمد • الفرقة 2)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            signInAsDemo('admin-omar-1');
+                            setProfileMenuOpen(false);
+                            navigate('/admin');
+                          }}
+                          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-right text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <ShieldCheck className="h-4 w-4 text-amber-500" />
+                          أدمن (د. عمر حسن)
+                        </button>
                       </div>
+
                       <button
                         type="button"
                         onClick={() => {
-                          signInAsDemo('stu-ahmed-1');
                           setProfileMenuOpen(false);
+                          signOut();
                           navigate('/');
                         }}
-                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-right text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                       >
-                        <GraduationCap className="h-4 w-4 text-[#0080FF]" />
-                        طالب (أحمد • الفرقة 2)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          signInAsDemo('admin-omar-1');
-                          setProfileMenuOpen(false);
-                          navigate('/admin');
-                        }}
-                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-right text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                      >
-                        <ShieldCheck className="h-4 w-4 text-amber-500" />
-                        أدمن (د. عمر حسن)
+                        <LogOut className="h-4 w-4" />
+                        تسجيل الخروج
                       </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileMenuOpen(false);
-                        signOut();
-                        navigate('/');
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                    >
-                      <LogOut className="h-4 w-4" />
-                      تسجيل الخروج
-                    </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Constant spacer so fixed navbar never overlaps content or shifts scrollY */}
-      <div className="h-[92px] sm:h-[98px]" aria-hidden="true" />
+      {/* Constant spacer matching fixed glass navbar height */}
+      <div className="h-[77px]" aria-hidden="true" />
 
       {/* Editorial Refined Platform Announcement Banner (Visible to Users & Admin) */}
       {announcement && dismissedAt !== announcement.updatedAt && (() => {
