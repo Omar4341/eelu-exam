@@ -395,7 +395,7 @@ export const AdminTestsTab: React.FC = () => {
                 setManagingExamId(null);
                 setSelectedQIds([]);
               }}
-              className="touch-target flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="touch-target flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <ArrowRight className="h-4 w-4" />
             </button>
@@ -431,7 +431,7 @@ export const AdminTestsTab: React.FC = () => {
                     : examQuestions.map((q) => q.id)
                 )
               }
-              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               {selectedQIds.length === examQuestions.length && examQuestions.length > 0
                 ? 'إلغاء التحديد'
@@ -919,7 +919,7 @@ export const AdminTestsTab: React.FC = () => {
               setAnnMessage(announcement?.message ?? '');
               setAnnouncementOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <Megaphone className="h-4 w-4 text-amber-500" />
             إعلان / تنبيه للمنصة
@@ -1409,7 +1409,7 @@ export const AdminTestsTab: React.FC = () => {
                     setAnnouncement(null);
                     setAnnouncementOpen(false);
                   }}
-                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-extrabold text-rose-600 hover:bg-rose-600 hover:text-white"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-extrabold text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white"
                 >
                   إخفاء الإعلان الحالي
                 </button>
@@ -1421,7 +1421,7 @@ export const AdminTestsTab: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setAnnouncementOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold dark:border-slate-700"
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
                 >
                   إلغاء
                 </button>

@@ -1,16 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  ArrowLeft,
+  ArrowRight,
   BarChart3,
+  ClipboardList,
+  Clock,
   Crown,
   Edit3,
+  ExternalLink,
   Eye,
   EyeOff,
   FileCheck2,
   FileText,
   Folder as FolderIcon,
+  FolderOpen,
   FolderPlus,
   Image as ImageIcon,
+  Link2,
   Mail,
   Plus,
   Search,
@@ -22,6 +29,7 @@ import {
   User,
   UserPlus,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
@@ -48,6 +56,9 @@ export const AdminPage: React.FC = () => {
     updateFolder,
     updateFolderCover,
     addFolderResource,
+    archiveFolderResource,
+    createExam,
+    updateExam,
     gradeEssayAnswer,
     updateAcademicYear,
     updateUserRole,
@@ -63,9 +74,12 @@ export const AdminPage: React.FC = () => {
     if (paramTab) setTab(paramTab);
   }, [searchParams]);
 
-  // Folders Tab State (Image 4)
+  // Folders Tab State (Supports Nested Subfolders via parentId)
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [folderResFilter, setFolderResFilter] = useState<'all' | ResourceType>('all');
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [editingFolder, setEditingFolder] = useState<Folder | null>(null);
+  const [fldParentId, setFldParentId] = useState<string | null>(null);
   const [fldTitle, setFldTitle] = useState('');
   const [fldCode, setFldCode] = useState('');
   const [fldYear, setFldYear] = useState(2);
@@ -73,6 +87,12 @@ export const AdminPage: React.FC = () => {
   const [resourceModalOpen, setResourceModalOpen] = useState(false);
   const [resFolderId, setResFolderId] = useState(folders[0]?.id ?? '');
   const [resType, setResType] = useState<ResourceType>('pdf');
+  const [folderExamModalOpen, setFolderExamModalOpen] = useState(false);
+  const [feTitle, setFeTitle] = useState('');
+  const [feDesc, setFeDesc] = useState('');
+  const [feTimeLimit, setFeTimeLimit] = useState('30');
+  const [feMaxScore, setFeMaxScore] = useState('10');
+  const [fePublished, setFePublished] = useState(true);
   const [resTitle, setResTitle] = useState('');
   const [resUrl, setResUrl] = useState('');
   const [coverNotice, setCoverNotice] = useState<string | null>(null);
@@ -186,17 +206,37 @@ export const AdminPage: React.FC = () => {
     );
   }
 
-  const openFolderCreate = () => {
+  const getFolderBreadcrumb = (folderId: string): Folder[] => {
+    const chain: Folder[] = [];
+    const seen = new Set<string>();
+    let curr = folders.find((f) => f.id === folderId);
+    while (curr && !seen.has(curr.id)) {
+      chain.unshift(curr);
+      seen.add(curr.id);
+      curr = curr.parentId ? folders.find((f) => f.id === curr?.parentId) : undefined;
+    }
+    return chain;
+  };
+
+  const getFolderPathLabel = (folderId: string): string =>
+    getFolderBreadcrumb(folderId)
+      .map((f) => f.title)
+      .join(' / ');
+
+  const openFolderCreate = (parentId: string | null = null) => {
+    const parent = parentId ? folders.find((f) => f.id === parentId) : null;
     setEditingFolder(null);
+    setFldParentId(parentId);
     setFldTitle('');
-    setFldCode('');
-    setFldYear(2);
+    setFldCode(parent ? `${parent.code}-SUB` : '');
+    setFldYear(parent?.academicYearId ?? 2);
     setFldDesc('');
     setFolderModalOpen(true);
   };
 
   const openFolderEdit = (f: Folder) => {
     setEditingFolder(f);
+    setFldParentId(f.parentId ?? null);
     setFldTitle(f.title);
     setFldCode(f.code);
     setFldYear(f.academicYearId);
@@ -216,11 +256,12 @@ export const AdminPage: React.FC = () => {
       });
     } else {
       createFolder({
+        parentId: fldParentId,
         title: fldTitle.trim(),
-        code: fldCode.trim() || 'NEW',
+        code: fldCode.trim() || (fldParentId ? 'SUB' : 'NEW'),
         academicYearId: fldYear,
         description: fldDesc.trim(),
-        icon: 'book',
+        icon: fldParentId ? 'layers' : 'book',
       });
     }
     setFolderModalOpen(false);
@@ -241,11 +282,19 @@ export const AdminPage: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
+  const openResourceModalForFolder = (folderId?: string) => {
+    setResFolderId(folderId || selectedFolderId || folders[0]?.id || '');
+    setResType('pdf');
+    setResTitle('');
+    setResUrl('');
+    setResourceModalOpen(true);
+  };
+
   const handleAddResource = (e: React.FormEvent) => {
     e.preventDefault();
     if (!resTitle.trim() || !resUrl.trim()) return;
     addFolderResource({
-      folderId: resFolderId || folders[0]?.id || '',
+      folderId: resFolderId || selectedFolderId || folders[0]?.id || '',
       resourceType: resType,
       title: resTitle.trim(),
       url: resUrl.trim(),
@@ -253,6 +302,31 @@ export const AdminPage: React.FC = () => {
     setResTitle('');
     setResUrl('');
     setResourceModalOpen(false);
+  };
+
+  const handleCreateExamInFolder = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFolderId || !feTitle.trim()) return;
+    const mins = feTimeLimit.trim() === '' ? null : Math.max(1, Number(feTimeLimit) || 30);
+    createExam({
+      folderId: selectedFolderId,
+      title: feTitle.trim(),
+      description: feDesc.trim() || 'اختبار جديد داخل المادة',
+      durationMinutes: mins,
+      totalPoints: Math.max(1, Number(feMaxScore) || 10),
+      equalWeight: true,
+      maxAttempts: 0,
+      reviewPolicy: 'after_submit',
+      isPublished: fePublished,
+      shuffleQuestions: false,
+      allowInstantCheck: true,
+    });
+    setFeTitle('');
+    setFeDesc('');
+    setFeTimeLimit('30');
+    setFeMaxScore('10');
+    setFePublished(true);
+    setFolderExamModalOpen(false);
   };
 
   const handleCreateUser = (e: React.FormEvent) => {
@@ -348,32 +422,584 @@ export const AdminPage: React.FC = () => {
       {/* TAB 1: Overview (Analytics + Live Attempts + Completed Results Export) */}
       {tab === 'overview' && <AdminOverviewTab />}
 
-      {/* TAB 2: Folders Management (Image 4) */}
-      {tab === 'folders' && (
+      {/* TAB 2: Folders Management + Inside-Folder Content Explorer */}
+      {tab === 'folders' && (() => {
+        const selectedFolder = selectedFolderId
+          ? folders.find((f) => f.id === selectedFolderId) ?? null
+          : null;
+
+        if (selectedFolder) {
+          const breadcrumb = getFolderBreadcrumb(selectedFolder.id);
+          const childFolders = folders.filter((f) => f.parentId === selectedFolder.id);
+          const folderYear =
+            ACADEMIC_YEARS.find((y) => y.id === selectedFolder.academicYearId)?.nameAr ??
+            'الفرقة 2';
+          const folderExams = exams.filter((e) => e.folderId === selectedFolder.id);
+          const activeResources = resources.filter(
+            (r) => r.folderId === selectedFolder.id && !r.isArchived
+          );
+          const visibleResources =
+            folderResFilter === 'all'
+              ? activeResources
+              : activeResources.filter((r) => r.resourceType === folderResFilter);
+
+          const resMeta: Record<
+            ResourceType,
+            { label: string; icon: React.FC<{ className?: string }>; badgeCls: string }
+          > = {
+            pdf: {
+              label: 'ملف PDF',
+              icon: FileText,
+              badgeCls: 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
+            },
+            video: {
+              label: 'فيديو',
+              icon: Video,
+              badgeCls: 'bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300',
+            },
+            image: {
+              label: 'صورة',
+              icon: ImageIcon,
+              badgeCls: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
+            },
+            link: {
+              label: 'رابط',
+              icon: Link2,
+              badgeCls: 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300',
+            },
+          };
+
+          return (
+            <div className="space-y-5">
+              {/* Interactive Breadcrumb Bar */}
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedFolderId(null);
+                    setFolderResFilter('all');
+                  }}
+                  className="rounded-lg px-2.5 py-1 transition hover:bg-slate-100 hover:text-[#0080FF] dark:hover:bg-slate-800 dark:hover:text-sky-400"
+                >
+                  كل المجلدات
+                </button>
+                {breadcrumb.map((crumb, idx) => {
+                  const isCurrent = idx === breadcrumb.length - 1;
+                  return (
+                    <React.Fragment key={crumb.id}>
+                      <span className="text-slate-400">/</span>
+                      {isCurrent ? (
+                        <span className="rounded-lg bg-blue-50 px-2.5 py-1 font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-sky-300">
+                          {crumb.title}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedFolderId(crumb.id);
+                            setFolderResFilter('all');
+                          }}
+                          className="rounded-lg px-2.5 py-1 transition hover:bg-slate-100 hover:text-[#0080FF] dark:hover:bg-slate-800 dark:hover:text-sky-400"
+                        >
+                          {crumb.title}
+                        </button>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+
+              {/* Inside-Folder Top Header & Quick Actions */}
+              <div className="app-card overflow-hidden rounded-3xl">
+                <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedFolderId(selectedFolder.parentId ?? null);
+                        setFolderResFilter('all');
+                      }}
+                      title="رجوع للمستوى السابق"
+                      className="touch-target flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+                    >
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+
+                    <div className="flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white shadow-xs">
+                      {selectedFolder.coverImageUrl ? (
+                        <img
+                          src={selectedFolder.coverImageUrl}
+                          alt={selectedFolder.title}
+                          className="h-full w-full object-cover object-center"
+                        />
+                      ) : (
+                        <FolderOpen className="h-5 w-5" />
+                      )}
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="truncate font-heading text-lg font-black text-slate-900 dark:text-white">
+                          {selectedFolder.title}
+                        </h2>
+                        <span
+                          dir="ltr"
+                          className="rounded-md bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-sky-300"
+                        >
+                          {selectedFolder.code}
+                        </span>
+                        <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          {folderYear}
+                        </span>
+                      </div>
+                      {selectedFolder.description && (
+                        <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                          {selectedFolder.description}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openFolderEdit(selectedFolder)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      تعديل المجلد
+                    </button>
+
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-[#0080FF] transition hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:border-sky-500/50 dark:hover:bg-slate-800 dark:hover:text-sky-300">
+                      <ImageIcon className="h-3.5 w-3.5" />
+                      <span>تغيير الغلاف</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleFolderCoverUpload(selectedFolder.id, file);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => openFolderCreate(selectedFolder.id)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+                    >
+                      <FolderPlus className="h-3.5 w-3.5 text-amber-500" />
+                      مجلد فرعي
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openResourceModalForFolder(selectedFolder.id)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-[#0080FF] dark:text-sky-400" />
+                      إضافة ملف / مورد
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFolderExamModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      إنشاء اختبار هنا
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {coverNotice && (
+                <div className="rounded-2xl bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                  {coverNotice}
+                </div>
+              )}
+
+              {/* Section 0: Nested Subfolders inside this folder */}
+              <div className="app-card space-y-4 rounded-3xl p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FolderIcon className="h-4 w-4 text-amber-500" />
+                    <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                      المجلدات الفرعية ({childFolders.length})
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openFolderCreate(selectedFolder.id)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5 text-amber-500" />
+                    إضافة مجلد فرعي
+                  </button>
+                </div>
+
+                {childFolders.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-6 text-center dark:border-slate-800">
+                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                      لا توجد مجلدات فرعية هنا بعد — يمكنك تنظيم المحاضرات أو الوحدات في مجلدات فرعية.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {childFolders.map((sub) => {
+                      const subChildren = folders.filter((f) => f.parentId === sub.id).length;
+                      const subExams = exams.filter((e) => e.folderId === sub.id).length;
+                      const subRes = resources.filter(
+                        (r) => r.folderId === sub.id && !r.isArchived
+                      ).length;
+
+                      return (
+                        <div
+                          key={sub.id}
+                          onClick={() => {
+                            setSelectedFolderId(sub.id);
+                            setFolderResFilter('all');
+                          }}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedFolderId(sub.id);
+                              setFolderResFilter('all');
+                            }
+                          }}
+                          className={`group flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/85 bg-slate-50/70 transition hover:border-[#0080FF]/50 dark:border-slate-800 dark:bg-[#111B2E] ${
+                            sub.isArchived ? 'opacity-60' : ''
+                          }`}
+                        >
+                          <div className="relative flex h-24 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#0B2D5C] via-[#124B96] to-[#0080FF] text-white">
+                            {sub.coverImageUrl ? (
+                              <img
+                                src={sub.coverImageUrl}
+                                alt={sub.title}
+                                className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-105"
+                              />
+                            ) : (
+                              <FolderIcon className="h-7 w-7 text-white/85 transition duration-300 group-hover:scale-110" />
+                            )}
+                            <span
+                              dir="ltr"
+                              className="absolute top-2 right-2 rounded-md bg-slate-950/55 px-2 py-0.5 font-mono text-[10px] font-extrabold text-white backdrop-blur-xs"
+                            >
+                              {sub.code}
+                            </span>
+                            <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-slate-950/55 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs group-hover:bg-[#0080FF]">
+                              <span>فتح</span>
+                              <ArrowLeft className="h-3 w-3" />
+                            </span>
+                          </div>
+
+                          <div className="p-3.5">
+                            <h4 className="truncate font-heading text-sm font-black text-slate-900 group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
+                              {sub.title}
+                            </h4>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                              {subChildren > 0 && (
+                                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                                  {subChildren} فرعي
+                                </span>
+                              )}
+                              <span className="rounded bg-slate-200/70 px-1.5 py-0.5 dark:bg-slate-800">
+                                {subExams} امتحان
+                              </span>
+                              <span className="rounded bg-slate-200/70 px-1.5 py-0.5 dark:bg-slate-800">
+                                {subRes} ملف
+                              </span>
+                            </div>
+
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-3 flex items-center gap-1.5 border-t border-slate-200/70 pt-2.5 dark:border-slate-800"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openFolderEdit(sub)}
+                                className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1.5 text-[11px] font-extrabold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                              >
+                                <Edit3 className="h-3 w-3" />
+                                تعديل
+                              </button>
+                              <label
+                                title="تغيير الغلاف"
+                                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-[#0080FF] transition hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:bg-slate-800"
+                              >
+                                <ImageIcon className="h-3.5 w-3.5" />
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) handleFolderCoverUpload(sub.id, file);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => updateFolder(sub.id, { isArchived: !sub.isArchived })}
+                                title={sub.isArchived ? 'إظهار' : 'إخفاء'}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                              >
+                                {sub.isArchived ? (
+                                  <Eye className="h-3.5 w-3.5 text-emerald-500" />
+                                ) : (
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Section A: Exams inside this folder */}
+              <div className="app-card space-y-4 rounded-3xl p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ClipboardList className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
+                    <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                      الاختبارات داخل المجلد ({folderExams.length})
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFolderExamModalOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-sky-300 dark:hover:bg-[#0080FF] dark:hover:text-white"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    اختبار جديد
+                  </button>
+                </div>
+
+                {folderExams.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-8 text-center dark:border-slate-800">
+                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                      لا توجد اختبارات داخل هذا المجلد حتى الآن.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setFolderExamModalOpen(true)}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      إنشاء أول اختبار هنا
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                    {folderExams.map((ex) => {
+                      const qCount = getQuestionsForExam(ex.id).length;
+                      return (
+                        <div
+                          key={ex.id}
+                          className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/85 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-[#111B2E]"
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <h4 className="font-heading text-sm font-black text-slate-900 dark:text-white">
+                                {ex.title}
+                              </h4>
+                              <span
+                                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                                  ex.isPublished
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                    : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                }`}
+                              >
+                                {ex.isPublished ? 'منشور' : 'مسودة'}
+                              </span>
+                            </div>
+                            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                              <span>{qCount} سؤال</span>
+                              <span>•</span>
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3 w-3" />
+                                {ex.durationMinutes ? `${ex.durationMinutes} دقيقة` : 'مفتوح الوقت'}
+                              </span>
+                              <span>•</span>
+                              <span>من {ex.totalPoints} درجات</span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800">
+                            <button
+                              type="button"
+                              onClick={() => updateExam(ex.id, { isPublished: !ex.isPublished })}
+                              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+                            >
+                              {ex.isPublished ? (
+                                <>
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                  إخفاء
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="h-3.5 w-3.5 text-emerald-500" />
+                                  نشر
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setTab('tests')}
+                              className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-sky-300 dark:hover:bg-[#0080FF] dark:hover:text-white"
+                            >
+                              <span>إدارة الأسئلة والإعدادات</span>
+                              <ArrowLeft className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Section B: Files & Resources inside this folder */}
+              <div className="app-card space-y-4 rounded-3xl p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
+                    <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                      الملفات والموارد ({activeResources.length})
+                    </h3>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'all', label: 'الكل' },
+                        { id: 'pdf', label: 'PDF' },
+                        { id: 'video', label: 'فيديو' },
+                        { id: 'image', label: 'صور' },
+                        { id: 'link', label: 'روابط' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFolderResFilter(f.id)}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                          folderResFilter === f.id
+                            ? 'bg-[#0080FF] text-white shadow-xs'
+                            : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {visibleResources.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-8 text-center dark:border-slate-800">
+                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                      لا توجد ملفات أو موارد مضافة في هذا القسم بعد.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => openResourceModalForFolder(selectedFolder.id)}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-extrabold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-[#0080FF] dark:text-sky-400" />
+                      إضافة ملف / فيديو / رابط الآن
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {visibleResources.map((res) => {
+                      const meta = resMeta[res.resourceType];
+                      const ResIcon = meta.icon;
+                      return (
+                        <div
+                          key={res.id}
+                          className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/85 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-[#111B2E]"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${meta.badgeCls}`}>
+                              <ResIcon className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="break-words font-heading text-sm font-bold text-slate-900 dark:text-white">
+                                {res.title}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                                <span className={`rounded-md px-1.5 py-0.5 text-[10px] ${meta.badgeCls}`}>
+                                  {meta.label}
+                                </span>
+                                {res.durationOrSize && <span>{res.durationOrSize}</span>}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <a
+                              href={res.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="فتح الرابط"
+                              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0080FF] transition hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:border-sky-500/50 dark:hover:bg-slate-800 dark:hover:text-sky-300"
+                            >
+                              <ExternalLink className="h-4 w-4" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => archiveFolderResource(res.id)}
+                              title="أرشفة المورد"
+                              className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-400 dark:hover:bg-rose-600 dark:hover:text-white"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        }
+
+        const rootFolders = folders.filter((f) => !f.parentId);
+
+        return (
         <div className="space-y-5">
           <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-3xl p-5">
             <div>
               <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
-                إدارة المجلدات ({folders.length})
+                إدارة المجلدات ({rootFolders.length})
               </h2>
-              <p className="text-xs font-semibold text-slate-500">
-                نظّم الاختبارات والملفات والفيديوهات داخل مجلدات المواد
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                اضغط على أي مجلد لعرض المجلدات الفرعية والاختبارات والملفات بداخله والإضافة فيه مباشرة
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setResourceModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                onClick={() => openResourceModalForFolder()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
               >
-                <Upload className="h-4 w-4 text-[#0080FF]" />
+                <Upload className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
                 رفع ملف / مورد
               </button>
               <button
                 type="button"
-                onClick={openFolderCreate}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#0861C5]"
+                onClick={() => openFolderCreate(null)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
               >
                 <FolderPlus className="h-4 w-4" />
                 إضافة مجلد
@@ -388,16 +1014,32 @@ export const AdminPage: React.FC = () => {
           )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {folders.map((folder) => {
+            {rootFolders.map((folder) => {
               const yr =
                 ACADEMIC_YEARS.find((y) => y.id === folder.academicYearId)?.nameAr ?? 'الفرقة 2';
+              const subCount = folders.filter((f) => f.parentId === folder.id).length;
               const exCount = exams.filter((e) => e.folderId === folder.id).length;
-              const resCount = resources.filter((r) => r.folderId === folder.id).length;
+              const resCount = resources.filter(
+                (r) => r.folderId === folder.id && !r.isArchived
+              ).length;
 
               return (
                 <div
                   key={folder.id}
-                  className={`app-card overflow-hidden rounded-3xl transition ${
+                  onClick={() => {
+                    setSelectedFolderId(folder.id);
+                    setFolderResFilter('all');
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedFolderId(folder.id);
+                      setFolderResFilter('all');
+                    }
+                  }}
+                  className={`app-card group cursor-pointer overflow-hidden rounded-3xl text-right transition hover:border-[#0080FF]/50 focus:outline-none focus:ring-2 focus:ring-[#0080FF] ${
                     folder.isArchived ? 'opacity-60' : ''
                   }`}
                 >
@@ -407,10 +1049,10 @@ export const AdminPage: React.FC = () => {
                       <img
                         src={folder.coverImageUrl}
                         alt={folder.title}
-                        className="h-full w-full object-cover object-center"
+                        className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-105"
                       />
                     ) : (
-                      <FolderIcon className="h-9 w-9 text-white/85" />
+                      <FolderIcon className="h-9 w-9 text-white/85 transition duration-300 group-hover:scale-110" />
                     )}
                     <span
                       dir="ltr"
@@ -418,17 +1060,26 @@ export const AdminPage: React.FC = () => {
                     >
                       {folder.code}
                     </span>
+                    <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-lg bg-slate-950/55 px-2.5 py-1 text-[11px] font-bold text-white opacity-90 backdrop-blur-xs transition group-hover:bg-[#0080FF]">
+                      <span>عرض المحتوى</span>
+                      <ArrowLeft className="h-3 w-3" />
+                    </span>
                   </div>
 
                   <div className="p-5">
                     <div className="min-w-0">
-                      <h3 className="truncate font-heading text-base font-black text-slate-900 dark:text-white">
+                      <h3 className="truncate font-heading text-base font-black text-slate-900 transition-colors group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
                         {folder.title}
                       </h3>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
                         <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                           {yr}
                         </span>
+                        {subCount > 0 && (
+                          <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                            {subCount} مجلد فرعي
+                          </span>
+                        )}
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                           {exCount} امتحان
                         </span>
@@ -438,11 +1089,14 @@ export const AdminPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800">
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800"
+                    >
                       <button
                         type="button"
                         onClick={() => openFolderEdit(folder)}
-                        className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                         تعديل
@@ -450,7 +1104,7 @@ export const AdminPage: React.FC = () => {
 
                       <label
                         title="تغيير صورة الغلاف"
-                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0080FF] hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900"
+                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0080FF] transition hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:border-sky-500/50 dark:hover:bg-slate-800 dark:hover:text-sky-300"
                       >
                         <ImageIcon className="h-4 w-4" />
                         <input
@@ -460,6 +1114,7 @@ export const AdminPage: React.FC = () => {
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (file) handleFolderCoverUpload(folder.id, file);
+                            e.target.value = '';
                           }}
                         />
                       </label>
@@ -468,10 +1123,10 @@ export const AdminPage: React.FC = () => {
                         type="button"
                         onClick={() => updateFolder(folder.id, { isArchived: !folder.isArchived })}
                         title={folder.isArchived ? 'إظهار المجلد' : 'إخفاء المجلد'}
-                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
                       >
                         {folder.isArchived ? (
-                          <Eye className="h-4 w-4 text-emerald-600" />
+                          <Eye className="h-4 w-4 text-emerald-500" />
                         ) : (
                           <EyeOff className="h-4 w-4" />
                         )}
@@ -481,7 +1136,7 @@ export const AdminPage: React.FC = () => {
                         type="button"
                         onClick={() => updateFolder(folder.id, { isArchived: true })}
                         title="أرشفة المجلد"
-                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white dark:border-rose-900 dark:bg-rose-950/40"
+                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-400 dark:hover:bg-rose-600 dark:hover:text-white"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -492,7 +1147,8 @@ export const AdminPage: React.FC = () => {
             })}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 3: Tests & Questions Management */}
       {tab === 'tests' && <AdminTestsTab />}
@@ -801,16 +1457,31 @@ export const AdminPage: React.FC = () => {
       {/* TAB 7: SOC Security Operations Center (Image 9) */}
       {tab === 'soc' && <AdminSocTab />}
 
-      {/* MODAL: Create / Edit Folder */}
+      {/* MODAL: Create / Edit Folder (Root or Nested Subfolder) */}
       {folderModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
           <form onSubmit={handleSaveFolder} className="app-card w-full max-w-md space-y-4 rounded-3xl p-6">
             <div className="flex items-center justify-between">
-              <h3 className="font-heading text-base font-black">
-                {editingFolder ? 'تعديل المجلد' : 'إضافة مجلد جديد'}
-              </h3>
-              <button type="button" onClick={() => setFolderModalOpen(false)}>
-                <X className="h-4 w-4 text-slate-400" />
+              <div>
+                <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                  {editingFolder
+                    ? 'تعديل المجلد'
+                    : fldParentId
+                      ? 'إضافة مجلد فرعي'
+                      : 'إضافة مجلد جديد'}
+                </h3>
+                {fldParentId && !editingFolder && (
+                  <p className="mt-0.5 text-[11px] font-bold text-[#0080FF] dark:text-sky-400">
+                    داخل: {getFolderPathLabel(fldParentId)}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setFolderModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
             <input
@@ -852,15 +1523,101 @@ export const AdminPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setFolderModalOpen(false)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white"
+                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
               >
                 حفظ
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: Quick Create Exam Inside Selected Folder */}
+      {folderExamModalOpen && selectedFolderId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
+          <form onSubmit={handleCreateExamInFolder} className="app-card w-full max-w-md space-y-4 rounded-3xl p-6">
+            <div className="flex items-center justify-between">
+              <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                إنشاء اختبار جديد داخل المجلد
+              </h3>
+              <button
+                type="button"
+                onClick={() => setFolderExamModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              required
+              type="text"
+              placeholder="عنوان الاختبار (مثال: كويز الفصل الثاني)"
+              value={feTitle}
+              onChange={(e) => setFeTitle(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+            />
+            <textarea
+              rows={2}
+              placeholder="وصف مختصر للاختبار (اختياري)..."
+              value={feDesc}
+              onChange={(e) => setFeDesc(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  المدة بالدقائق (فارغ = مفتوح)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="مفتوح"
+                  value={feTimeLimit}
+                  onChange={(e) => setFeTimeLimit(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  الدرجة النهائية
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={feMaxScore}
+                  onChange={(e) => setFeMaxScore(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={fePublished}
+                onChange={(e) => setFePublished(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#0080FF]"
+              />
+              <span>نشر الاختبار للطلاب فور الإنشاء</span>
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setFolderExamModalOpen(false)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+              >
+                إنشاء الاختبار
               </button>
             </div>
           </form>
@@ -884,7 +1641,7 @@ export const AdminPage: React.FC = () => {
             >
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>
-                  {f.title}
+                  {getFolderPathLabel(f.id)}
                 </option>
               ))}
             </select>
@@ -918,13 +1675,13 @@ export const AdminPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setResourceModalOpen(false)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white"
+                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
               >
                 إضافة
               </button>
@@ -997,13 +1754,13 @@ export const AdminPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setAddUserModalOpen(false)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 إضافة

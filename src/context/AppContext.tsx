@@ -180,6 +180,7 @@ interface AppContextValue {
   updateFolder: (folderId: string, patch: Partial<Omit<Folder, 'id'>>) => void;
   updateFolderCover: (folderId: string, coverImageUrl: string | undefined) => void;
   addFolderResource: (res: Omit<FolderResource, 'id'>) => void;
+  archiveFolderResource: (resourceId: string) => void;
   createExam: (exam: Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>) => string;
   updateExam: (examId: string, patch: Partial<Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>>) => void;
   deleteExam: (examId: string) => void;
@@ -846,6 +847,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
+  const archiveFolderResource = useCallback(
+    (resourceId: string) => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      commitState((prev) => {
+        const target = prev.resources.find((r) => r.id === resourceId);
+        return {
+          ...prev,
+          resources: prev.resources.map((r) =>
+            r.id === resourceId ? { ...r, isArchived: true } : r
+          ),
+          auditLogs: appendAudit(
+            prev,
+            'RESOURCE_ARCHIVED',
+            'resource',
+            resourceId,
+            `أرشفة مورد: ${target?.title ?? resourceId}`
+          ),
+        };
+      });
+    },
+    [commitState]
+  );
+
   const createExam = useCallback(
     (examData: Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>): string => {
       const examId = `exam-${Date.now()}`;
@@ -1449,6 +1473,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateFolder,
     updateFolderCover,
     addFolderResource,
+    archiveFolderResource,
     createExam,
     updateExam,
     deleteExam,

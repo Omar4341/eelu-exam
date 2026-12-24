@@ -7,6 +7,7 @@ import {
   Clock,
   ExternalLink,
   FileText,
+  Folder as FolderIcon,
   Home,
   Image as ImageIcon,
   LayoutGrid,
@@ -34,6 +35,27 @@ export const SubjectDetailPage: React.FC = () => {
   const [activeVideoUrl, setActiveVideoUrl] = useState<string | null>(null);
 
   const folder = folders.find((f) => f.id === folderId);
+
+  const breadcrumbFolders = useMemo(() => {
+    if (!folder) return [];
+    const chain = [];
+    const seen = new Set<string>();
+    let curr: typeof folder | undefined = folder;
+    while (curr && !seen.has(curr.id)) {
+      chain.unshift(curr);
+      seen.add(curr.id);
+      curr = curr.parentId ? folders.find((f) => f.id === curr?.parentId) : undefined;
+    }
+    return chain;
+  }, [folder, folders]);
+
+  const childFolders = useMemo(
+    () =>
+      folders.filter(
+        (f) => f.parentId === folderId && (!f.isArchived || currentUser?.role === 'admin')
+      ),
+    [folders, folderId, currentUser?.role]
+  );
 
   const folderExams = useMemo(
     () =>
@@ -90,8 +112,8 @@ export const SubjectDetailPage: React.FC = () => {
       {/* Top Folder Explorer Toolbar Card (Breadcrumb + Grid/List Toggle + Icon Filters) */}
       <div className="app-card space-y-5 rounded-3xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          {/* Breadcrumb + Optional Mini Cover */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          {/* Nested Breadcrumb Trail */}
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/"
               className="touch-target inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-bold text-slate-600 transition hover:bg-slate-100 hover:text-[#0080FF] dark:text-slate-300 dark:hover:bg-slate-800"
@@ -99,13 +121,29 @@ export const SubjectDetailPage: React.FC = () => {
               <Home className="h-4 w-4" />
               <span>الرئيسية</span>
             </Link>
-            <ChevronLeft className="h-4 w-4 text-slate-400" />
-            <span className="inline-flex items-center gap-2 rounded-2xl bg-[#EAF4FF] px-4 py-2 font-heading text-sm font-black text-[#0080FF] dark:bg-blue-950/60 dark:text-[#83E2FF]">
-              <span>{folder.title}</span>
-              <span className="rounded-md bg-white/80 px-2 py-0.5 font-mono text-[11px] text-[#0D549B] dark:bg-slate-900 dark:text-blue-300">
-                {folder.code}
-              </span>
-            </span>
+            {breadcrumbFolders.map((crumb, idx) => {
+              const isCurrent = idx === breadcrumbFolders.length - 1;
+              return (
+                <React.Fragment key={crumb.id}>
+                  <ChevronLeft className="h-4 w-4 text-slate-400" />
+                  {isCurrent ? (
+                    <span className="inline-flex items-center gap-2 rounded-2xl bg-[#EAF4FF] px-4 py-2 font-heading text-sm font-black text-[#0080FF] dark:bg-blue-950/60 dark:text-[#83E2FF]">
+                      <span>{crumb.title}</span>
+                      <span className="rounded-md bg-white/80 px-2 py-0.5 font-mono text-[11px] text-[#0D549B] dark:bg-slate-900 dark:text-blue-300">
+                        {crumb.code}
+                      </span>
+                    </span>
+                  ) : (
+                    <Link
+                      to={`/subjects/${crumb.id}`}
+                      className="touch-target inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-bold text-slate-600 transition hover:bg-slate-100 hover:text-[#0080FF] dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      <span>{crumb.title}</span>
+                    </Link>
+                  )}
+                </React.Fragment>
+              );
+            })}
           </div>
 
           {/* Grid / List View Switcher */}
@@ -160,6 +198,82 @@ export const SubjectDetailPage: React.FC = () => {
           })}
         </div>
       </div>
+
+      {/* 0. Nested Subfolders (when admin organized sub-folders inside this folder) */}
+      {tab === 'all' && childFolders.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center gap-2">
+            <FolderIcon className="h-5 w-5 text-[#0080FF]" />
+            <h2 className="font-heading text-xl font-black text-slate-900 dark:text-white">
+              المجلدات الفرعية ({childFolders.length})
+            </h2>
+          </div>
+
+          <div
+            className={
+              viewMode === 'grid'
+                ? 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
+                : 'flex flex-col gap-4'
+            }
+          >
+            {childFolders.map((sub) => {
+              const subExamsCount = exams.filter(
+                (e) => e.folderId === sub.id && (e.isPublished || currentUser?.role === 'admin')
+              ).length;
+              const subResCount = resources.filter(
+                (r) => r.folderId === sub.id && !r.isArchived
+              ).length;
+              const subNestedCount = folders.filter(
+                (f) => f.parentId === sub.id && !f.isArchived
+              ).length;
+              const totalSubItems = subExamsCount + subResCount + subNestedCount;
+
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => navigate(`/subjects/${sub.id}`)}
+                  className="app-card app-card-hover group overflow-hidden rounded-3xl text-right"
+                >
+                  <div className="relative flex h-28 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white">
+                    {sub.coverImageUrl ? (
+                      <>
+                        <img
+                          src={sub.coverImageUrl}
+                          alt={sub.title}
+                          className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-105"
+                        />
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-slate-950/20" />
+                      </>
+                    ) : (
+                      <FolderIcon className="h-9 w-9 text-white/85 transition duration-300 group-hover:scale-110" />
+                    )}
+                    <span
+                      dir="ltr"
+                      className="absolute top-2.5 right-2.5 rounded-lg bg-slate-950/50 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-white backdrop-blur-xs"
+                    >
+                      {sub.code}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 p-4">
+                    <div className="min-w-0">
+                      <h3 className="truncate font-heading text-base font-black text-slate-900 transition group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
+                        {sub.title}
+                      </h3>
+                      <p className="mt-0.5 text-xs font-bold text-slate-500 dark:text-slate-400">
+                        {totalSubItems === 0 ? 'فارغ حالياً' : `${totalSubItems} عنصر`}
+                      </p>
+                    </div>
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-1 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-blue-950/60 dark:text-sky-400">
+                      <ArrowLeft className="h-4 w-4" />
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* 1. Exams Section */}
       {showExams && (

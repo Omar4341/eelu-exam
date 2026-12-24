@@ -150,6 +150,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
       .filter(
         (f) =>
           !f.isArchived &&
+          !f.parentId &&
           (currentUser?.role === 'admin' ||
             activeYearId === 0 ||
             f.academicYearId === activeYearId)
@@ -157,7 +158,10 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
       .map((folder) => {
         const folderExams = exams.filter((e) => e.folderId === folder.id && e.isPublished);
         const folderRes = resources.filter((r) => r.folderId === folder.id && !r.isArchived);
-        const totalItems = folderExams.length + folderRes.length;
+        const subFoldersCount = folders.filter(
+          (sub) => sub.parentId === folder.id && !sub.isArchived
+        ).length;
+        const totalItems = folderExams.length + folderRes.length + subFoldersCount;
         const completedInFolder = folderExams.filter((e) =>
           myAttempts.some(
             (a) => a.examId === e.id && (a.status === 'graded' || a.status === 'submitted')

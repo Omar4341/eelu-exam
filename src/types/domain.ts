@@ -46,6 +46,7 @@ export interface UserProfile {
 
 export interface Folder {
   id: string;
+  parentId?: string | null;
   academicYearId: number;
   title: string;
   code: string;
