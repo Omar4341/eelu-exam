@@ -26,61 +26,20 @@ const UserCircleAvatar: React.FC<{
   role: 'student' | 'admin';
   active?: boolean;
 }> = ({ role, active = false }) => {
-  const gradId = React.useId();
-
-  if (role === 'admin') {
-    return (
-      <span
-        className={`relative inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#EAF4FF] ring-2 transition-all duration-200 sm:h-10 sm:w-10 dark:bg-slate-800 ${
-          active
-            ? 'ring-[#0080FF] shadow-[0_0_0_3px_rgba(0,128,255,0.18)] dark:ring-sky-400 dark:shadow-[0_0_0_3px_rgba(56,189,248,0.22)]'
-            : 'ring-[#8EC5F6]/90 group-hover:ring-[#0080FF] dark:ring-sky-400/55 dark:group-hover:ring-sky-300'
-        }`}
-      >
-        <img
-          src="/admin-mascot.png"
-          alt="صورة الأدمن"
-          className="h-full w-full object-cover"
-        />
-      </span>
-    );
-  }
-
+  const isAdmin = role === 'admin';
   return (
     <span
-      className={`relative inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#EAF4FF] ring-2 transition-all duration-200 sm:h-10 sm:w-10 dark:bg-[#E2EEFF] ${
+      className={`relative inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#0B172A] ring-2 transition-all duration-200 sm:h-10 sm:w-10 ${
         active
-          ? 'ring-[#0080FF] shadow-[0_0_0_3px_rgba(0,128,255,0.18)] dark:ring-sky-400 dark:shadow-[0_0_0_3px_rgba(56,189,248,0.22)]'
-          : 'ring-[#93C5FD] group-hover:ring-[#0080FF] dark:ring-sky-300/75 dark:group-hover:ring-sky-300'
+          ? 'ring-[#0080FF] shadow-[0_0_0_3px_rgba(0,128,255,0.2)] dark:ring-sky-400 dark:shadow-[0_0_0_3px_rgba(56,189,248,0.24)]'
+          : 'ring-[#8EC5F6]/95 group-hover:ring-[#0080FF] dark:ring-sky-400/60 dark:group-hover:ring-sky-300'
       }`}
-      aria-hidden="true"
     >
-      <svg viewBox="0 0 40 40" className="h-full w-full" fill="none">
-        <defs>
-          <linearGradient id={gradId} x1="20" y1="8" x2="20" y2="36" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FCD34D" />
-            <stop offset="100%" stopColor="#F59E0B" />
-          </linearGradient>
-        </defs>
-        <circle cx="20" cy="20" r="20" fill="#EBF4FF" />
-        {/* Head */}
-        <circle
-          cx="20"
-          cy="14.5"
-          r="5.6"
-          fill={`url(#${gradId})`}
-          stroke="#1E3A5F"
-          strokeWidth="1.65"
-        />
-        {/* Shoulders */}
-        <path
-          d="M9.8 33.4c.7-5.5 4.8-8.9 10.2-8.9s9.5 3.4 10.2 8.9a1.4 1.4 0 0 1-1.38 1.6H11.18a1.4 1.4 0 0 1-1.38-1.6Z"
-          fill={`url(#${gradId})`}
-          stroke="#1E3A5F"
-          strokeWidth="1.65"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <img
+        src={isAdmin ? '/admin-mascot.png' : '/student-mascot.jpg'}
+        alt={isAdmin ? 'صورة الأدمن' : 'صورة الطالب'}
+        className="h-full w-full object-cover"
+      />
     </span>
   );
 };

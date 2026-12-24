@@ -186,6 +186,9 @@ interface AppContextValue {
   updateExam: (examId: string, patch: Partial<Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>>) => void;
   deleteExam: (examId: string) => void;
   reorderExamUnitTag: (examId: string, unitTag: string, direction: 'up' | 'down') => void;
+  reorderQuestionInExam: (examId: string, questionId: string, direction: 'up' | 'down') => void;
+  assignQuestionsUnitTag: (examId: string, questionIds: string[], newUnitTag: string) => void;
+  renameExamUnitTag: (examId: string, oldUnitTag: string, newUnitTag: string) => void;
   addQuestionWithKey: (
     question: Omit<StudentQuestion, 'id' | 'sortOrder'>,
     key: Omit<QuestionKey, 'questionId'>
@@ -480,9 +483,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const version = snap.versions.find((v) => v.id === exam.currentVersionId);
-      const activeQuestionIds = version?.questionIds.length
-        ? version.questionIds
-        : snap.questions.filter((q) => q.examId === examId && !q.archivedAt).map((q) => q.id);
+      const activeExamQs = snap.questions
+        .filter((q) => q.examId === examId && !q.archivedAt)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      const qById = new Map(activeExamQs.map((q) => [q.id, q]));
+
+      // Respect the admin's exact display order (sortOrder) while keeping version scoping intact
+      let activeQuestionIds = version?.questionIds.length
+        ? [...version.questionIds]
+            .filter((id) => qById.has(id))
+            .sort((a, b) => (qById.get(a)?.sortOrder ?? 0) - (qById.get(b)?.sortOrder ?? 0))
+        : activeExamQs.map((q) => q.id);
+
+      // If shuffle is enabled on this exam, shuffle while keeping multi-part questions adjacent
+      if (exam.shuffleQuestions && activeQuestionIds.length > 1) {
+        const blocks: string[][] = [];
+        const groupMap = new Map<string, string[]>();
+        for (const id of activeQuestionIds) {
+          const gId = qById.get(id)?.groupId;
+          if (gId) {
+            if (!groupMap.has(gId)) {
+              const arr: string[] = [];
+              groupMap.set(gId, arr);
+              blocks.push(arr);
+            }
+            groupMap.get(gId)!.push(id);
+          } else {
+            blocks.push([id]);
+          }
+        }
+        for (let i = blocks.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
+        }
+        activeQuestionIds = blocks.flat();
+      }
 
       if (activeQuestionIds.length === 0) {
         return { error: 'لا توجد أسئلة مضافة في هذا الاختبار بعد.' };
@@ -991,11 +1026,195 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...examQs.filter((q) => (q.unitTag?.trim() || 'عام') === tag)
           );
         }
+        const orderedIds = reordered.map((q) => q.id);
         const orderMap = new Map(reordered.map((q, i) => [q.id, i + 1]));
+        const targetExam = prev.exams.find((e) => e.id === examId);
         return {
           ...prev,
           questions: prev.questions.map((q) =>
             orderMap.has(q.id) ? { ...q, sortOrder: orderMap.get(q.id)! } : q
+          ),
+          versions: targetExam
+            ? prev.versions.map((v) =>
+                v.id === targetExam.currentVersionId ? { ...v, questionIds: orderedIds } : v
+              )
+            : prev.versions,
+        };
+      });
+    },
+    [commitState]
+  );
+
+  const reorderQuestionInExam = useCallback(
+    (examId: string, questionId: string, direction: 'up' | 'down') => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      commitState((prev) => {
+        const examQs = prev.questions
+          .filter((q) => q.examId === examId && !q.archivedAt)
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+        const target = examQs.find((q) => q.id === questionId);
+        if (!target) return prev;
+        const tag = target.unitTag?.trim() || 'عام';
+
+        // Keep unit groups contiguous while moving the question up/down within its unit
+        const unitOrder: string[] = [];
+        for (const q of examQs) {
+          const u = q.unitTag?.trim() || 'عام';
+          if (!unitOrder.includes(u)) unitOrder.push(u);
+        }
+
+        const reordered: StudentQuestion[] = [];
+        for (const u of unitOrder) {
+          const group = examQs.filter((q) => (q.unitTag?.trim() || 'عام') === u);
+          if (u === tag) {
+            const idx = group.findIndex((q) => q.id === questionId);
+            const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+            if (idx >= 0 && swapIdx >= 0 && swapIdx < group.length) {
+              [group[idx], group[swapIdx]] = [group[swapIdx], group[idx]];
+            }
+          }
+          reordered.push(...group);
+        }
+
+        const orderedIds = reordered.map((q) => q.id);
+        const orderMap = new Map(reordered.map((q, i) => [q.id, i + 1]));
+        const targetExam = prev.exams.find((e) => e.id === examId);
+        return {
+          ...prev,
+          questions: prev.questions.map((q) =>
+            orderMap.has(q.id) ? { ...q, sortOrder: orderMap.get(q.id)! } : q
+          ),
+          versions: targetExam
+            ? prev.versions.map((v) =>
+                v.id === targetExam.currentVersionId ? { ...v, questionIds: orderedIds } : v
+              )
+            : prev.versions,
+        };
+      });
+    },
+    [commitState]
+  );
+
+  const assignQuestionsUnitTag = useCallback(
+    (examId: string, questionIds: string[], newUnitTag: string) => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      const cleanTag = newUnitTag.trim() || 'عام';
+      const idSet = new Set(questionIds);
+      if (idSet.size === 0) return;
+
+      commitState((prev) => {
+        const examQs = prev.questions
+          .filter((q) => q.examId === examId && !q.archivedAt)
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+
+        // Preserve existing unit display order, append new tag at the end if brand new
+        const unitOrder: string[] = [];
+        for (const q of examQs) {
+          const tag = q.unitTag?.trim() || 'عام';
+          if (!unitOrder.includes(tag)) unitOrder.push(tag);
+        }
+        if (!unitOrder.includes(cleanTag)) {
+          unitOrder.push(cleanTag);
+        }
+
+        const updatedExamQs = examQs.map((q) =>
+          idSet.has(q.id) ? { ...q, unitTag: cleanTag } : q
+        );
+
+        const reordered: StudentQuestion[] = [];
+        for (const tag of unitOrder) {
+          reordered.push(
+            ...updatedExamQs.filter((q) => (q.unitTag?.trim() || 'عام') === tag)
+          );
+        }
+
+        const orderedIds = reordered.map((q) => q.id);
+        const orderMap = new Map(reordered.map((q, i) => [q.id, i + 1]));
+        const targetExam = prev.exams.find((e) => e.id === examId);
+
+        return {
+          ...prev,
+          questions: prev.questions.map((q) => {
+            if (!orderMap.has(q.id)) return q;
+            return {
+              ...q,
+              unitTag: idSet.has(q.id) ? cleanTag : q.unitTag,
+              sortOrder: orderMap.get(q.id)!,
+            };
+          }),
+          versions: targetExam
+            ? prev.versions.map((v) =>
+                v.id === targetExam.currentVersionId ? { ...v, questionIds: orderedIds } : v
+              )
+            : prev.versions,
+          auditLogs: appendAudit(
+            prev,
+            'QUESTIONS_CLASSIFIED',
+            'exam',
+            examId,
+            `نقل/تصنيف ${idSet.size} سؤال إلى "${cleanTag}"`
+          ),
+        };
+      });
+    },
+    [commitState]
+  );
+
+  const renameExamUnitTag = useCallback(
+    (examId: string, oldUnitTag: string, newUnitTag: string) => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      const cleanNew = newUnitTag.trim();
+      if (!cleanNew || cleanNew === oldUnitTag) return;
+
+      commitState((prev) => {
+        const examQs = prev.questions
+          .filter((q) => q.examId === examId && !q.archivedAt)
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+
+        const unitOrder: string[] = [];
+        for (const q of examQs) {
+          const raw = q.unitTag?.trim() || 'عام';
+          const mapped = raw === oldUnitTag ? cleanNew : raw;
+          if (!unitOrder.includes(mapped)) unitOrder.push(mapped);
+        }
+
+        const updatedExamQs = examQs.map((q) => {
+          const raw = q.unitTag?.trim() || 'عام';
+          return raw === oldUnitTag ? { ...q, unitTag: cleanNew } : q;
+        });
+
+        const reordered: StudentQuestion[] = [];
+        for (const tag of unitOrder) {
+          reordered.push(
+            ...updatedExamQs.filter((q) => (q.unitTag?.trim() || 'عام') === tag)
+          );
+        }
+        const orderedIds = reordered.map((q) => q.id);
+        const orderMap = new Map(reordered.map((q, i) => [q.id, i + 1]));
+        const targetExam = prev.exams.find((e) => e.id === examId);
+
+        return {
+          ...prev,
+          questions: prev.questions.map((q) => {
+            if (!orderMap.has(q.id)) return q;
+            const raw = q.unitTag?.trim() || 'عام';
+            return {
+              ...q,
+              unitTag: raw === oldUnitTag ? cleanNew : q.unitTag,
+              sortOrder: orderMap.get(q.id)!,
+            };
+          }),
+          versions: targetExam
+            ? prev.versions.map((v) =>
+                v.id === targetExam.currentVersionId ? { ...v, questionIds: orderedIds } : v
+              )
+            : prev.versions,
+          auditLogs: appendAudit(
+            prev,
+            'UNIT_RENAMED',
+            'exam',
+            examId,
+            `إعادة تسمية التصنيف "${oldUnitTag}" إلى "${cleanNew}"`
           ),
         };
       });
@@ -1515,6 +1734,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateExam,
     deleteExam,
     reorderExamUnitTag,
+    reorderQuestionInExam,
+    assignQuestionsUnitTag,
+    renameExamUnitTag,
     addQuestionWithKey,
     archiveQuestion,
     importQuestionsBulk,

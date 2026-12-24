@@ -310,6 +310,29 @@
   animation: navDropdownIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Ticket Modal: Bottom Sheet on Mobile, Crisp Scale-Fade Centered Modal on Desktop */
+@keyframes ticketModalDesktopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ticket-modal-panel {
+  animation: qmapSheetIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+@media (min-width: 640px) {
+  .ticket-modal-panel {
+    animation: ticketModalDesktopIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
 /* Lightweight Hero Entrance & Ambient Motion (GPU-composited, respects prefers-reduced-motion) */
 @keyframes heroFadeUp {
   from {
@@ -699,7 +722,8 @@ html.theme-switching * {
   .urgent-bar-icon,
   .qmap-backdrop,
   .qmap-sheet,
-  .nav-dropdown-enter {
+  .nav-dropdown-enter,
+  .ticket-modal-panel {
     animation: none !important;
   }
   .brand-draw-stroke {

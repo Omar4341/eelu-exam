@@ -103,6 +103,7 @@ export interface StudentQuestion {
   matchingRight?: { id: string; text: string }[];
   rawPoints: number;
   unitTag?: string;
+  groupId?: string;
   sortOrder: number;
   archivedAt?: string | null;
 }

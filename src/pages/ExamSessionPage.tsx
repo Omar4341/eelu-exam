@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -14,7 +15,9 @@ import {
   Languages,
   Layers,
   LayoutGrid,
+  Link2,
   Lock,
+  RotateCcw,
   Save,
   Upload,
   X,
@@ -30,6 +33,39 @@ import type { AnswerPayload, Attempt, QuestionType } from '../types/domain';
 type SyncState = 'saved' | 'syncing' | 'offline_local' | 'error';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const ARABIC_CHOICE_LETTERS = ['أ', 'ب', 'ج', 'د', 'هـ', 'و', 'ز', 'ح'];
+const MATCH_PAIR_STYLES = [
+  {
+    badge: 'bg-[#0080FF] text-white',
+    pill: 'border-blue-300 bg-blue-50 text-[#0066CC] dark:border-sky-500/45 dark:bg-sky-500/15 dark:text-sky-200',
+    ring: 'border-[#0080FF] bg-blue-50/60 dark:border-sky-400 dark:bg-sky-500/10',
+  },
+  {
+    badge: 'bg-emerald-600 text-white',
+    pill: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/45 dark:bg-emerald-500/15 dark:text-emerald-200',
+    ring: 'border-emerald-500 bg-emerald-50/60 dark:border-emerald-400 dark:bg-emerald-500/10',
+  },
+  {
+    badge: 'bg-violet-600 text-white',
+    pill: 'border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-500/45 dark:bg-violet-500/15 dark:text-violet-200',
+    ring: 'border-violet-500 bg-violet-50/60 dark:border-violet-400 dark:bg-violet-500/10',
+  },
+  {
+    badge: 'bg-amber-600 text-white',
+    pill: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/45 dark:bg-amber-500/15 dark:text-amber-200',
+    ring: 'border-amber-500 bg-amber-50/60 dark:border-amber-400 dark:bg-amber-500/10',
+  },
+  {
+    badge: 'bg-cyan-600 text-white',
+    pill: 'border-cyan-300 bg-cyan-50 text-cyan-800 dark:border-cyan-500/45 dark:bg-cyan-500/15 dark:text-cyan-200',
+    ring: 'border-cyan-500 bg-cyan-50/60 dark:border-cyan-400 dark:bg-cyan-500/10',
+  },
+  {
+    badge: 'bg-rose-600 text-white',
+    pill: 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-500/45 dark:bg-rose-500/15 dark:text-rose-200',
+    ring: 'border-rose-500 bg-rose-50/60 dark:border-rose-400 dark:bg-rose-500/10',
+  },
+];
 
 const QUESTION_TYPE_AR: Record<QuestionType, string> = {
   single_choice: 'اختيار من متعدد',
@@ -109,6 +145,7 @@ export const ExamSessionPage: React.FC = () => {
   }, [questionMapOpen]);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [activeMatchLeftId, setActiveMatchLeftId] = useState<string | null>(null);
 
   // Translation state for question prompt & instant explanation
   const [translatedPrompts, setTranslatedPrompts] = useState<Record<string, string>>({});
@@ -925,51 +962,305 @@ export const ExamSessionPage: React.FC = () => {
 
             {currentQuestion.questionType === 'matching' &&
               currentQuestion.matchingLeft &&
-              currentQuestion.matchingRight && (
-                <div className="space-y-3">
-                  {currentQuestion.matchingLeft.map((left) => {
-                    const pairs = currentPayload.type === 'matching' ? currentPayload.pairs : {};
-                    return (
-                      <div
-                        key={left.id}
-                        className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-700 dark:bg-slate-800/50"
-                      >
-                        <span className="font-bold text-slate-800 dark:text-white">
-                          {left.text}
+              currentQuestion.matchingRight &&
+              (() => {
+                const leftItems = currentQuestion.matchingLeft!;
+                const rightItems = currentQuestion.matchingRight!;
+                const pairs = currentPayload.type === 'matching' ? currentPayload.pairs : {};
+                const matchedCount = leftItems.filter((l) => Boolean(pairs[l.id])).length;
+                const allMatched = matchedCount === leftItems.length;
+
+                // Auto-focus first unmatched left item for super fast sequential pairing
+                const firstUnmatched = leftItems.find((l) => !pairs[l.id])?.id ?? null;
+                const focusedLeftId =
+                  !isLocked && activeMatchLeftId && leftItems.some((l) => l.id === activeMatchLeftId)
+                    ? activeMatchLeftId
+                    : !isLocked
+                      ? firstUnmatched
+                      : null;
+
+                const correctMap =
+                  isLocked &&
+                  feedback?.correctAnswer &&
+                  typeof feedback.correctAnswer === 'object' &&
+                  !Array.isArray(feedback.correctAnswer)
+                    ? (feedback.correctAnswer as Record<string, string>)
+                    : null;
+
+                const handlePickRight = (rightId: string) => {
+                  if (isLocked) return;
+                  const targetLeftId = focusedLeftId ?? leftItems[0]?.id;
+                  if (!targetLeftId) return;
+
+                  // Remove any previous link pointing to this rightId so every choice pairs cleanly 1-to-1
+                  const nextPairs: Record<string, string> = {};
+                  for (const [lId, rId] of Object.entries(pairs)) {
+                    if (rId !== rightId) nextPairs[lId] = rId;
+                  }
+                  nextPairs[targetLeftId] = rightId;
+
+                  updateAnswer(currentQuestion.id, {
+                    type: 'matching',
+                    pairs: nextPairs,
+                  });
+
+                  // Auto-advance focus to next unmatched prompt
+                  const nextUnmatched = leftItems.find(
+                    (l) => l.id !== targetLeftId && !nextPairs[l.id]
+                  );
+                  setActiveMatchLeftId(nextUnmatched ? nextUnmatched.id : null);
+                };
+
+                const handleUnlink = (leftId: string) => {
+                  if (isLocked) return;
+                  const nextPairs = { ...pairs };
+                  delete nextPairs[leftId];
+                  updateAnswer(currentQuestion.id, {
+                    type: 'matching',
+                    pairs: nextPairs,
+                  });
+                  setActiveMatchLeftId(leftId);
+                };
+
+                const handleResetAllPairs = () => {
+                  if (isLocked) return;
+                  updateAnswer(currentQuestion.id, { type: 'matching', pairs: {} });
+                  setActiveMatchLeftId(leftItems[0]?.id ?? null);
+                };
+
+                return (
+                  <div className="space-y-4">
+                    {/* Pairing Status & Helper Strip */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-slate-50/90 px-4 py-2.5 dark:border-slate-700/80 dark:bg-slate-800/50">
+                      <div className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300">
+                        <Link2 className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
+                        <span>
+                          {isLocked
+                            ? 'نتيجة التوصيل'
+                            : 'اضغط على عنصر من العمود (أ) ثم اختر مقابله من العمود (ب)'}
                         </span>
-                        <select
-                          disabled={isLocked}
-                          value={pairs[left.id] ?? ''}
-                          onChange={(e) =>
-                            updateAnswer(currentQuestion.id, {
-                              type: 'matching',
-                              pairs: { ...pairs, [left.id]: e.target.value },
-                            })
-                          }
-                          className="touch-target rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-70 dark:border-slate-600 dark:bg-slate-900"
-                        >
-                          <option value="">— اختر الوصف المناسب —</option>
-                          {currentQuestion.matchingRight!.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.text}
-                            </option>
-                          ))}
-                        </select>
                       </div>
-                    );
-                  })}
-                  {!isLocked && (
-                    <button
-                      type="button"
-                      disabled={!isQuestionAnswered(currentPayload)}
-                      onClick={() => handleConfirmAndLock(currentQuestion.id)}
-                      className="touch-target w-full rounded-2xl bg-[#0080FF] py-3 font-heading text-sm font-extrabold text-white transition hover:bg-[#0861C5] disabled:opacity-40"
-                    >
-                      تأكيد التوصيل والتحقق الفوري
-                    </button>
-                  )}
-                </div>
-              )}
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-extrabold ${
+                            allMatched
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-blue-100/80 text-[#0066CC] dark:bg-sky-500/15 dark:text-sky-300'
+                          }`}
+                        >
+                          {matchedCount} / {leftItems.length}
+                        </span>
+                        {!isLocked && matchedCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleResetAllPairs}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            إعادة
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Two-Column Interactive Matching Board */}
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      {/* Column A: Prompts */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between px-1 text-xs font-extrabold text-slate-500 dark:text-slate-400">
+                          <span>العمود (أ) — العناصر</span>
+                        </div>
+                        {leftItems.map((left, idx) => {
+                          const style = MATCH_PAIR_STYLES[idx % MATCH_PAIR_STYLES.length];
+                          const selectedRightId = pairs[left.id];
+                          const matchedRight = rightItems.find((r) => r.id === selectedRightId);
+                          const isFocused = focusedLeftId === left.id;
+
+                          const correctRightId = correctMap?.[left.id];
+                          const correctRight = rightItems.find((r) => r.id === correctRightId);
+                          const isPairRight =
+                            Boolean(correctMap) && selectedRightId === correctRightId;
+                          const isPairWrong = Boolean(correctMap) && !isPairRight;
+
+                          const cardBorder = isPairRight
+                            ? 'border-emerald-500 bg-emerald-50/75 dark:border-emerald-600 dark:bg-emerald-950/35'
+                            : isPairWrong
+                              ? 'border-rose-400 bg-rose-50/75 dark:border-rose-600 dark:bg-rose-950/35'
+                              : isFocused
+                                ? 'border-[#0080FF] bg-blue-50/70 ring-2 ring-[#0080FF]/20 dark:border-sky-400 dark:bg-sky-500/12 dark:ring-sky-400/20'
+                                : matchedRight
+                                  ? `${style.ring}`
+                                  : 'border-slate-200 bg-white hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-sky-500/50';
+
+                          return (
+                            <div
+                              key={left.id}
+                              role="button"
+                              tabIndex={isLocked ? -1 : 0}
+                              onClick={() => {
+                                if (!isLocked) setActiveMatchLeftId(left.id);
+                              }}
+                              onKeyDown={(e) => {
+                                if (!isLocked && (e.key === 'Enter' || e.key === ' ')) {
+                                  e.preventDefault();
+                                  setActiveMatchLeftId(left.id);
+                                }
+                              }}
+                              className={`rounded-2xl border-2 p-3.5 text-right transition ${
+                                isLocked ? 'cursor-default' : 'cursor-pointer'
+                              } ${cardBorder}`}
+                            >
+                              <div className="flex items-start justify-between gap-2.5">
+                                <div className="flex items-start gap-2.5">
+                                  <span
+                                    className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-black shadow-xs ${
+                                      isPairRight
+                                        ? 'bg-emerald-600 text-white'
+                                        : isPairWrong
+                                          ? 'bg-rose-500 text-white'
+                                          : style.badge
+                                    }`}
+                                  >
+                                    {idx + 1}
+                                  </span>
+                                  <span className="text-sm leading-snug font-extrabold text-slate-900 dark:text-white">
+                                    {left.text}
+                                  </span>
+                                </div>
+
+                                {isPairRight && (
+                                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                )}
+                                {isPairWrong && (
+                                  <XCircle className="h-5 w-5 shrink-0 text-rose-500 dark:text-rose-400" />
+                                )}
+                                {!isLocked && isFocused && !matchedRight && (
+                                  <span className="shrink-0 rounded-full bg-[#0080FF] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                    اختر المقابل
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Connected Pair Pill */}
+                              {matchedRight ? (
+                                <div className="mt-2.5 flex items-center justify-between gap-2">
+                                  <div
+                                    className={`inline-flex max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold ${
+                                      isPairRight
+                                        ? 'border-emerald-300 bg-emerald-100/80 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-200'
+                                        : isPairWrong
+                                          ? 'border-rose-300 bg-rose-100/80 text-rose-900 dark:border-rose-700 dark:bg-rose-900/50 dark:text-rose-200'
+                                          : style.pill
+                                    }`}
+                                  >
+                                    <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+                                    <span className="truncate">{matchedRight.text}</span>
+                                  </div>
+
+                                  {!isLocked && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleUnlink(left.id);
+                                      }}
+                                      title="فك الربط"
+                                      aria-label="فك الربط"
+                                      className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="mt-2 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                                  {isLocked ? 'لم يتم التوصيل' : 'بانتظار اختيار المقابل...'}
+                                </div>
+                              )}
+
+                              {/* Show exact right answer if wrong after lock */}
+                              {isPairWrong && correctRight && (
+                                <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-emerald-100/90 px-2.5 py-1 text-[11px] font-extrabold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                                  <Check className="h-3.5 w-3.5 shrink-0" />
+                                  <span>الصحيح: {correctRight.text}</span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Column B: Clickable Target Choices */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between px-1 text-xs font-extrabold text-slate-500 dark:text-slate-400">
+                          <span>العمود (ب) — الاختيارات المقابلة</span>
+                        </div>
+                        {rightItems.map((right, rIdx) => {
+                          const linkedLeftIdx = leftItems.findIndex(
+                            (l) => pairs[l.id] === right.id
+                          );
+                          const isLinked = linkedLeftIdx !== -1;
+                          const linkedStyle = isLinked
+                            ? MATCH_PAIR_STYLES[linkedLeftIdx % MATCH_PAIR_STYLES.length]
+                            : null;
+
+                          return (
+                            <button
+                              key={right.id}
+                              type="button"
+                              disabled={isLocked}
+                              onClick={() => handlePickRight(right.id)}
+                              className={`touch-target flex w-full items-center justify-between gap-3 rounded-2xl border-2 p-3.5 text-right text-sm font-bold transition disabled:cursor-default ${
+                                isLinked && linkedStyle
+                                  ? `${linkedStyle.ring} opacity-95`
+                                  : !isLocked && focusedLeftId
+                                    ? 'cursor-pointer border-slate-200 bg-white hover:-translate-y-0.5 hover:border-[#0080FF] hover:bg-blue-50/50 hover:shadow-xs dark:border-slate-700 dark:bg-slate-900 dark:hover:border-sky-400 dark:hover:bg-sky-500/10'
+                                    : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <span
+                                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+                                    isLinked && linkedStyle
+                                      ? linkedStyle.badge
+                                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {ARABIC_CHOICE_LETTERS[rIdx] ?? rIdx + 1}
+                                </span>
+                                <span className="leading-snug text-slate-800 dark:text-slate-100">
+                                  {right.text}
+                                </span>
+                              </div>
+
+                              {isLinked && linkedStyle && (
+                                <span
+                                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-black ${linkedStyle.badge}`}
+                                >
+                                  #{linkedLeftIdx + 1}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {!isLocked && (
+                      <button
+                        type="button"
+                        disabled={!allMatched}
+                        onClick={() => handleConfirmAndLock(currentQuestion.id)}
+                        className="touch-target w-full cursor-pointer rounded-2xl bg-[#0080FF] py-3 font-heading text-sm font-extrabold text-white shadow-xs transition hover:bg-[#0861C5] disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        {allMatched
+                          ? 'تأكيد التوصيل والتحقق الفوري'
+                          : `وصّل جميع العناصر أولاً (${matchedCount} من ${leftItems.length})`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
             {currentQuestion.questionType === 'essay' && (
               <div className="space-y-3">

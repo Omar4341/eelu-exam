@@ -1,5 +1,5 @@
 import React from 'react';
-import { Database, RotateCcw, Shield, User } from 'lucide-react';
+import { Database, RotateCcw, Shield } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -12,8 +12,12 @@ export const AccountPage: React.FC = () => {
     <div className="mx-auto max-w-2xl space-y-6 px-4 pt-8 sm:px-6">
       <div className="app-card rounded-3xl p-6 sm:p-8">
         <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0080FF] text-white">
-            <User className="h-7 w-7" />
+          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-[#0B172A] ring-2 ring-[#0080FF]/45 shadow-md dark:ring-sky-400/50">
+            <img
+              src={currentUser.role === 'admin' ? '/admin-mascot.png' : '/student-mascot.jpg'}
+              alt={currentUser.role === 'admin' ? 'صورة الأدمن' : 'صورة الطالب'}
+              className="h-full w-full object-cover"
+            />
           </div>
           <div>
             <h1 className="font-heading text-2xl font-extrabold">{currentUser.fullName}</h1>

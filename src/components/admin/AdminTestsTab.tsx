@@ -3,8 +3,10 @@ import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -12,11 +14,15 @@ import {
   Download,
   Edit3,
   FileText,
+  Filter,
   Folder as FolderIcon,
+  FolderInput,
   GraduationCap,
   Image as ImageIcon,
   Infinity as InfinityIcon,
   Info,
+  Layers,
+  Link2,
   ListChecks,
   Megaphone,
   MoreVertical,
@@ -25,6 +31,7 @@ import {
   ShieldAlert,
   Shuffle,
   Sparkles,
+  Tag,
   Trash2,
   Upload,
   Users,
@@ -53,6 +60,35 @@ const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   essay: 'سؤال مقالي',
 };
 
+type QuestionTypeFilter = 'all' | 'choice' | 'true_false' | 'fill_blank' | 'matching' | 'essay';
+
+const QUESTION_TYPE_FILTERS: Array<{ id: QuestionTypeFilter; label: string }> = [
+  { id: 'all', label: 'الكل' },
+  { id: 'choice', label: 'اختياري' },
+  { id: 'true_false', label: 'صح / خطأ' },
+  { id: 'fill_blank', label: 'أكمل الفراغ' },
+  { id: 'matching', label: 'توصيل' },
+  { id: 'essay', label: 'مقالي' },
+];
+
+const QUESTION_TYPE_BADGE_STYLES: Record<QuestionType, string> = {
+  single_choice: 'bg-[#0E335D] text-white dark:bg-[#0080FF]',
+  multiple_choice: 'bg-sky-700 text-white dark:bg-sky-600',
+  true_false: 'bg-teal-600 text-white dark:bg-teal-500',
+  fill_blank: 'bg-violet-600 text-white dark:bg-violet-500',
+  matching: 'bg-indigo-600 text-white dark:bg-indigo-500',
+  essay: 'bg-amber-600 text-white dark:bg-amber-500',
+};
+
+function matchesQuestionTypeFilter(
+  qType: QuestionType,
+  filter: QuestionTypeFilter
+): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'choice') return qType === 'single_choice' || qType === 'multiple_choice';
+  return qType === filter;
+}
+
 interface AdminTestsTabProps {
   initialExamId?: string | null;
   onClearInitialExam?: () => void;
@@ -76,6 +112,9 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     archiveQuestion,
     importQuestionsBulk,
     reorderExamUnitTag,
+    reorderQuestionInExam,
+    assignQuestionsUnitTag,
+    renameExamUnitTag,
   } = useApp();
 
   // Sub-view: null = Test Cards Grid, examId = Manage Questions View
@@ -148,8 +187,16 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [exShuffle, setExShuffle] = useState(false);
   const [exInstantCheck, setExInstantCheck] = useState(true);
 
-  // Manage Questions state (Image 13)
+  // Manage Questions state (Filters, Selection, Bulk Classification & Rename)
   const [selectedQIds, setSelectedQIds] = useState<string[]>([]);
+  const [qTypeFilter, setQTypeFilter] = useState<QuestionTypeFilter>('all');
+  const [qUnitFilter, setQUnitFilter] = useState<string>('ALL');
+  const [qSearch, setQSearch] = useState('');
+  const [bulkTargetTag, setBulkTargetTag] = useState('');
+  const [bulkFeedback, setBulkFeedback] = useState<string | null>(null);
+  const [renamingUnit, setRenamingUnit] = useState<string | null>(null);
+  const [renameUnitDraft, setRenameUnitDraft] = useState('');
+
   const [addQModalOpen, setAddQModalOpen] = useState(false);
   const [extractModalOpen, setExtractModalOpen] = useState(false);
   const [extractText, setExtractText] = useState('');
@@ -171,11 +218,27 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [qOptB, setQOptB] = useState('');
   const [qOptC, setQOptC] = useState('');
   const [qOptD, setQOptD] = useState('');
+  const [qMatchPairs, setQMatchPairs] = useState<Array<{ left: string; right: string }>>([
+    { left: '', right: '' },
+    { left: '', right: '' },
+    { left: '', right: '' },
+  ]);
   const [qCorrectSingle, setQCorrectSingle] = useState('a');
   const [qCorrectMulti, setQCorrectMulti] = useState<string[]>(['a', 'c']);
   const [qCorrectTF, setQCorrectTF] = useState(true);
   const [qFillAccepted, setQFillAccepted] = useState('');
   const [qExplanation, setQExplanation] = useState('');
+
+  // Reset per-exam filter state when switching exams
+  useEffect(() => {
+    setSelectedQIds([]);
+    setQTypeFilter('all');
+    setQUnitFilter('ALL');
+    setQSearch('');
+    setBulkTargetTag('');
+    setBulkFeedback(null);
+    setRenamingUnit(null);
+  }, [managingExamId]);
 
   const openCreateModal = () => {
     setEditingExamId(null);
@@ -268,15 +331,44 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     [managingExamId, getQuestionsForExam]
   );
 
+  const allUnitTags = useMemo(() => {
+    const tags: string[] = [];
+    for (const q of examQuestions) {
+      const tag = q.unitTag?.trim() || 'عام';
+      if (!tags.includes(tag)) tags.push(tag);
+    }
+    return tags;
+  }, [examQuestions]);
+
+  // Global 1-based student display order number for each question
+  const globalOrderMap = useMemo(
+    () => new Map(examQuestions.map((q, idx) => [q.id, idx + 1])),
+    [examQuestions]
+  );
+
+  const filteredQuestions = useMemo(() => {
+    const query = qSearch.trim().toLowerCase();
+    return examQuestions.filter((q) => {
+      const unit = q.unitTag?.trim() || 'عام';
+      if (qUnitFilter !== 'ALL' && unit !== qUnitFilter) return false;
+      if (!matchesQuestionTypeFilter(q.questionType, qTypeFilter)) return false;
+      if (query) {
+        const hay = `${q.prompt} ${unit} ${(q.options ?? []).map((o) => o.text).join(' ')}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [examQuestions, qUnitFilter, qTypeFilter, qSearch]);
+
   const groupedByUnit = useMemo(() => {
     const map = new Map<string, StudentQuestion[]>();
-    for (const q of examQuestions) {
+    for (const q of filteredQuestions) {
       const tag = q.unitTag?.trim() || 'عام';
       if (!map.has(tag)) map.set(tag, []);
       map.get(tag)!.push(q);
     }
     return Array.from(map.entries());
-  }, [examQuestions]);
+  }, [filteredQuestions]);
 
   const handleAddSingleQuestion = (e: React.FormEvent) => {
     e.preventDefault();
@@ -326,20 +418,33 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
         gradingInstructions: qExplanation.trim() || 'تقييم شامل بواسطة AI / الأدمن',
       });
     } else {
+      const validPairs = qMatchPairs
+        .map((p, idx) => ({
+          left: p.left.trim() || `عنصر ${idx + 1}`,
+          right: p.right.trim() || `مقابل ${idx + 1}`,
+        }))
+        .filter((p) => p.left || p.right);
+      const finalPairs =
+        validPairs.length >= 2
+          ? validPairs
+          : [
+              { left: 'عنصر 1', right: 'مقابل 1' },
+              { left: 'عنصر 2', right: 'مقابل 2' },
+            ];
+      const matchingLeft = finalPairs.map((p, idx) => ({ id: `l${idx + 1}`, text: p.left }));
+      const matchingRight = finalPairs.map((p, idx) => ({ id: `r${idx + 1}`, text: p.right }));
+      const correctPairs: Record<string, string> = {};
+      finalPairs.forEach((_, idx) => {
+        correctPairs[`l${idx + 1}`] = `r${idx + 1}`;
+      });
       addQuestionWithKey(
         {
           ...base,
-          matchingLeft: [
-            { id: 'l1', text: qOptA.trim() || 'عنصر 1' },
-            { id: 'l2', text: qOptB.trim() || 'عنصر 2' },
-          ],
-          matchingRight: [
-            { id: 'r1', text: qOptC.trim() || 'مقابل 1' },
-            { id: 'r2', text: qOptD.trim() || 'مقابل 2' },
-          ],
+          matchingLeft,
+          matchingRight,
         },
         {
-          correctAnswer: { l1: 'r1', l2: 'r2' },
+          correctAnswer: correctPairs,
           explanation: qExplanation.trim() || undefined,
         }
       );
@@ -350,6 +455,11 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setQOptB('');
     setQOptC('');
     setQOptD('');
+    setQMatchPairs([
+      { left: '', right: '' },
+      { left: '', right: '' },
+      { left: '', right: '' },
+    ]);
     setQExplanation('');
     setAddQModalOpen(false);
   };
@@ -743,30 +853,91 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       : null;
 
   if (managingExam) {
-    let runningNumber = 0;
+    const selectedSet = new Set(selectedQIds);
+    const selectedQuestions = examQuestions.filter((q) => selectedSet.has(q.id));
+
+    // Type breakdown inside the CURRENT selection (for 1-click smart narrowing!)
+    const selectedTypeBuckets = QUESTION_TYPE_FILTERS.filter((f) => f.id !== 'all')
+      .map((f) => ({
+        ...f,
+        ids: selectedQuestions
+          .filter((q) => matchesQuestionTypeFilter(q.questionType, f.id))
+          .map((q) => q.id),
+      }))
+      .filter((b) => b.ids.length > 0);
+
+    // Count per type within the currently selected classification filter
+    const unitScopedQuestions =
+      qUnitFilter === 'ALL'
+        ? examQuestions
+        : examQuestions.filter((q) => (q.unitTag?.trim() || 'عام') === qUnitFilter);
+
+    const visibleIds = filteredQuestions.map((q) => q.id);
+    const allVisibleSelected =
+      visibleIds.length > 0 && visibleIds.every((id) => selectedSet.has(id));
+
+    const handleToggleSelectVisible = () => {
+      if (allVisibleSelected) {
+        setSelectedQIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+      } else {
+        setSelectedQIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+      }
+    };
+
+    const handleApplyBulkClassify = (targetTagOverride?: string) => {
+      const target = (targetTagOverride ?? bulkTargetTag).trim();
+      if (!target || selectedQIds.length === 0) return;
+      const count = selectedQIds.length;
+      assignQuestionsUnitTag(managingExam.id, selectedQIds, target);
+      setSelectedQIds([]);
+      setBulkTargetTag('');
+      if (qUnitFilter !== 'ALL' && qUnitFilter !== target) {
+        setQUnitFilter('ALL');
+      }
+      setBulkFeedback(`تم نقل ${count} سؤال إلى تصنيف «${target}» وتحديث ترتيب العرض للطالب.`);
+      window.setTimeout(() => setBulkFeedback(null), 4000);
+    };
 
     return (
-      <div className="space-y-6">
-        {/* Top Questions Management Toolbar */}
-        <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-3xl p-5">
-          <div className="flex items-center gap-3">
+      <div className="space-y-5">
+        {/* 1. Clean Exam Header Card */}
+        <div className="app-card flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5">
+          <div className="flex min-w-0 items-center gap-3.5">
             <button
               type="button"
               onClick={() => {
                 setManagingExamId(null);
                 setSelectedQIds([]);
               }}
-              className="touch-target flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+              title="العودة لقائمة الاختبارات"
+              className="touch-target flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <ArrowRight className="h-4 w-4" />
             </button>
-            <div>
-              <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
+            <div className="min-w-0">
+              <h2 className="truncate font-heading text-lg font-black text-slate-900 dark:text-white">
                 {managingExam.title}
               </h2>
-              <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                {getFolderPathLabel(managingExam.folderId)} • {examQuestions.length} سؤال
-              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1">
+                  <FolderIcon className="h-3.5 w-3.5 text-[#0080FF] dark:text-sky-400" />
+                  {getFolderPathLabel(managingExam.folderId)}
+                </span>
+                <span>•</span>
+                <span>{examQuestions.length} سؤال</span>
+                <span>•</span>
+                <span>{allUnitTags.length} تصنيف</span>
+                <span>•</span>
+                <span
+                  className={
+                    managingExam.shuffleQuestions
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
+                  }
+                >
+                  {managingExam.shuffleQuestions ? 'عرض عشوائي' : 'مرتب حسب التصنيف'}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -774,39 +945,10 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
             <button
               type="button"
               onClick={() => openEditModal(managingExam)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <Edit3 className="h-3.5 w-3.5 text-[#0080FF] dark:text-sky-400" />
               تعديل الإعدادات
-            </button>
-            {selectedQIds.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  selectedQIds.forEach((id) => archiveQuestion(id));
-                  setSelectedQIds([]);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white transition hover:bg-rose-700"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                أرشفة المحدد ({selectedQIds.length})
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() =>
-                setSelectedQIds(
-                  selectedQIds.length === examQuestions.length
-                    ? []
-                    : examQuestions.map((q) => q.id)
-                )
-              }
-              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
-            >
-              {selectedQIds.length === examQuestions.length && examQuestions.length > 0
-                ? 'إلغاء التحديد'
-                : 'تحديد الكل'}
             </button>
 
             <button
@@ -814,18 +956,24 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
               onClick={() => {
                 setExtractPreview([]);
                 setExtractMsg(null);
+                setExtractUnitTag(allUnitTags[0] ?? 'الوحدة الأولى');
                 setExtractModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-sky-500/35 dark:bg-sky-500/12 dark:text-sky-300 dark:hover:bg-sky-500 dark:hover:text-white"
             >
               <Sparkles className="h-4 w-4" />
-              استخراج الأسئلة بالـ AI
+              استخراج بالـ AI
             </button>
 
             <button
               type="button"
-              onClick={() => setAddQModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
+              onClick={() => {
+                setQUnitTag(
+                  qUnitFilter !== 'ALL' ? qUnitFilter : (allUnitTags[0] ?? 'الوحدة الأولى')
+                );
+                setAddQModalOpen(true);
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
             >
               <Plus className="h-4 w-4" />
               إضافة سؤال
@@ -833,434 +981,1119 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
           </div>
         </div>
 
-        <p className="text-xs font-bold text-slate-500">
-          استخدم السهمين بجانب اسم كل تصنيف لترتيب التصنيفات — أول تصنيف في القائمة هو اللي يظهر
-          للطالب الأول.
-        </p>
-
-        {/* Questions Grouped by Unit / Category */}
-        {groupedByUnit.length === 0 ? (
-          <div className="app-card rounded-3xl p-10 text-center text-sm text-slate-500">
-            لا توجد أسئلة في هذا الاختبار بعد. اضغط «إضافة سؤال» أو «استخراج الأسئلة بالـ AI».
-          </div>
-        ) : (
-          <div className="space-y-8">
-            {groupedByUnit.map(([unitTag, qs], groupIdx) => (
-              <div key={unitTag} className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-r-4 border-[#0080FF] pr-3">
-                  <div className="flex items-center gap-2.5">
-                    <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
-                      {unitTag}
-                    </h3>
-                    <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                      {qs.length} سؤال
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-bold text-slate-400">ترتيب العرض</span>
-                    <button
-                      type="button"
-                      disabled={groupIdx === 0}
-                      onClick={() => reorderExamUnitTag(managingExam.id, unitTag, 'up')}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-35 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={groupIdx === groupedByUnit.length - 1}
-                      onClick={() => reorderExamUnitTag(managingExam.id, unitTag, 'down')}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-35 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {qs.map((q) => {
-                  runningNumber += 1;
-                  const key = getAdminQuestionKey(q.id);
-                  return (
-                    <div key={q.id} className="app-card rounded-2xl p-5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <input
-                            type="checkbox"
-                            checked={selectedQIds.includes(q.id)}
-                            onChange={(e) =>
-                              setSelectedQIds((prev) =>
-                                e.target.checked
-                                  ? [...prev, q.id]
-                                  : prev.filter((id) => id !== q.id)
-                              )
-                            }
-                          />
-                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-50 font-mono text-xs font-black text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300">
-                            {runningNumber}
-                          </span>
-                          <span className="rounded-lg bg-[#0E335D] px-2.5 py-0.5 text-[11px] font-extrabold text-white dark:bg-[#0080FF]">
-                            {QUESTION_TYPE_LABELS[q.questionType]}
-                          </span>
-                          <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            {q.rawPoints} نقطة
-                          </span>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => archiveQuestion(q.id)}
-                          title="أرشفة السؤال (بدون حذف)"
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-
-                      <p className="mt-3 font-heading text-sm font-extrabold text-slate-900 dark:text-white">
-                        {q.prompt}
-                      </p>
-
-                      {q.options && (
-                        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                          {q.options.map((opt, idx) => {
-                            const isRight =
-                              key &&
-                              (Array.isArray(key.correctAnswer)
-                                ? key.correctAnswer.includes(opt.id)
-                                : key.correctAnswer === opt.id);
-                            return (
-                              <div
-                                key={opt.id}
-                                className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold ${
-                                  isRight
-                                    ? 'border-emerald-300 bg-emerald-50/80 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
-                                    : 'border-slate-200 bg-slate-50/70 text-slate-700 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2">
-                                  <span
-                                    className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] font-black ${
-                                      isRight
-                                        ? 'bg-emerald-500 text-white'
-                                        : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                                    }`}
-                                  >
-                                    {OPTION_LETTERS[idx] ?? idx + 1}
-                                  </span>
-                                  <span>{opt.text}</span>
-                                </div>
-                                {isRight && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {q.questionType === 'true_false' && key && (
-                        <div className="mt-2 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
-                          الإجابة الصحيحة: {key.correctAnswer ? 'صح ✓' : 'خطأ ✗'}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Modal: Add Single Question */}
-        {addQModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
-            <form
-              onSubmit={handleAddSingleQuestion}
-              className="app-card max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-3xl p-6"
+        {/* Shuffle Warning Banner (if admin wants fixed student display order) */}
+        {managingExam.shuffleQuestions && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300/80 bg-amber-50/90 px-4 py-2.5 text-xs font-bold text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-200">
+            <span className="inline-flex items-center gap-2">
+              <Shuffle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                «خلط الأسئلة العشوائي» مفعّل حالياً — إذا أردت أن يرى الطالب نفس ترتيب التصنيفات
+                بالأسفل، ثبّت الترتيب.
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => updateExam(managingExam.id, { shuffleQuestions: false })}
+              className="cursor-pointer rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-extrabold text-white transition hover:bg-amber-700"
             >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
-                <h3 className="font-heading text-lg font-black">إضافة سؤال جديد</h3>
-                <button
-                  type="button"
-                  onClick={() => setAddQModalOpen(false)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-500">نوع السؤال</label>
-                  <select
-                    value={qType}
-                    onChange={(e) => setQType(e.target.value as QuestionType)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  >
-                    {Object.entries(QUESTION_TYPE_LABELS).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-500">التصنيف / الوحدة</label>
-                  <input
-                    type="text"
-                    value={qUnitTag}
-                    onChange={(e) => setQUnitTag(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-500">الدرجة الخام</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={qPoints}
-                    onChange={(e) => setQPoints(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-bold text-slate-500">نص السؤال *</label>
-                <textarea
-                  required
-                  rows={2}
-                  value={qPrompt}
-                  onChange={(e) => setQPrompt(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-900"
-                />
-              </div>
-
-              {(qType === 'single_choice' || qType === 'multiple_choice' || qType === 'matching') && (
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    placeholder="خيار A"
-                    value={qOptA}
-                    onChange={(e) => setQOptA(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  />
-                  <input
-                    type="text"
-                    placeholder="خيار B"
-                    value={qOptB}
-                    onChange={(e) => setQOptB(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  />
-                  <input
-                    type="text"
-                    placeholder="خيار C (اختياري)"
-                    value={qOptC}
-                    onChange={(e) => setQOptC(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  />
-                  <input
-                    type="text"
-                    placeholder="خيار D (اختياري)"
-                    value={qOptD}
-                    onChange={(e) => setQOptD(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  />
-                </div>
-              )}
-
-              {qType === 'single_choice' && (
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-500">الإجابة الصحيحة</label>
-                  <select
-                    value={qCorrectSingle}
-                    onChange={(e) => setQCorrectSingle(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  >
-                    <option value="a">A</option>
-                    <option value="b">B</option>
-                    <option value="c">C</option>
-                    <option value="d">D</option>
-                  </select>
-                </div>
-              )}
-
-              {qType === 'multiple_choice' && (
-                <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
-                  <span className="text-slate-500">الإجابات الصحيحة:</span>
-                  {['a', 'b', 'c', 'd'].map((id) => (
-                    <label key={id} className="inline-flex items-center gap-1">
-                      <input
-                        type="checkbox"
-                        checked={qCorrectMulti.includes(id)}
-                        onChange={(e) =>
-                          setQCorrectMulti((prev) =>
-                            e.target.checked ? [...prev, id] : prev.filter((x) => x !== id)
-                          )
-                        }
-                      />
-                      {id.toUpperCase()}
-                    </label>
-                  ))}
-                </div>
-              )}
-
-              {qType === 'true_false' && (
-                <div className="flex items-center gap-4 text-xs font-bold">
-                  <label className="inline-flex items-center gap-1.5">
-                    <input
-                      type="radio"
-                      checked={qCorrectTF}
-                      onChange={() => setQCorrectTF(true)}
-                    />
-                    صح
-                  </label>
-                  <label className="inline-flex items-center gap-1.5">
-                    <input
-                      type="radio"
-                      checked={!qCorrectTF}
-                      onChange={() => setQCorrectTF(false)}
-                    />
-                    خطأ
-                  </label>
-                </div>
-              )}
-
-              {qType === 'fill_blank' && (
-                <input
-                  type="text"
-                  placeholder="الإجابات المقبولة (مفصولة بفاصلة)"
-                  value={qFillAccepted}
-                  onChange={(e) => setQFillAccepted(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                />
-              )}
-
-              <div>
-                <label className="mb-1 block text-xs font-bold text-slate-500">
-                  شرح التصحيح (يظهر للطالب بعد الحل)
-                </label>
-                <textarea
-                  rows={2}
-                  value={qExplanation}
-                  onChange={(e) => setQExplanation(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setAddQModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold dark:border-slate-700"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#0861C5]"
-                >
-                  حفظ السؤال
-                </button>
-              </div>
-            </form>
+              تثبيت الترتيب للطلاب
+            </button>
           </div>
         )}
 
-        {/* Modal: AI Question Extractor ("استخراج الأسئلة بالـ AI") */}
-        {extractModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
-            <div className="app-card max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-3xl p-6">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-5 w-5 text-[#0080FF]" />
-                  <h3 className="font-heading text-lg font-black">استخراج الأسئلة بالـ AI ومعاينتها</h3>
-                </div>
+        {/* Success Feedback Banner */}
+        {bulkFeedback && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-extrabold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+            <span className="inline-flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>{bulkFeedback}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setBulkFeedback(null)}
+              className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 2. Organized Filter & Selection Control Panel */}
+        <div className="app-card space-y-3.5 rounded-3xl p-4 sm:p-5">
+          {/* Row A: Question Type Filters */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-500 dark:text-slate-400">
+              <Filter className="h-3.5 w-3.5 text-[#0080FF] dark:text-sky-400" />
+              نوع السؤال:
+            </span>
+            {QUESTION_TYPE_FILTERS.map((f) => {
+              const count = unitScopedQuestions.filter((q) =>
+                matchesQuestionTypeFilter(q.questionType, f.id)
+              ).length;
+              const active = qTypeFilter === f.id;
+              return (
                 <button
+                  key={f.id}
                   type="button"
-                  onClick={() => setExtractModalOpen(false)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  onClick={() => setQTypeFilter(f.id)}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                    active
+                      ? 'bg-[#0080FF] text-white shadow-xs'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-sky-500/50 dark:hover:bg-slate-800'
+                  }`}
                 >
-                  <X className="h-5 w-5" />
+                  <span>{f.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {count}
+                  </span>
                 </button>
-              </div>
+              );
+            })}
+          </div>
 
-              <p className="text-xs leading-relaxed text-slate-500">
-                الصق نص الأسئلة (من ملف PDF أو Word أو JSON) ليتم تحليلها واستخراجها تلقائياً مع
-                المعاينة قبل الإضافة للاختبار.
-              </p>
+          {/* Row B: Classification / Unit Filter Chips */}
+          {allUnitTags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-500 dark:text-slate-400">
+                <Layers className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                التصنيف:
+              </span>
+              <button
+                type="button"
+                onClick={() => setQUnitFilter('ALL')}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                  qUnitFilter === 'ALL'
+                    ? 'bg-[#0E335D] text-white shadow-xs dark:bg-sky-500/20 dark:text-sky-200 dark:ring-1 dark:ring-sky-400/50'
+                    : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span>كل التصنيفات</span>
+                <span className="rounded-full bg-white/15 px-1.5 py-0.5 font-mono text-[10px]">
+                  {examQuestions.length}
+                </span>
+              </button>
+              {allUnitTags.map((tag, tagIdx) => {
+                const countInTag = examQuestions.filter(
+                  (q) =>
+                    (q.unitTag?.trim() || 'عام') === tag &&
+                    matchesQuestionTypeFilter(q.questionType, qTypeFilter)
+                ).length;
+                const active = qUnitFilter === tag;
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setQUnitFilter(active ? 'ALL' : tag)}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                      active
+                        ? 'bg-[#0E335D] text-white shadow-xs dark:bg-sky-500/20 dark:text-sky-200 dark:ring-1 dark:ring-sky-400/50'
+                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <span className="font-mono text-[10px] opacity-70">#{tagIdx + 1}</span>
+                    <span>{tag}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {countInTag}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
+          {/* Row C: Search + Smart Filtered Selection Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                value={extractUnitTag}
-                onChange={(e) => setExtractUnitTag(e.target.value)}
-                placeholder="اسم التصنيف / الوحدة (مثال: Revision 2026)"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                value={qSearch}
+                onChange={(e) => setQSearch(e.target.value)}
+                placeholder="ابحث في نص الأسئلة أو الاختيارات..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-9 pl-3 text-xs font-bold text-slate-900 focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#131E33] dark:text-white"
               />
+            </div>
 
-              <textarea
-                rows={6}
-                value={extractText}
-                onChange={(e) => setExtractText(e.target.value)}
-                placeholder={'1. What is polymorphism in OOP?\nA) Single inheritance\nB) Many forms of a method\nAnswer: B\nExplanation: Polymorphism allows objects to take many forms.'}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={visibleIds.length === 0}
+                onClick={handleToggleSelectVisible}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition disabled:opacity-40 ${
+                  allVisibleSelected
+                    ? 'border-[#0080FF] bg-blue-50 text-[#0066CC] dark:border-sky-400 dark:bg-sky-500/15 dark:text-sky-200'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                }`}
+              >
+                <ListChecks className="h-3.5 w-3.5 text-[#0080FF] dark:text-sky-400" />
+                <span>
+                  {allVisibleSelected
+                    ? `إلغاء تحديد المعروض (${visibleIds.length})`
+                    : qTypeFilter !== 'all' || qUnitFilter !== 'ALL' || qSearch.trim()
+                      ? `تحديد المعروض (${visibleIds.length})`
+                      : `تحديد الكل (${visibleIds.length})`}
+                </span>
+              </button>
 
-              {extractMsg && (
-                <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-bold text-rose-600">
-                  {extractMsg}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {(qTypeFilter !== 'all' || qUnitFilter !== 'ALL' || qSearch.trim()) && (
                 <button
                   type="button"
-                  onClick={handleParseAiExtract}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E335D] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0080FF]"
+                  onClick={() => {
+                    setQTypeFilter('all');
+                    setQUnitFilter('ALL');
+                    setQSearch('');
+                  }}
+                  className="cursor-pointer rounded-xl px-2.5 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
                 >
-                  <Sparkles className="h-4 w-4" />
-                  تحليل ومعاينة الأسئلة
+                  مسح الفلاتر
                 </button>
+              )}
+            </div>
+          </div>
+        </div>
 
-                {extractPreview.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      importQuestionsBulk(managingExam.id, extractPreview);
-                      setExtractModalOpen(false);
-                      setExtractText('');
-                      setExtractPreview([]);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#059669]"
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    اعتماد واستيراد ({extractPreview.length} سؤال)
-                  </button>
+        {/* 3. Smart Sticky Bulk Classification & Narrowing Bar (Visible when >= 1 question selected) */}
+        {selectedQIds.length > 0 && (
+          <div className="sticky top-[84px] z-30 space-y-3 rounded-3xl border-2 border-[#0080FF]/40 bg-[#F0F7FF]/96 p-4 shadow-[0_18px_40px_-14px_rgba(0,100,210,0.32)] backdrop-blur-md dark:border-sky-400/45 dark:bg-[#0D1E38]/96 dark:shadow-[0_18px_44px_-12px_rgba(0,0,0,0.75)]">
+            {/* Top Row: Selection Count + Smart Narrow-by-Type Pills + Clear/Archive */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-3 py-1.5 text-xs font-black text-white shadow-xs">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>تم تحديد {selectedQIds.length} سؤال</span>
+                </span>
+
+                {/* Smart Narrowing inside selection when mixed types are selected! */}
+                {selectedTypeBuckets.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
+                      تصفية التحديد لنوع واحد:
+                    </span>
+                    {selectedTypeBuckets.map((bucket) => (
+                      <button
+                        key={bucket.id}
+                        type="button"
+                        onClick={() => setSelectedQIds(bucket.ids)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#0066CC] shadow-2xs transition hover:border-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:border-sky-500/35 dark:bg-slate-900 dark:text-sky-300 dark:hover:bg-sky-500 dark:hover:text-white"
+                      >
+                        <span>{bucket.label} فقط</span>
+                        <span className="font-mono">({bucket.ids.length})</span>
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
 
-              {extractPreview.length > 0 && (
-                <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                  <div className="text-xs font-extrabold text-emerald-600">
-                    معاينة ({extractPreview.length} سؤال جاهز للاستيراد):
-                  </div>
-                  {extractPreview.map((item, i) => (
-                    <div
-                      key={i}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-700 dark:bg-slate-900"
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectedQIds.forEach((id) => archiveQuestion(id));
+                    setSelectedQIds([]);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-extrabold text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  أرشفة المحدد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedQIds([])}
+                  title="إلغاء التحديد"
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Bottom Row: Create New Classification OR Move to Existing Classification */}
+            <div className="flex flex-col gap-2.5 border-t border-blue-200/70 pt-3 sm:flex-row sm:items-center dark:border-sky-500/25">
+              <div className="flex flex-1 flex-wrap items-center gap-2">
+                <div className="relative min-w-[210px] flex-1">
+                  <Tag className="pointer-events-none absolute top-1/2 right-3 h-3.5 w-3.5 -translate-y-1/2 text-[#0080FF] dark:text-sky-400" />
+                  <input
+                    type="text"
+                    value={bulkTargetTag}
+                    onChange={(e) => setBulkTargetTag(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && bulkTargetTag.trim()) {
+                        e.preventDefault();
+                        handleApplyBulkClassify();
+                      }
+                    }}
+                    placeholder="اكتب اسم تصنيف جديد أو اختر تصنيفاً موجوداً..."
+                    className="w-full rounded-xl border border-blue-200 bg-white py-2 pr-9 pl-3 text-xs font-bold text-slate-900 focus:border-[#0080FF] focus:outline-none dark:border-sky-500/35 dark:bg-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!bulkTargetTag.trim()}
+                  onClick={() => handleApplyBulkClassify()}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#0861C5] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <FolderInput className="h-3.5 w-3.5" />
+                  <span>تعيين / نقل للتصنيف</span>
+                </button>
+              </div>
+
+              {/* 1-Click Quick Move to Existing Classifications */}
+              {allUnitTags.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    نقل سريع:
+                  </span>
+                  {allUnitTags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => handleApplyBulkClassify(tag)}
+                      className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-sky-400 dark:hover:text-sky-300"
                     >
-                      <div className="font-bold">
-                        {i + 1}. {item.question.prompt}
-                      </div>
-                      <div className="mt-1 text-[11px] text-emerald-600">
-                        الإجابة الصحيحة: {String(item.key.correctAnswer)}
-                      </div>
-                    </div>
+                      {tag}
+                    </button>
                   ))}
                 </div>
               )}
             </div>
           </div>
         )}
+
+        {/* Display Order Helper Hint */}
+        {allUnitTags.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs font-bold text-slate-500 dark:text-slate-400">
+            <span>
+              ترتيب التصنيفات والأسئلة بالأسفل هو نفس <strong className="text-slate-700 dark:text-slate-200">ترتيب العرض الذي يظهر للطالب</strong> — استخدم الأسهم لتقديم أو تأخير أي تصنيف أو سؤال.
+            </span>
+          </div>
+        )}
+
+        {/* 4. Questions Grouped by Classification in Student Display Order */}
+        {examQuestions.length === 0 ? (
+          <div className="app-card rounded-3xl p-10 text-center text-sm font-bold text-slate-500 dark:text-slate-400">
+            لا توجد أسئلة في هذا الاختبار بعد. اضغط «إضافة سؤال» أو «استخراج بالـ AI».
+          </div>
+        ) : groupedByUnit.length === 0 ? (
+          <div className="app-card space-y-3 rounded-3xl p-10 text-center">
+            <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
+              لا توجد أسئلة مطابقة للفلاتر الحالية.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setQTypeFilter('all');
+                setQUnitFilter('ALL');
+                setQSearch('');
+              }}
+              className="cursor-pointer rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0861C5]"
+            >
+              عرض كل الأسئلة ({examQuestions.length})
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {groupedByUnit.map(([unitTag, qs]) => {
+              const unitDisplayIdx = allUnitTags.indexOf(unitTag);
+              const groupIds = qs.map((q) => q.id);
+              const allGroupSelected =
+                groupIds.length > 0 && groupIds.every((id) => selectedSet.has(id));
+              const someGroupSelected =
+                !allGroupSelected && groupIds.some((id) => selectedSet.has(id));
+
+              return (
+                <section
+                  key={unitTag}
+                  className="space-y-3 rounded-3xl border border-slate-200/80 bg-white/55 p-4 sm:p-5 dark:border-slate-800/90 dark:bg-slate-900/35"
+                >
+                  {/* Section Classification Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/75 pb-3.5 dark:border-slate-800">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {/* Select/Deselect entire section */}
+                      <input
+                        type="checkbox"
+                        checked={allGroupSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = someGroupSelected;
+                        }}
+                        onChange={() => {
+                          if (allGroupSelected) {
+                            setSelectedQIds((prev) => prev.filter((id) => !groupIds.includes(id)));
+                          } else {
+                            setSelectedQIds((prev) => Array.from(new Set([...prev, ...groupIds])));
+                          }
+                        }}
+                        title={`تحديد كل أسئلة "${unitTag}" المعروضة`}
+                        className="h-4.5 w-4.5 cursor-pointer accent-[#0080FF]"
+                      />
+
+                      {/* Student Display Order Priority Badge */}
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 font-mono text-[11px] font-black ${
+                          unitDisplayIdx === 0
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-blue-50 text-[#0080FF] dark:bg-sky-500/15 dark:text-sky-300'
+                        }`}
+                      >
+                        #{unitDisplayIdx + 1}
+                        {unitDisplayIdx === 0 && (
+                          <span className="font-sans font-extrabold">· يظهر أولاً</span>
+                        )}
+                      </span>
+
+                      {renamingUnit === unitTag ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (renameUnitDraft.trim()) {
+                              renameExamUnitTag(managingExam.id, unitTag, renameUnitDraft.trim());
+                              if (qUnitFilter === unitTag) setQUnitFilter(renameUnitDraft.trim());
+                            }
+                            setRenamingUnit(null);
+                          }}
+                          className="flex items-center gap-1.5"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={renameUnitDraft}
+                            onChange={(e) => setRenameUnitDraft(e.target.value)}
+                            className="rounded-lg border border-[#0080FF] bg-white px-2.5 py-1 text-xs font-extrabold text-slate-900 focus:outline-none dark:bg-slate-900 dark:text-white"
+                          />
+                          <button
+                            type="submit"
+                            className="cursor-pointer rounded-lg bg-[#0080FF] px-2.5 py-1 text-[11px] font-extrabold text-white"
+                          >
+                            حفظ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRenamingUnit(null)}
+                            className="cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            إلغاء
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                            {unitTag}
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenamingUnit(unitTag);
+                              setRenameUnitDraft(unitTag);
+                            }}
+                            title="تعديل اسم التصنيف"
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-[#0080FF] dark:hover:bg-slate-800 dark:hover:text-sky-400"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+
+                      <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        {qs.length} سؤال
+                      </span>
+                    </div>
+
+                    {/* Section Display Order Controls */}
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
+                        ترتيب التصنيف للطالب
+                      </span>
+                      <button
+                        type="button"
+                        disabled={unitDisplayIdx <= 0}
+                        onClick={() => reorderExamUnitTag(managingExam.id, unitTag, 'up')}
+                        title="تقديم التصنيف لأعلى"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-[#0080FF] hover:text-[#0080FF] disabled:cursor-not-allowed disabled:opacity-35 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-400 dark:hover:text-sky-300"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={unitDisplayIdx >= allUnitTags.length - 1}
+                        onClick={() => reorderExamUnitTag(managingExam.id, unitTag, 'down')}
+                        title="تأخير التصنيف لأسفل"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-[#0080FF] hover:text-[#0080FF] disabled:cursor-not-allowed disabled:opacity-35 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-400 dark:hover:text-sky-300"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Individual Questions inside this Classification */}
+                  <div className="space-y-3">
+                    {qs.map((q, qIdxInGroup) => {
+                      const key = getAdminQuestionKey(q.id);
+                      const isSelected = selectedSet.has(q.id);
+                      const studentNum = globalOrderMap.get(q.id) ?? qIdxInGroup + 1;
+
+                      return (
+                        <div
+                          key={q.id}
+                          className={`rounded-2xl border-2 bg-white p-4 transition sm:p-5 dark:bg-[#0D1526] ${
+                            isSelected
+                              ? 'border-[#0080FF] shadow-[0_8px_24px_-12px_rgba(0,128,255,0.28)] dark:border-sky-400'
+                              : 'border-slate-200/85 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
+                          }`}
+                        >
+                          {/* Question Card Header */}
+                          <div className="flex flex-wrap items-center justify-between gap-2.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={(e) =>
+                                  setSelectedQIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, q.id]
+                                      : prev.filter((id) => id !== q.id)
+                                  )
+                                }
+                                className="h-4.5 w-4.5 cursor-pointer accent-[#0080FF]"
+                              />
+                              <span
+                                title="ترتيب السؤال للطالب"
+                                className="flex h-7 min-w-[28px] items-center justify-center rounded-full bg-blue-50 px-2 font-mono text-xs font-black text-[#0080FF] dark:bg-sky-500/15 dark:text-sky-300"
+                              >
+                                {studentNum}
+                              </span>
+                              <span
+                                className={`rounded-lg px-2.5 py-0.5 text-[11px] font-extrabold ${QUESTION_TYPE_BADGE_STYLES[q.questionType]}`}
+                              >
+                                {QUESTION_TYPE_LABELS[q.questionType]}
+                              </span>
+                              <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                {q.rawPoints} نقطة
+                              </span>
+                            </div>
+
+                            {/* Per-Question Reorder + Archive */}
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={qIdxInGroup === 0}
+                                onClick={() => reorderQuestionInExam(managingExam.id, q.id, 'up')}
+                                title="تحريك السؤال لأعلى"
+                                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 transition hover:border-[#0080FF] hover:text-[#0080FF] disabled:cursor-not-allowed disabled:opacity-30 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={qIdxInGroup === qs.length - 1}
+                                onClick={() => reorderQuestionInExam(managingExam.id, q.id, 'down')}
+                                title="تحريك السؤال لأسفل"
+                                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 transition hover:border-[#0080FF] hover:text-[#0080FF] disabled:cursor-not-allowed disabled:opacity-30 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => archiveQuestion(q.id)}
+                                title="أرشفة السؤال (بدون حذف)"
+                                className="mr-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Question Prompt */}
+                          <p className="mt-3 font-heading text-sm leading-relaxed font-extrabold text-slate-900 dark:text-white">
+                            {q.prompt}
+                          </p>
+
+                          {/* Preview: Single / Multiple Choice */}
+                          {q.options && (
+                            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {q.options.map((opt, idx) => {
+                                const isRight =
+                                  key &&
+                                  (Array.isArray(key.correctAnswer)
+                                    ? key.correctAnswer.includes(opt.id)
+                                    : key.correctAnswer === opt.id);
+                                return (
+                                  <div
+                                    key={opt.id}
+                                    className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold ${
+                                      isRight
+                                        ? 'border-emerald-300 bg-emerald-50/85 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
+                                        : 'border-slate-200 bg-slate-50/75 text-slate-700 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2">
+                                      <span
+                                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-black ${
+                                          isRight
+                                            ? 'bg-emerald-500 text-white'
+                                            : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                        }`}
+                                      >
+                                        {OPTION_LETTERS[idx] ?? idx + 1}
+                                      </span>
+                                      <span>{opt.text}</span>
+                                    </div>
+                                    {isRight && (
+                                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {/* Preview: True / False */}
+                          {q.questionType === 'true_false' && key && (
+                            <div className="mt-3 flex items-center gap-2">
+                              <span
+                                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold ${
+                                  key.correctAnswer === true
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/45 dark:text-emerald-200'
+                                    : 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-500'
+                                }`}
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                صح
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold ${
+                                  key.correctAnswer === false
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/45 dark:text-emerald-200'
+                                    : 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-500'
+                                }`}
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                خطأ
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Preview: Fill in the Blank */}
+                          {q.questionType === 'fill_blank' && key && (
+                            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
+                              <span className="font-bold text-slate-500 dark:text-slate-400">
+                                الإجابات المقبولة:
+                              </span>
+                              {(key.acceptedAnswers?.length
+                                ? key.acceptedAnswers
+                                : [String(key.correctAnswer ?? '')]
+                              )
+                                .filter(Boolean)
+                                .map((ansText, i) => (
+                                  <span
+                                    key={i}
+                                    className="rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 font-mono text-xs font-extrabold text-violet-800 dark:border-violet-800/70 dark:bg-violet-950/40 dark:text-violet-200"
+                                  >
+                                    {ansText}
+                                  </span>
+                                ))}
+                            </div>
+                          )}
+
+                          {/* Preview: Redesigned Visual Matching Pairs */}
+                          {q.questionType === 'matching' &&
+                            q.matchingLeft &&
+                            q.matchingRight && (
+                              <div className="mt-3 space-y-2 rounded-2xl border border-indigo-200/75 bg-indigo-50/45 p-3 dark:border-indigo-900/60 dark:bg-indigo-950/25">
+                                <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-indigo-700 dark:text-indigo-300">
+                                  <Link2 className="h-3.5 w-3.5" />
+                                  <span>أزواج التوصيل الصحيحة ({q.matchingLeft.length})</span>
+                                </div>
+                                <div className="grid grid-cols-1 gap-2">
+                                  {q.matchingLeft.map((left, pIdx) => {
+                                    const correctMap =
+                                      key?.correctAnswer &&
+                                      typeof key.correctAnswer === 'object' &&
+                                      !Array.isArray(key.correctAnswer)
+                                        ? (key.correctAnswer as Record<string, string>)
+                                        : null;
+                                    const matchedRight = q.matchingRight?.find(
+                                      (r) => r.id === correctMap?.[left.id]
+                                    );
+                                    return (
+                                      <div
+                                        key={left.id}
+                                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/70 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700/80 dark:bg-slate-900"
+                                      >
+                                        <div className="flex items-center gap-2 text-slate-800 dark:text-slate-100">
+                                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-indigo-600 font-mono text-[11px] font-black text-white">
+                                            {pIdx + 1}
+                                          </span>
+                                          <span>{left.text}</span>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                          <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                                          <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200">
+                                            {matchedRight?.text ?? '—'}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+
+                          {/* Preview: Essay */}
+                          {q.questionType === 'essay' && (
+                            <div className="mt-3 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
+                              <span className="font-extrabold">معايير التصحيح: </span>
+                              {key?.gradingInstructions ||
+                                key?.explanation ||
+                                'يُصحح يدوياً من الأدمن أو بالـ AI بعد التسليم.'}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Modal: Add Single Question (Portaled with Dynamic Matching Pairs Builder) */}
+        {addQModalOpen &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              dir="rtl"
+              onClick={() => setAddQModalOpen(false)}
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+              role="dialog"
+              aria-modal="true"
+            >
+              <form
+                onSubmit={handleAddSingleQuestion}
+                onClick={(e) => e.stopPropagation()}
+                className="app-card flex max-h-[88dvh] w-full max-w-xl flex-col overflow-hidden rounded-3xl"
+              >
+                <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
+                  <h3 className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                    إضافة سؤال جديد
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setAddQModalOpen(false)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <div className="tickets-scroll flex-1 space-y-4 overflow-y-auto overscroll-y-contain p-6">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-500">نوع السؤال</label>
+                      <select
+                        value={qType}
+                        onChange={(e) => setQType(e.target.value as QuestionType)}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        {Object.entries(QUESTION_TYPE_LABELS).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-500">
+                        التصنيف / الوحدة
+                      </label>
+                      <input
+                        type="text"
+                        value={qUnitTag}
+                        onChange={(e) => setQUnitTag(e.target.value)}
+                        placeholder="مثال: الوحدة الأولى"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-500">
+                        الدرجة الخام
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={qPoints}
+                        onChange={(e) => setQPoints(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Quick-pick Existing Classification Chips */}
+                  {allUnitTags.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-400">تصنيفات موجودة:</span>
+                      {allUnitTags.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => setQUnitTag(tag)}
+                          className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                            qUnitTag === tag
+                              ? 'bg-[#0080FF] text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-500">نص السؤال *</label>
+                    <textarea
+                      required
+                      rows={2}
+                      value={qPrompt}
+                      onChange={(e) => setQPrompt(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </div>
+
+                  {(qType === 'single_choice' || qType === 'multiple_choice') && (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        placeholder="خيار A"
+                        value={qOptA}
+                        onChange={(e) => setQOptA(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                      />
+                      <input
+                        type="text"
+                        placeholder="خيار B"
+                        value={qOptB}
+                        onChange={(e) => setQOptB(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                      />
+                      <input
+                        type="text"
+                        placeholder="خيار C (اختياري)"
+                        value={qOptC}
+                        onChange={(e) => setQOptC(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                      />
+                      <input
+                        type="text"
+                        placeholder="خيار D (اختياري)"
+                        value={qOptD}
+                        onChange={(e) => setQOptD(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+                  )}
+
+                  {/* Dynamic Visual Matching Pairs Builder */}
+                  {qType === 'matching' && (
+                    <div className="space-y-2.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/50 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/25">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-800 dark:text-indigo-200">
+                          <Link2 className="h-3.5 w-3.5" />
+                          أزواج التوصيل (العمود أ ← المقابل الصحيح في العمود ب)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQMatchPairs((prev) => [...prev, { left: '', right: '' }])
+                          }
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-indigo-700"
+                        >
+                          <Plus className="h-3 w-3" />
+                          إضافة زوج
+                        </button>
+                      </div>
+
+                      <div className="space-y-2">
+                        {qMatchPairs.map((pair, idx) => (
+                          <div
+                            key={idx}
+                            className="flex flex-col gap-2 rounded-xl border border-indigo-200/70 bg-white p-2.5 sm:flex-row sm:items-center dark:border-slate-700 dark:bg-slate-900"
+                          >
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-indigo-600 font-mono text-[11px] font-black text-white">
+                              {idx + 1}
+                            </span>
+                            <input
+                              type="text"
+                              placeholder={`العنصر ${idx + 1} (العمود أ)`}
+                              value={pair.left}
+                              onChange={(e) =>
+                                setQMatchPairs((prev) =>
+                                  prev.map((p, i) =>
+                                    i === idx ? { ...p, left: e.target.value } : p
+                                  )
+                                )
+                              }
+                              className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800"
+                            />
+                            <ArrowLeft className="hidden h-4 w-4 shrink-0 text-indigo-400 sm:block" />
+                            <input
+                              type="text"
+                              placeholder={`المقابل الصحيح ${idx + 1} (العمود ب)`}
+                              value={pair.right}
+                              onChange={(e) =>
+                                setQMatchPairs((prev) =>
+                                  prev.map((p, i) =>
+                                    i === idx ? { ...p, right: e.target.value } : p
+                                  )
+                                )
+                              }
+                              className="flex-1 rounded-lg border border-emerald-200 bg-emerald-50/50 px-2.5 py-1.5 text-xs font-bold dark:border-emerald-800/70 dark:bg-emerald-950/30"
+                            />
+                            {qMatchPairs.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setQMatchPairs((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                title="حذف الزوج"
+                                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {qType === 'single_choice' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-500">
+                        الإجابة الصحيحة
+                      </label>
+                      <select
+                        value={qCorrectSingle}
+                        onChange={(e) => setQCorrectSingle(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <option value="a">A</option>
+                        <option value="b">B</option>
+                        <option value="c">C</option>
+                        <option value="d">D</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {qType === 'multiple_choice' && (
+                    <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
+                      <span className="text-slate-500">الإجابات الصحيحة:</span>
+                      {['a', 'b', 'c', 'd'].map((id) => (
+                        <label key={id} className="inline-flex items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={qCorrectMulti.includes(id)}
+                            onChange={(e) =>
+                              setQCorrectMulti((prev) =>
+                                e.target.checked ? [...prev, id] : prev.filter((x) => x !== id)
+                              )
+                            }
+                          />
+                          {id.toUpperCase()}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
+                  {qType === 'true_false' && (
+                    <div className="flex items-center gap-4 text-xs font-bold">
+                      <label className="inline-flex items-center gap-1.5">
+                        <input
+                          type="radio"
+                          checked={qCorrectTF}
+                          onChange={() => setQCorrectTF(true)}
+                        />
+                        صح
+                      </label>
+                      <label className="inline-flex items-center gap-1.5">
+                        <input
+                          type="radio"
+                          checked={!qCorrectTF}
+                          onChange={() => setQCorrectTF(false)}
+                        />
+                        خطأ
+                      </label>
+                    </div>
+                  )}
+
+                  {qType === 'fill_blank' && (
+                    <input
+                      type="text"
+                      placeholder="الإجابات المقبولة (مفصولة بفاصلة)"
+                      value={qFillAccepted}
+                      onChange={(e) => setQFillAccepted(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  )}
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-500">
+                      شرح التصحيح (يظهر للطالب بعد الحل)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={qExplanation}
+                      onChange={(e) => setQExplanation(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setAddQModalOpen(false)}
+                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#0861C5]"
+                  >
+                    حفظ السؤال
+                  </button>
+                </div>
+              </form>
+            </div>,
+            document.body
+          )}
+
+        {/* Modal: AI Question Extractor ("استخراج الأسئلة بالـ AI") */}
+        {extractModalOpen &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              dir="rtl"
+              onClick={() => setExtractModalOpen(false)}
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+              role="dialog"
+              aria-modal="true"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="app-card flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl"
+              >
+                <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-5 w-5 text-[#0080FF]" />
+                    <h3 className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                      استخراج الأسئلة بالـ AI ومعاينتها
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setExtractModalOpen(false)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <div className="tickets-scroll flex-1 space-y-4 overflow-y-auto overscroll-y-contain p-6">
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    الصق نص الأسئلة (من ملف PDF أو Word أو JSON) ليتم تحليلها واستخراجها تلقائياً مع
+                    المعاينة قبل الإضافة للاختبار.
+                  </p>
+
+                  <input
+                    type="text"
+                    value={extractUnitTag}
+                    onChange={(e) => setExtractUnitTag(e.target.value)}
+                    placeholder="اسم التصنيف / الوحدة (مثال: Revision 2026)"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                  />
+
+                  <textarea
+                    rows={6}
+                    value={extractText}
+                    onChange={(e) => setExtractText(e.target.value)}
+                    placeholder={
+                      '1. What is polymorphism in OOP?\nA) Single inheritance\nB) Many forms of a method\nAnswer: B\nExplanation: Polymorphism allows objects to take many forms.'
+                    }
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
+                  />
+
+                  {extractMsg && (
+                    <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-bold text-rose-600">
+                      {extractMsg}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={handleParseAiExtract}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E335D] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0080FF]"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      تحليل ومعاينة الأسئلة
+                    </button>
+
+                    {extractPreview.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          importQuestionsBulk(managingExam.id, extractPreview);
+                          setExtractModalOpen(false);
+                          setExtractText('');
+                          setExtractPreview([]);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#059669]"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        اعتماد واستيراد ({extractPreview.length} سؤال)
+                      </button>
+                    )}
+                  </div>
+
+                  {extractPreview.length > 0 && (
+                    <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                      <div className="text-xs font-extrabold text-emerald-600">
+                        معاينة ({extractPreview.length} سؤال جاهز للاستيراد):
+                      </div>
+                      {extractPreview.map((item, i) => (
+                        <div
+                          key={i}
+                          className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-700 dark:bg-slate-900"
+                        >
+                          <div className="font-bold">
+                            {i + 1}. {item.question.prompt}
+                          </div>
+                          <div className="mt-1 text-[11px] text-emerald-600">
+                            الإجابة الصحيحة: {String(item.key.correctAnswer)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>,
+            document.body
+          )}
         {examModalNode}
       </div>
     );

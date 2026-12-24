@@ -758,10 +758,86 @@ export const ResultsPage: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Other Question Types (Fill Blank, Matching, Essay) */}
+                    {/* Matching Visual Pair Review Cards */}
+                    {q.questionType === 'matching' && q.matchingLeft && q.matchingRight && (
+                      <div className="space-y-2.5">
+                        {q.matchingLeft.map((left, pairIdx) => {
+                          const studentPairs =
+                            ans?.payload.type === 'matching' ? ans.payload.pairs : {};
+                          const pickedRightId = studentPairs[left.id];
+                          const pickedRight = q.matchingRight?.find((r) => r.id === pickedRightId);
+                          const correctMap =
+                            key?.correctAnswer &&
+                            typeof key.correctAnswer === 'object' &&
+                            !Array.isArray(key.correctAnswer)
+                              ? (key.correctAnswer as Record<string, string>)
+                              : null;
+                          const correctRightId = correctMap?.[left.id];
+                          const correctRight = q.matchingRight?.find(
+                            (r) => r.id === correctRightId
+                          );
+                          const isPairCorrect =
+                            Boolean(correctRightId) && pickedRightId === correctRightId;
+
+                          return (
+                            <div
+                              key={left.id}
+                              className={`rounded-2xl border-2 p-3.5 ${
+                                isPairCorrect
+                                  ? 'border-emerald-300 bg-emerald-50/70 dark:border-emerald-700/80 dark:bg-emerald-950/30'
+                                  : 'border-rose-300 bg-rose-50/70 dark:border-rose-700/80 dark:bg-rose-950/30'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                                <div className="flex items-center gap-2.5">
+                                  <span
+                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-black text-white ${
+                                      isPairCorrect ? 'bg-emerald-600' : 'bg-rose-500'
+                                    }`}
+                                  >
+                                    {pairIdx + 1}
+                                  </span>
+                                  <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                                    {left.text}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  <ArrowLeft className="h-4 w-4 shrink-0 text-slate-400" />
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-extrabold ${
+                                      isPairCorrect
+                                        ? 'border-emerald-300 bg-emerald-100/90 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-200'
+                                        : 'border-rose-300 bg-rose-100/90 text-rose-900 dark:border-rose-700 dark:bg-rose-900/50 dark:text-rose-200'
+                                    }`}
+                                  >
+                                    {isPairCorrect ? (
+                                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                    ) : (
+                                      <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-500 dark:text-rose-400" />
+                                    )}
+                                    <span>{pickedRight?.text ?? 'لم يتم التوصيل'}</span>
+                                  </span>
+                                </div>
+                              </div>
+
+                              {!isPairCorrect && correctRight && (
+                                <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-emerald-100/90 px-2.5 py-1 text-xs font-extrabold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                                  <Check className="h-3.5 w-3.5 shrink-0" />
+                                  <span>التوصيل الصحيح: {correctRight.text}</span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Other Question Types (Fill Blank, Essay) */}
                     {q.questionType !== 'single_choice' &&
                       q.questionType !== 'multiple_choice' &&
-                      q.questionType !== 'true_false' && (
+                      q.questionType !== 'true_false' &&
+                      q.questionType !== 'matching' && (
                         <div className="rounded-2xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60">
                           <div className="text-xs font-bold text-slate-500">إجابتك:</div>
                           <div className="mt-1 font-bold text-slate-900 dark:text-white">
@@ -769,17 +845,6 @@ export const ResultsPage: React.FC = () => {
                               if (!ans) return 'لم تُجب';
                               const p = ans.payload;
                               if (p.type === 'fill_blank') return p.text || '—';
-                              if (p.type === 'matching')
-                                return (
-                                  Object.entries(p.pairs)
-                                    .map(
-                                      ([l, r]) =>
-                                        `${q.matchingLeft?.find((x) => x.id === l)?.text} ← ${
-                                          q.matchingRight?.find((x) => x.id === r)?.text
-                                        }`
-                                    )
-                                    .join(' | ') || '—'
-                                );
                               if (p.type === 'essay') return p.text || '—';
                               return '—';
                             })()}

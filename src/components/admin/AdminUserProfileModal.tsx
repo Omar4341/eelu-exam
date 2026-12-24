@@ -10,7 +10,6 @@ import {
   Save,
   Shield,
   Trophy,
-  User,
   X,
   Zap,
 } from 'lucide-react';
@@ -90,8 +89,12 @@ export const AdminUserProfileModal: React.FC<{
         {/* Pinned Header */}
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0080FF] to-[#0E335D] text-white shadow-md">
-              <User className="h-6 w-6" />
+            <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full bg-[#0B172A] ring-2 ring-[#0080FF]/40 shadow-md dark:ring-sky-400/45">
+              <img
+                src={user.role === 'admin' ? '/admin-mascot.png' : '/student-mascot.jpg'}
+                alt={user.role === 'admin' ? 'صورة الأدمن' : 'صورة الطالب'}
+                className="h-full w-full object-cover"
+              />
             </div>
             <div>
               <h2 className="font-heading text-lg font-black text-slate-900 sm:text-xl dark:text-white">
