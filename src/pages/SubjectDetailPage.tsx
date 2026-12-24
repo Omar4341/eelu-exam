@@ -346,16 +346,12 @@ export const SubjectDetailPage: React.FC = () => {
                     key={exam.id}
                     className="app-card app-card-hover flex flex-col justify-between overflow-hidden rounded-3xl"
                   >
-                    {/* Optional Cover Image Header */}
+                    {/* Optional Cover Image Header (Uncropped smart cover) */}
                     {exam.coverImageUrl && (
-                      <div className="relative h-40 w-full overflow-hidden">
-                        <img
-                          src={exam.coverImageUrl}
-                          alt={exam.title}
-                          className="h-full w-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent" />
-                        <div className="absolute top-3 right-3 flex flex-wrap gap-2">
+                      <div className="relative h-44 w-full overflow-hidden">
+                        <FolderCoverImage src={exam.coverImageUrl} alt={exam.title} fit="contain" />
+                        <div className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-slate-950/75 via-transparent to-slate-950/20" />
+                        <div className="absolute top-3 right-3 z-20 flex flex-wrap gap-2">
                           <span className="inline-flex items-center gap-1 rounded-lg bg-white/95 px-2.5 py-1 text-xs font-extrabold text-slate-800 shadow-xs">
                             <FileText className="h-3.5 w-3.5 text-[#0080FF]" />
                             {examQuestions.length} سؤال

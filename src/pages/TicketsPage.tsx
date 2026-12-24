@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowDown,
   ArrowRight,
+  ClipboardList,
+  ExternalLink,
   GraduationCap,
   Headset,
   Image as ImageIcon,
@@ -20,7 +23,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { NewTicketDrawer } from '../components/tickets/NewTicketDrawer';
+import { NewTicketDrawer, type TicketExamPrefill } from '../components/tickets/NewTicketDrawer';
 import { useApp } from '../context/AppContext';
 import { validateTicketImageFile } from '../lib/imageValidation';
 import type { TicketListItem } from '../services/ticketService';
@@ -93,6 +96,7 @@ function formatDateDivider(iso: string): string {
 export const TicketsPage: React.FC = () => {
   const {
     currentUser,
+    exams,
     tickets,
     ticketMigrationWarning,
     listTickets,
@@ -101,6 +105,8 @@ export const TicketsPage: React.FC = () => {
     getTicketAttachmentUrl,
   } = useApp();
 
+  const location = useLocation();
+  const navigate = useNavigate();
   const isAdmin = currentUser?.role === 'admin';
 
   const [statusFilter, setStatusFilter] = useState<'all' | TicketStatus>('all');
@@ -111,8 +117,19 @@ export const TicketsPage: React.FC = () => {
   const [mobileShowChat, setMobileShowChat] = useState(false);
   const [chatFullscreen, setChatFullscreen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [ticketPrefill, setTicketPrefill] = useState<TicketExamPrefill | null>(null);
   const [togglingStatus, setTogglingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+
+  // Auto-open NewTicketDrawer with attached exam when navigated from ResultsPage ("تواصل مع الأدمن")
+  useEffect(() => {
+    const state = location.state as { newTicketPrefill?: TicketExamPrefill } | null;
+    if (state?.newTicketPrefill) {
+      setTicketPrefill(state.newTicketPrefill);
+      setDrawerOpen(true);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.state, location.pathname, navigate]);
 
   // Reply box state
   const [replyText, setReplyText] = useState('');
@@ -588,6 +605,30 @@ export const TicketsPage: React.FC = () => {
                       <span>•</span>
                       <span>{formatArabicDate(selectedTicket.createdAt)}</span>
                     </div>
+                    {(selectedTicket.relatedExamTitle || selectedTicket.relatedExamId) && (() => {
+                      const linkedExamTitle =
+                        selectedTicket.relatedExamTitle ||
+                        exams.find((e) => e.id === selectedTicket.relatedExamId)?.title ||
+                        'اختبار مرتبط';
+                      return (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200/80 bg-blue-50/80 px-2.5 py-1 text-[11px] font-extrabold text-[#0080FF] dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-sky-300">
+                            <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+                            <span>الامتحان: {linkedExamTitle}</span>
+                          </span>
+                          {selectedTicket.relatedAttemptId && (
+                            <Link
+                              to={`/results/${selectedTicket.relatedAttemptId}`}
+                              onClick={() => setChatFullscreen(false)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-sky-400 dark:hover:text-sky-300"
+                            >
+                              <span>عرض المحاولة</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </Link>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -887,7 +928,11 @@ export const TicketsPage: React.FC = () => {
       {/* Side Drawer for Creating New Ticket */}
       <NewTicketDrawer
         open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+        prefill={ticketPrefill}
+        onClose={() => {
+          setDrawerOpen(false);
+          setTicketPrefill(null);
+        }}
         onCreated={(id) => {
           setStatusFilter('all');
           setSelectedId(id);

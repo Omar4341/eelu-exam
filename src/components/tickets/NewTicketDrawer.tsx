@@ -1,28 +1,55 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, Image as ImageIcon, Paperclip, Send, Trash2, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AlertCircle, ClipboardList, Image as ImageIcon, Paperclip, Send, Trash2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { validateTicketImageFile } from '../../lib/imageValidation';
 import { TICKET_CATEGORIES, type TicketCategory } from '../../types/domain';
+
+export interface TicketExamPrefill {
+  examId: string;
+  examTitle: string;
+  attemptId?: string;
+  attemptNumber?: number;
+  scoreSummary?: string;
+}
 
 interface NewTicketDrawerProps {
   open: boolean;
   onClose: () => void;
   onCreated: (ticketId: string) => void;
+  prefill?: TicketExamPrefill | null;
 }
 
 export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
   open,
   onClose,
   onCreated,
+  prefill = null,
 }) => {
   const { createTicket } = useApp();
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState<TicketCategory>('technical');
   const [body, setBody] = useState('');
+  const [attachedExam, setAttachedExam] = useState<TicketExamPrefill | null>(null);
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Auto-attach exam context whenever opened from an exam result screen
+  useEffect(() => {
+    if (!open) return;
+    if (prefill) {
+      setAttachedExam(prefill);
+      setSubject(`مشكلة في: ${prefill.examTitle}`);
+      setCategory('exam_issue');
+      setError(null);
+      requestAnimationFrame(() => bodyTextareaRef.current?.focus());
+    } else {
+      setAttachedExam(null);
+    }
+  }, [open, prefill]);
 
   useEffect(() => {
     if (!open) return;
@@ -77,6 +104,9 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
       subject: subject.trim(),
       category,
       body: body.trim(),
+      relatedExamId: attachedExam?.examId,
+      relatedExamTitle: attachedExam?.examTitle,
+      relatedAttemptId: attachedExam?.attemptId,
       attachmentFile,
     });
     setSubmitting(false);
@@ -91,16 +121,17 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
     setSubject('');
     setCategory('technical');
     setBody('');
+    setAttachedExam(null);
     clearAttachment();
     setError(null);
     onCreated(createdId);
     onClose();
   };
 
-  return (
+  return createPortal(
     <div
       dir="rtl"
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-xs"
+      className="fixed inset-0 z-[60] flex justify-end bg-slate-950/60 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-ticket-drawer-title"
@@ -140,6 +171,47 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
               <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{error}</span>
+              </div>
+            )}
+
+            {/* Auto-Attached Exam Context Card */}
+            {attachedExam && (
+              <div className="rounded-2xl border border-blue-200/90 bg-blue-50/80 p-3.5 dark:border-blue-800/70 dark:bg-blue-950/40">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0080FF]/12 text-[#0080FF] dark:bg-sky-500/20 dark:text-sky-300">
+                      <ClipboardList className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-extrabold text-[#0080FF] dark:text-sky-400">
+                        تم إرفاق الامتحان تلقائياً
+                      </div>
+                      <div className="mt-0.5 font-heading text-xs font-black text-slate-900 dark:text-white">
+                        {attachedExam.examTitle}
+                      </div>
+                      {(attachedExam.attemptNumber || attachedExam.scoreSummary) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                          {attachedExam.attemptNumber && (
+                            <span>المحاولة #{attachedExam.attemptNumber}</span>
+                          )}
+                          {attachedExam.attemptNumber && attachedExam.scoreSummary && <span>•</span>}
+                          {attachedExam.scoreSummary && (
+                            <span>الدرجة: {attachedExam.scoreSummary}</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAttachedExam(null)}
+                    title="إزالة ربط الامتحان"
+                    aria-label="إزالة ربط الامتحان"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-blue-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             )}
 
@@ -190,12 +262,13 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
                 التفاصيل *
               </label>
               <textarea
+                ref={bodyTextareaRef}
                 id="ticket-body"
                 rows={5}
                 required
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                placeholder="اكتب كل التفاصيل التي تساعدنا على حل مشكلتك بسرعة..."
+                placeholder="اكتب مشكلتك بالتفصيل (مثال: رقم السؤال أو سبب الاستفسار)..."
                 className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm leading-relaxed text-slate-900 focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#131E33] dark:text-white dark:focus:bg-[#162238]"
               />
             </div>
@@ -266,6 +339,7 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

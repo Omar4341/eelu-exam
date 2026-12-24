@@ -52,6 +52,8 @@ export interface CreateTicketInput {
   category: TicketCategory;
   body: string;
   relatedExamId?: string;
+  relatedExamTitle?: string;
+  relatedAttemptId?: string;
   attachmentFile?: File | null;
 }
 
@@ -419,6 +421,8 @@ export const ticketService = {
       category: normalizeTicketCategory(input.category),
       status: 'open',
       relatedExamId: input.relatedExamId,
+      relatedExamTitle: input.relatedExamTitle,
+      relatedAttemptId: input.relatedAttemptId,
       messages: [firstMsg],
       lastMessagePreview: meta.lastMessagePreview,
       lastActivityAt: meta.lastActivityAt,

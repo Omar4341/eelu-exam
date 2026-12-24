@@ -324,7 +324,19 @@ export const ResultsPage: React.FC = () => {
             {!isGuest && (
               <Link
                 to="/tickets"
-                className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+                state={{
+                  newTicketPrefill: {
+                    examId: exam.id,
+                    examTitle: exam.title,
+                    attemptId: attempt.id,
+                    attemptNumber: attempt.attemptNumber,
+                    scoreSummary:
+                      attempt.score !== null
+                        ? `${attempt.score} / ${attempt.maxScore}`
+                        : 'بانتظار تصحيح المقالي',
+                  },
+                }}
+                className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-[#0080FF] dark:hover:text-white"
               >
                 <MessageSquare className="h-3.5 w-3.5" />
                 تواصل مع الأدمن
@@ -333,7 +345,7 @@ export const ResultsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/subjects/${exam.folderId}`)}
-              className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               اختبار آخر

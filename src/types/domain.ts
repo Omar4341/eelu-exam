@@ -230,6 +230,8 @@ export interface Ticket {
   category: TicketCategory;
   status: TicketStatus;
   relatedExamId?: string;
+  relatedExamTitle?: string;
+  relatedAttemptId?: string;
   messages: TicketMessage[];
   lastMessagePreview: string;
   lastActivityAt: string;
