@@ -3,17 +3,16 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   BookOpen,
-  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Database,
   Folder as FolderIcon,
   Home,
   Layers,
-  MessageSquare,
   Network,
   Sigma,
   Star,
-  Trophy,
 } from 'lucide-react';
 import {
   BentoDiscussionCapArt,
@@ -45,6 +44,20 @@ function formatArabicCount(count: number, singular = 'عنصر', dual = 'عنص�
   return `${count} ${singular}`;
 }
 
+function formatCompletedExamPhrase(count: number): string {
+  if (count === 1) return 'اختبار واحد';
+  if (count === 2) return 'اختبارين';
+  if (count <= 10) return `${count} اختبارات`;
+  return `${count} اختبار`;
+}
+
+function formatOpenExamsLabel(count: number): string {
+  if (count === 1) return 'اختبار واحد مفتوح';
+  if (count === 2) return 'اختباران مفتوحان';
+  if (count <= 10) return `${count} اختبارات مفتوحة`;
+  return `${count} اختبار مفتوح`;
+}
+
 export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
   mode = 'dashboard',
 }) => {
@@ -55,12 +68,12 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
     resources,
     exams,
     attempts,
-    tickets,
     searchQuery,
     toggleFavoriteFolder,
   } = useApp();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<ExplorerFilter>('all');
+  const [showAllActive, setShowAllActive] = useState(false);
   const [guestYearFilter, setGuestYearFilter] = useState<number>(
     currentUser?.academicYearId ?? 2
   );
@@ -68,7 +81,6 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
   const isSubjectsOnly = mode === 'subjects' || isGuest;
   const activeYearId = isGuest ? guestYearFilter : currentUser?.academicYearId ?? 2;
 
-  const firstName = currentUser?.fullName.split(' ')[0] ?? 'طالبنا';
   const yearShort =
     activeYearId === 0
       ? 'كل الفرق'
@@ -79,20 +91,26 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
     [attempts, currentUser]
   );
 
-  const activeAttempt = useMemo(
-    () => myAttempts.find((a) => a.status === 'in_progress'),
-    [myAttempts]
-  );
-  const activeExam = activeAttempt ? exams.find((e) => e.id === activeAttempt.examId) : null;
-  const activeAnsweredCount = activeAttempt ? Object.keys(activeAttempt.answers).length : 0;
-  const activeTotalCount = activeAttempt ? activeAttempt.questionOrder.length : 0;
-  const activePercent =
-    activeTotalCount > 0 ? Math.round((activeAnsweredCount / activeTotalCount) * 100) : 0;
+  const activeSessions = useMemo(() => {
+    return myAttempts
+      .filter((a) => a.status === 'in_progress')
+      .sort((a, b) => (b.lastSyncedAt || b.startedAt).localeCompare(a.lastSyncedAt || a.startedAt))
+      .map((attempt) => {
+        const exam = exams.find((e) => e.id === attempt.examId);
+        if (!exam) return null;
+        const folder = folders.find((f) => f.id === exam.folderId);
+        const answered = Object.keys(attempt.answers).length;
+        const total = attempt.questionOrder.length;
+        const pct = total > 0 ? Math.round((answered / total) * 100) : 0;
+        return { attempt, exam, folder, answered, total, pct };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+  }, [myAttempts, exams, folders]);
 
   const completedAttempts = myAttempts.filter(
     (a) => a.status === 'graded' || a.status === 'submitted'
   );
-  const gradedAttempts = myAttempts.filter((a) => a.score !== null && a.maxScore > 0);
+  const gradedAttempts = completedAttempts.filter((a) => a.score !== null && a.maxScore > 0);
   const avgPercent =
     gradedAttempts.length > 0
       ? Math.round(
@@ -100,11 +118,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
             gradedAttempts.length) *
             100
         )
-      : 88;
-
-  const repliedTicketsCount = tickets.filter(
-    (t) => t.userId === currentUser?.userId && t.status === 'answered'
-  ).length;
+      : null;
 
   const folderSummaries = useMemo(() => {
     return folders
@@ -212,41 +226,84 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
             والكويزات والاسايمنتات الحالية
           </p>
 
-          {activeAttempt && activeExam && (
-            <div className="mx-auto mt-5 max-w-xl">
-              <p className="text-sm leading-relaxed font-medium text-slate-600 sm:text-base dark:text-slate-300">
-                يا {firstName}، عندك اختبار مفتوح في{' '}
-                <span className="font-extrabold text-slate-900 dark:text-white">
-                  {activeExam.title}
-                </span>{' '}
-                — أجبت على {activeAnsweredCount} من {activeTotalCount} أسئلة، وكل إجاباتك محفوظة
-                تلقائياً.
-              </p>
-
-              <div className="mx-auto mt-4 flex max-w-md items-center justify-between gap-4 rounded-full border border-blue-100 bg-white px-5 py-3 shadow-md shadow-blue-900/5 dark:border-slate-700 dark:bg-slate-900">
-                <span className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                  محفوظ تلقائياً
-                </span>
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                  <div
-                    className="h-full rounded-full bg-[#0080FF] transition-all duration-300"
-                    style={{ width: `${Math.max(activePercent, 10)}%` }}
-                  />
+          {activeSessions.length > 0 && (
+            <div className="mx-auto mt-6 max-w-2xl overflow-hidden rounded-2xl border border-slate-200/85 bg-white/90 text-right shadow-[0_14px_34px_-16px_rgba(14,51,93,0.16)] backdrop-blur-md dark:border-slate-700/80 dark:bg-[#0F172A]/90">
+              {/* Compact Status Header Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5 dark:border-slate-800/90">
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                  <span className="font-bold text-slate-800 dark:text-slate-100">
+                    {formatOpenExamsLabel(activeSessions.length)}
+                  </span>
+                  <span className="text-slate-300 dark:text-slate-600">·</span>
+                  <span className="text-slate-500 dark:text-slate-400">محفوظ تلقائياً</span>
                 </div>
-                <span className="font-mono text-xs font-extrabold text-slate-700 dark:text-slate-200">
-                  {activeAnsweredCount} / {activeTotalCount}
-                </span>
+
+                {activeSessions.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllActive((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-[#0080FF] transition hover:bg-blue-50 dark:text-sky-400 dark:hover:bg-slate-800"
+                  >
+                    <span>
+                      {showAllActive
+                        ? 'عرض الأحدث فقط'
+                        : `عرض الكل (${activeSessions.length})`}
+                    </span>
+                    {showAllActive ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => navigate(`/exam/${activeExam.id}`)}
-                className="touch-target mt-4 inline-flex items-center gap-2 rounded-full bg-[#1F8A4C] px-8 py-3.5 font-heading text-sm font-extrabold text-white shadow-lg shadow-emerald-700/25 transition hover:scale-[1.02] hover:bg-[#19743F]"
-              >
-                <span>كمّل الاختبار الآن</span>
-                <ArrowLeft className="h-4 w-4" />
-              </button>
+              {/* Active Exam Row(s) */}
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {(showAllActive ? activeSessions : activeSessions.slice(0, 1)).map(
+                  ({ attempt, exam, folder, answered, total, pct }) => (
+                    <div
+                      key={attempt.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:flex-nowrap"
+                    >
+                      <div className="min-w-0 flex-1">
+                        {folder && (
+                          <div className="truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                            {folder.title}
+                          </div>
+                        )}
+                        <div className="truncate font-heading text-sm font-bold text-slate-900 dark:text-white">
+                          {exam.title}
+                        </div>
+                      </div>
+
+                      <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-end">
+                        <div className="flex items-center gap-2.5">
+                          <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                            <div
+                              className="h-full rounded-full bg-[#0080FF] transition-all duration-300"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span className="font-mono text-xs font-bold text-slate-600 dark:text-slate-300">
+                            {answered}/{total}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/exam/${exam.id}`)}
+                          className="touch-target inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#1F8A4C] px-4 py-2 font-heading text-xs font-extrabold text-white transition hover:bg-[#19743F]"
+                        >
+                          <span>استكمال</span>
+                          <ArrowLeft className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -269,48 +326,28 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
           </div>
         )}
 
-        {/* 2. Three Static Animated KPI Cards (Dashboard Mode Only) */}
+        {/* 2. Quiet Progress Summary Line Above Subjects (Dashboard Mode Only) */}
         {!isSubjectsOnly && (
-        <section className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-          <div
-            style={{ animationDelay: '0ms' }}
-            className="kpi-stat-card flex items-center justify-between rounded-2xl bg-[#0080FF] p-6 text-white shadow-md shadow-blue-500/20"
-          >
-            <div>
-              <div className="font-heading text-4xl font-black">{avgPercent}%</div>
-              <div className="mt-1 text-sm font-bold text-blue-50">متوسط درجاتك</div>
-            </div>
-            <div className="kpi-stat-icon flex h-13 w-13 items-center justify-center rounded-2xl bg-white/20">
-              <Trophy className="h-7 w-7 text-white" />
-            </div>
-          </div>
-
-          <div
-            style={{ animationDelay: '70ms' }}
-            className="kpi-stat-card flex items-center justify-between rounded-2xl bg-[#B5ECFF] p-6 text-slate-900 dark:bg-[#0861C5] dark:text-white"
-          >
-            <div>
-              <div className="font-heading text-4xl font-black">{completedAttempts.length}</div>
-              <div className="mt-1 text-sm font-bold opacity-85">اختبار مكتمل</div>
-            </div>
-            <div className="kpi-stat-icon flex h-13 w-13 items-center justify-center rounded-2xl bg-[#0080FF]/15 text-[#0D549B] dark:bg-white/15 dark:text-white">
-              <CheckCircle2 className="h-7 w-7" />
-            </div>
-          </div>
-
-          <div
-            style={{ animationDelay: '140ms' }}
-            className="kpi-stat-card flex items-center justify-between rounded-2xl bg-[#CBEFD0] p-6 text-slate-900 dark:bg-[#14532D] dark:text-white"
-          >
-            <div>
-              <div className="font-heading text-4xl font-black">{repliedTicketsCount}</div>
-              <div className="mt-1 text-sm font-bold opacity-85">شكوى تم الرد عليها</div>
-            </div>
-            <div className="kpi-stat-icon flex h-13 w-13 items-center justify-center rounded-2xl bg-emerald-700/15 text-emerald-800 dark:bg-white/15 dark:text-emerald-200">
-              <MessageSquare className="h-7 w-7" />
-            </div>
-          </div>
-        </section>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {completedAttempts.length === 0 ? (
+              'لسه مخلصتش أي اختبار'
+            ) : (
+              <>
+                خلصت{' '}
+                <span className="font-bold text-slate-800 dark:text-slate-200">
+                  {formatCompletedExamPhrase(completedAttempts.length)}
+                </span>
+                {avgPercent !== null && (
+                  <>
+                    ، ومتوسط درجاتك{' '}
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                      {avgPercent}%
+                    </span>
+                  </>
+                )}
+              </>
+            )}
+          </p>
         )}
 
         {/* 3. Animated Subject Folder Explorer (Resource-Type Filters Live Inside Each Folder) */}
@@ -464,7 +501,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                             <div
                               className="h-full rounded-full bg-[#0080FF] transition-all duration-300"
-                              style={{ width: `${Math.max(progressPct, 6)}%` }}
+                              style={{ width: `${progressPct}%` }}
                             />
                           </div>
                         </div>
