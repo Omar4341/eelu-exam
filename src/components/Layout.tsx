@@ -915,7 +915,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <div className="flex flex-col space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
                 <span>• حفظ لحظي حتى مع انقطاع النت</span>
                 <span>• معادلات KaTeX وكود برمجي LTR</span>
-                <span>• توزيع درجات متساوٍ ومراجعة</span>
+                <span>• تصحيح فوري ومراجعة بشرح كل سؤال</span>
               </div>
             </div>
           </div>

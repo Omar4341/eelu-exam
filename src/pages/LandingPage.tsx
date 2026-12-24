@@ -306,8 +306,8 @@ export const LandingPage: React.FC<{ hideHero?: boolean }> = ({ hideHero = false
               جاهز تختبر مستواك قبل الميدتيرم والفاينال؟
             </h2>
             <p className="text-base leading-relaxed text-blue-100 sm:text-lg">
-              ادخل بحسابك الآن أو جرّب المنصة فوراً — حل اختبارات البرمجة وقواعد البيانات
-              والرياضيات المتقطعة، وتابع درجاتك خطوة بخطوة.
+              ادخل بحسابك الآن أو جرّب الامتحانات المتاحة كزائر — حل اختبارات موادك مع حفظ تلقائي
+              لإجاباتك، تصحيح فوري وشرح مفصل لكل سؤال، ودعم الترجمة وتصحيح المقالي بالـ AI.
             </p>
             <div className="flex flex-wrap justify-center gap-3 md:justify-start">
               <button
@@ -343,17 +343,17 @@ export const LandingPage: React.FC<{ hideHero?: boolean }> = ({ hideHero = false
             <div className="rounded-xl bg-white p-6 text-slate-900">
               <div className="flex items-center justify-between">
                 <span className="rounded-lg bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
-                  توزيع درجات متساوٍ عادل
+                  تصحيح فوري وشرح كل سؤال
                 </span>
-                <span className="font-mono text-xs font-bold text-[#0080FF]">7.5 / 10.0</span>
+                <span className="font-mono text-xs font-bold text-[#0080FF]">9.5 / 10</span>
               </div>
               <div className="mt-4 space-y-2.5">
                 <div className="h-3 w-3/4 rounded-full bg-blue-100" />
                 <div className="h-3 w-1/2 rounded-full bg-emerald-100" />
                 <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs font-bold">
-                  <div className="rounded-xl bg-[#EEF6FF] p-2.5 text-[#0080FF]">حفظ بدون نت</div>
-                  <div className="rounded-xl bg-[#ECFDF5] p-2.5 text-emerald-700">KaTeX & Code</div>
-                  <div className="rounded-xl bg-[#F0F9FF] p-2.5 text-sky-800">مراجعة فورية</div>
+                  <div className="rounded-xl bg-[#EEF6FF] p-2.5 text-[#0080FF]">حفظ تلقائي</div>
+                  <div className="rounded-xl bg-[#ECFDF5] p-2.5 text-emerald-700">دعم الكود والمعادلات</div>
+                  <div className="rounded-xl bg-[#F0F9FF] p-2.5 text-sky-800">تصحيح بالـ AI</div>
                 </div>
               </div>
             </div>
