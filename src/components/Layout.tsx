@@ -2,26 +2,22 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle,
   Bell,
   BookOpen,
   CheckCheck,
   ClipboardCheck,
   GraduationCap,
   Home,
-  Info,
   LogOut,
-  Megaphone,
   MessageSquare,
   MessageSquareWarning,
-  ShieldAlert,
   ShieldCheck,
   Sparkles,
   User,
-  X,
 } from 'lucide-react';
 import { AcademicBackdrop } from './AcademicBackdrop';
 import { EeluMascotLogo } from './BassthalkArt';
+import { PlatformAnnouncementBar } from './PlatformAnnouncementBar';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
 
@@ -147,6 +143,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
   const profileContainerRef = useRef<HTMLDivElement | null>(null);
   const desktopNavRef = useRef<HTMLElement | null>(null);
+  const topChromeRef = useRef<HTMLDivElement | null>(null);
+  const [topChromeHeight, setTopChromeHeight] = useState(77);
   const [navIndicator, setNavIndicator] = useState<{
     left: number;
     width: number;
@@ -298,7 +296,59 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     });
   };
 
-  if (isExamScreen || isAuthScreen) {
+  const hasActiveAnnouncement =
+    Boolean(announcement) && dismissedAt !== announcement?.updatedAt;
+  const hasActiveUrgent =
+    hasActiveAnnouncement && announcement?.type === 'critical';
+
+  // Measure combined fixed top chrome (announcement bar + navbar) so page content is pushed down cleanly without overlap
+  useLayoutEffect(() => {
+    if (isExamScreen || isAuthScreen) return;
+    const el = topChromeRef.current;
+    if (!el) return;
+
+    const updateHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) setTopChromeHeight(h);
+    };
+
+    updateHeight();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateHeight);
+      observer.observe(el);
+    }
+    window.addEventListener('resize', updateHeight);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateHeight);
+    };
+  }, [
+    hasActiveAnnouncement,
+    announcement?.type,
+    announcement?.title,
+    announcement?.message,
+    isExamScreen,
+    isAuthScreen,
+  ]);
+
+  if (isExamScreen) {
+    return (
+      <div className="min-h-screen">
+        {hasActiveUrgent && announcement && (
+          <PlatformAnnouncementBar
+            announcement={announcement}
+            onDismiss={() => setDismissedAt(announcement.updatedAt)}
+            sticky
+          />
+        )}
+        <main className="min-h-screen">{children}</main>
+      </div>
+    );
+  }
+
+  if (isAuthScreen) {
     return <main className="min-h-screen">{children}</main>;
   }
 
@@ -307,14 +357,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Subtle Animated Academic Knowledge Background */}
       <AcademicBackdrop />
 
-      {/* Fixed Full-Width Frosted Glass Navbar (Calm, Zero-Jitter, Light & Dark) */}
-      <header
-        className={`fixed top-0 right-0 left-0 z-40 border-b backdrop-blur-md transition-shadow duration-300 ${
-          isScrolled
-            ? 'border-[#b9d7ee]/90 bg-[#e6f3fc]/92 shadow-[0_14px_34px_-16px_rgba(14,51,93,0.18)] dark:border-slate-800/90 dark:bg-[#0B1324]/90 dark:shadow-[0_16px_38px_-14px_rgba(0,0,0,0.6)]'
-            : 'border-[#b9d7ee]/70 bg-[#e6f3fc]/86 shadow-[0_4px_20px_-14px_rgba(14,51,93,0.09)] dark:border-slate-800/60 dark:bg-[#0B1324]/84'
-        }`}
-      >
+      {/* Fixed Top Chrome Stack: Platform Announcement Top Bar (all 4 types) + Frosted Glass Navbar below it */}
+      <div ref={topChromeRef} className="fixed top-0 right-0 left-0 z-40 flex flex-col">
+        {hasActiveAnnouncement && announcement && (
+          <PlatformAnnouncementBar
+            announcement={announcement}
+            onDismiss={() => setDismissedAt(announcement.updatedAt)}
+          />
+        )}
+
+        {/* Full-Width Frosted Glass Navbar (Always sits cleanly below any active announcement bar) */}
+        <header
+          className={`w-full border-b backdrop-blur-md transition-shadow duration-300 ${
+            isScrolled
+              ? 'border-[#b9d7ee]/90 bg-[#e6f3fc]/92 shadow-[0_14px_34px_-16px_rgba(14,51,93,0.18)] dark:border-slate-800/90 dark:bg-[#0B1324]/90 dark:shadow-[0_16px_38px_-14px_rgba(0,0,0,0.6)]'
+              : 'border-[#b9d7ee]/70 bg-[#e6f3fc]/86 shadow-[0_4px_20px_-14px_rgba(14,51,93,0.09)] dark:border-slate-800/60 dark:bg-[#0B1324]/84'
+          }`}
+        >
         <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8 md:grid md:grid-cols-[1fr_auto_1fr]">
           {/* Right (RTL Start): Official Mascot Brand Lockup */}
           <div className="flex items-center gap-3 md:justify-self-start">
@@ -592,102 +651,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             )}
           </div>
         </div>
-      </header>
+        </header>
+      </div>
 
-      {/* Constant spacer matching fixed glass navbar height */}
-      <div className="h-[77px]" aria-hidden="true" />
-
-      {/* Editorial Refined Platform Announcement Banner (Visible to Users & Admin) */}
-      {announcement && dismissedAt !== announcement.updatedAt && (() => {
-        const themeMap = {
-          event: {
-            bar: 'bg-emerald-500',
-            glow: 'bg-emerald-500/12',
-            iconBox: 'bg-emerald-500/10 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-400 ring-1 ring-emerald-500/20',
-            badge: 'text-emerald-700 bg-emerald-50 border-emerald-200/80 dark:text-emerald-300 dark:bg-emerald-500/10 dark:border-emerald-500/25',
-            badgeText: 'حدث بالمنصة',
-            dot: 'bg-emerald-500',
-            Icon: Megaphone,
-          },
-          info: {
-            bar: 'bg-[#0080FF]',
-            glow: 'bg-[#0080FF]/12',
-            iconBox: 'bg-blue-500/10 text-[#0080FF] dark:bg-sky-400/10 dark:text-sky-400 ring-1 ring-blue-500/20',
-            badge: 'text-[#0066CC] bg-blue-50 border-blue-200/80 dark:text-sky-300 dark:bg-sky-500/10 dark:border-sky-500/25',
-            badgeText: 'تنويه هام',
-            dot: 'bg-[#0080FF]',
-            Icon: Info,
-          },
-          warning: {
-            bar: 'bg-amber-500',
-            glow: 'bg-amber-500/12',
-            iconBox: 'bg-amber-500/10 text-amber-600 dark:bg-amber-400/10 dark:text-amber-400 ring-1 ring-amber-500/20',
-            badge: 'text-amber-800 bg-amber-50 border-amber-200/80 dark:text-amber-300 dark:bg-amber-500/10 dark:border-amber-500/25',
-            badgeText: 'تحذير',
-            dot: 'bg-amber-500',
-            Icon: AlertTriangle,
-          },
-          critical: {
-            bar: 'bg-rose-500',
-            glow: 'bg-rose-500/12',
-            iconBox: 'bg-rose-500/10 text-rose-600 dark:bg-rose-400/10 dark:text-rose-400 ring-1 ring-rose-500/20',
-            badge: 'text-rose-700 bg-rose-50 border-rose-200/80 dark:text-rose-300 dark:bg-rose-500/10 dark:border-rose-500/25',
-            badgeText: 'تنبيه عاجل',
-            dot: 'bg-rose-500',
-            Icon: ShieldAlert,
-          },
-        }[announcement.type];
-        const BannerIcon = themeMap.Icon;
-
-        return (
-          <div className="announcement-banner-enter mx-auto w-full max-w-6xl px-4 pt-3 sm:px-6">
-            <div className="relative flex items-center justify-between gap-4 overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 py-3.5 pr-5 pl-4 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.12)] backdrop-blur-md dark:border-slate-800 dark:bg-[#0F172A]/95 dark:shadow-[0_16px_36px_-12px_rgba(0,0,0,0.45)]">
-              {/* Refined Right Vertical Accent Hairline */}
-              <div className={`absolute top-0 right-0 bottom-0 w-1 ${themeMap.bar}`} />
-              {/* Subtle Ambient Corner Glow */}
-              <div
-                className={`pointer-events-none absolute -top-12 right-4 h-28 w-28 rounded-full blur-2xl ${themeMap.glow}`}
-              />
-
-              <div className="relative z-10 flex min-w-0 flex-1 items-center gap-3.5">
-                <div
-                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${themeMap.iconBox}`}
-                >
-                  <BannerIcon className="h-[18px] w-[18px]" />
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${themeMap.badge}`}
-                    >
-                      <span className={`h-1.5 w-1.5 animate-pulse rounded-full ${themeMap.dot}`} />
-                      {themeMap.badgeText}
-                    </span>
-                    <span className="font-heading text-sm font-bold tracking-tight text-slate-900 dark:text-slate-50">
-                      {announcement.title}
-                    </span>
-                  </div>
-                  {announcement.message && (
-                    <p className="mt-0.5 truncate text-xs text-slate-600 sm:text-[13px] dark:text-slate-400">
-                      {announcement.message}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setDismissedAt(announcement.updatedAt)}
-                aria-label="إغلاق التنبيه"
-                className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        );
-      })()}
+      {/* Dynamic spacer matching exact fixed top chrome height (announcement bar + navbar) */}
+      <div style={{ height: `${topChromeHeight}px` }} aria-hidden="true" />
 
       {/* Main Content (Smooth Route Entrance) */}
       <main className="relative z-10 flex-1">
