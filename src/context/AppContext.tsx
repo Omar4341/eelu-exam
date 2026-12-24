@@ -31,6 +31,8 @@ import {
   type SetTicketStatusResult,
   type TicketListItem,
 } from '../services/ticketService';
+import { socService } from '../services/socService';
+import type { SocEventAction } from '../types/soc';
 import type {
   AnswerPayload,
   AppNotification,
@@ -316,6 +318,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       summary,
       createdAt: new Date().toISOString(),
     };
+
+    const socAction: SocEventAction =
+      action === 'ATTEMPT_SUBMITTED' ? 'exam_submit' : 'admin_action';
+    void socService.recordEvent({
+      user_id: actor?.userId ?? null,
+      actor_name: actor?.fullName ?? 'النظام',
+      actor_email: actor?.email ?? null,
+      action: socAction,
+      result: 'success',
+      severity: 'low',
+      summary,
+      metadata: { legacy_action: action, target_type: targetType, target_id: targetId },
+    });
+
     return [entry, ...prev.auditLogs];
   };
 
@@ -358,7 +374,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signInAsDemo = useCallback(
     (userId: string) => {
+      const targetUser = stateRef.current.users.find((u) => u.userId === userId);
       commitState((prev) => ({ ...prev, currentUserId: userId }));
+      if (targetUser) {
+        void socService.recordEvent({
+          user_id: targetUser.userId,
+          actor_name: targetUser.fullName,
+          actor_email: targetUser.email,
+          action: 'login_success',
+          result: 'success',
+          severity: 'low',
+          summary: `تسجيل دخول (${targetUser.role === 'admin' ? 'أدمن' : 'طالب'}): ${targetUser.fullName}`,
+          metadata: { role: targetUser.role },
+        });
+      }
     },
     [commitState]
   );
@@ -366,9 +395,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const signInWithEmail = useCallback(
     (email: string, fullName?: string, yearId?: number | null) => {
       const normalized = email.trim().toLowerCase();
+      let signedUser: UserProfile | null = null;
       commitState((prev) => {
         const existing = prev.users.find((u) => u.email.toLowerCase() === normalized);
         if (existing) {
+          signedUser = existing;
           return { ...prev, currentUserId: existing.userId };
         }
         const newUser: UserProfile = {
@@ -379,12 +410,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           academicYearId: yearId ?? null,
           createdAt: new Date().toISOString(),
         };
+        signedUser = newUser;
         return {
           ...prev,
           users: [...prev.users, newUser],
           currentUserId: newUser.userId,
         };
       });
+      if (signedUser) {
+        const u = signedUser as UserProfile;
+        void socService.recordEvent({
+          user_id: u.userId,
+          actor_name: u.fullName,
+          actor_email: u.email,
+          action: 'login_success',
+          result: 'success',
+          severity: 'low',
+          summary: `تسجيل دخول بالبريد الإلكتروني: ${u.fullName}`,
+          metadata: { role: u.role },
+        });
+      }
     },
     [commitState]
   );
@@ -467,6 +512,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       if (isGuestActor && !exam.allowGuest) {
+        void socService.recordEvent({
+          user_id: null,
+          actor_name: 'زائر',
+          action: 'permission_denied',
+          result: 'blocked',
+          severity: 'medium',
+          summary: `منع زائر من بدء اختبار مقفول: ${exam.title}`,
+          metadata: { exam_id: exam.id },
+        });
         return {
           error:
             'GUEST_LOCKED:هذا الامتحان متاح للطلاب المسجلين فقط. سجّل دخولك أو أنشئ حسابك لبدء الامتحان.',
@@ -565,6 +619,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? [newAttempt, ...prev.attempts.filter((a) => a.userId !== GUEST_USER_ID)]
           : [newAttempt, ...prev.attempts],
       }));
+
+      void socService.recordEvent({
+        user_id: actor?.userId ?? null,
+        actor_name: actor?.fullName ?? 'زائر',
+        actor_email: actor?.email ?? null,
+        action: 'exam_start',
+        result: 'success',
+        severity: 'low',
+        summary: `بدء محاولة #${newAttempt.attemptNumber} في اختبار «${exam.title}»`,
+        metadata: { exam_id: exam.id, attempt_id: newAttempt.id, guest: isGuestActor },
+      });
 
       return { attempt: newAttempt };
     },
