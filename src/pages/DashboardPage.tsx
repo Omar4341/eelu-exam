@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -128,9 +128,34 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
     searchQuery,
   } = useApp();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [showAllActive, setShowAllActive] = useState(false);
-  // Guests pick their Academic Year folder first (null = show 4 Year Folders); Admins can filter years
-  const [guestSelectedYear, setGuestSelectedYear] = useState<number | null>(null);
+
+  const parseYearParam = (raw: string | null): number | null => {
+    const n = Number(raw);
+    return Number.isInteger(n) && ACADEMIC_YEARS.some((y) => y.id === n) ? n : null;
+  };
+
+  // Guests pick their Academic Year folder first (or jump directly via /subjects?year=X)
+  const [guestSelectedYear, setGuestSelectedYearState] = useState<number | null>(() =>
+    parseYearParam(searchParams.get('year'))
+  );
+
+  useEffect(() => {
+    if (!isGuest) return;
+    const fromUrl = parseYearParam(searchParams.get('year'));
+    setGuestSelectedYearState(fromUrl);
+  }, [isGuest, searchParams]);
+
+  const setGuestSelectedYear = (yr: number | null) => {
+    setGuestSelectedYearState(yr);
+    if (yr === null) {
+      setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ year: String(yr) }, { replace: true });
+    }
+  };
+
   const [adminYearFilter, setAdminYearFilter] = useState<number>(
     currentUser?.academicYearId ?? 2
   );

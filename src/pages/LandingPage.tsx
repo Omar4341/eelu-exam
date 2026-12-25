@@ -1,24 +1,45 @@
 import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
-  BentoDiscussionCapArt,
-  BentoExamsLibraryArt,
-  BentoSelectYearArt,
-  BentoStudentDeskArt,
-  EtqanDrawnWordmark,
-  HeroIllustrationScene,
-  SubjectPickerArt,
-} from '../components/BassthalkArt';
+  ArrowLeft,
+  CheckCircle2,
+  Code2,
+  Globe,
+  GraduationCap,
+  Lock,
+  Save,
+  Sparkles,
+} from 'lucide-react';
+import { EtqanDrawnWordmark } from '../components/BassthalkArt';
 import { useApp } from '../context/AppContext';
+import { ACADEMIC_YEARS } from '../data/seedData';
+import { TEAM_NAME } from '../data/teamData';
 
-export const LandingPage: React.FC<{ hideHero?: boolean }> = ({ hideHero = false }) => {
-  const { currentUser, signInAsDemo } = useApp();
-  const navigate = useNavigate();
+const YEAR_CARD_ACCENTS: Record<number, { gradient: string; tab: string }> = {
+  1: {
+    gradient: 'from-[#062554] via-[#0B4B9E] to-[#0080FF]',
+    tab: 'bg-[#0B4B9E]',
+  },
+  2: {
+    gradient: 'from-[#171E54] via-[#2D3A8C] to-[#4F46E5]',
+    tab: 'bg-[#2D3A8C]',
+  },
+  3: {
+    gradient: 'from-[#0B2D48] via-[#0F5278] to-[#0284C7]',
+    tab: 'bg-[#0F5278]',
+  },
+  4: {
+    gradient: 'from-[#063A32] via-[#0B6656] to-[#0FA968]',
+    tab: 'bg-[#0B6656]',
+  },
+};
+
+export const LandingPage: React.FC = () => {
+  const { currentUser, folders, exams } = useApp();
 
   return (
-    <div className={hideHero ? 'space-y-16 pt-8 sm:pt-10' : 'space-y-16'}>
-      {/* 1. Contained Rounded Royal-Blue Hero Card (Hidden on /welcome "عن المنصة") */}
-      {!hideHero && (
+    <div className="space-y-14">
+      {/* 1. Contained Rounded Royal-Blue Hero Card */}
       <section className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 sm:pt-8">
         <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-bl from-[#062454] via-[#0B4696] to-[#0073E6] px-6 py-10 text-white shadow-[0_24px_60px_-20px_rgba(6,36,84,0.45)] sm:px-10 sm:py-12 lg:px-14 lg:py-14 dark:from-[#061836] dark:via-[#0A316B] dark:to-[#0852A8] dark:shadow-[0_28px_64px_-18px_rgba(0,0,0,0.65)]">
           {/* Soft Ambient Glow */}
@@ -46,8 +67,8 @@ export const LandingPage: React.FC<{ hideHero?: boolean }> = ({ hideHero = false
               </h1>
 
               <p className="hero-enter-3 mx-auto mt-4 max-w-xl text-sm leading-relaxed font-semibold text-blue-100/90 sm:text-lg lg:mx-0">
-                تجميع شامل للامتحانات السابقة والكويزات والاسايمنتات الحالية — ذاكر موادك، حل
-                امتحانات السنين، وراجع درجاتك فوراً مع حفظ تلقائي للإجابات حتى لو النت قطع.
+                تجميع شامل للامتحانات السابقة والكويزات والملخصات — اختار فرقتك، جرّب الامتحانات
+                المتاحة فوراً، وراجع درجاتك وشرح كل سؤال بسهولة.
               </p>
 
               <div className="hero-enter-3 mt-7 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
@@ -66,12 +87,12 @@ export const LandingPage: React.FC<{ hideHero?: boolean }> = ({ hideHero = false
                     >
                       ابدأ رحلتك الآن
                     </Link>
-                    <Link
-                      to="/subjects"
+                    <a
+                      href="#guest-years"
                       className="touch-target inline-flex items-center justify-center rounded-xl border border-white/55 bg-white/5 px-6 py-3 font-heading text-sm font-bold text-white backdrop-blur-xs transition hover:border-white hover:bg-white/15 sm:text-base"
                     >
                       تصفح وجرّب الامتحانات كزائر
-                    </Link>
+                    </a>
                   </>
                 )}
               </div>
@@ -112,193 +133,158 @@ export const LandingPage: React.FC<{ hideHero?: boolean }> = ({ hideHero = false
           </div>
         </div>
       </section>
-      )}
 
-      {/* 2. "إزاي المنصة بتشتغل؟" — Exact 5-Card Bento Grid from Bassthalk Screenshot */}
-      <section className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="mb-10 text-center md:text-right">
-          <h2 className="font-heading text-3xl leading-[1.55] font-black text-slate-900 sm:text-5xl dark:text-white">
-            إزاي{' '}
-            <span className="relative mx-2.5 inline-block px-6 py-2 align-middle sm:mx-3.5 sm:px-7 sm:py-2.5">
-              <span
-                dir="ltr"
-                className="relative z-10 inline-block bg-gradient-to-l from-[#0EA5E9] via-[#0077ED] to-[#0855B8] bg-clip-text font-brand text-[1.04em] font-black tracking-tight text-transparent drop-shadow-[0_2px_8px_rgba(0,119,237,0.18)] dark:from-[#7DD3FC] dark:via-[#38BDF8] dark:to-[#0EA5E9] dark:drop-shadow-[0_2px_10px_rgba(56,189,248,0.28)]"
-              >
-                ETQAN
-              </span>
-              <svg
-                viewBox="0 0 320 116"
-                fill="none"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-                className="pointer-events-none absolute -inset-x-3 -inset-y-2 h-[calc(100%+16px)] w-[calc(100%+24px)] overflow-visible"
-              >
-                {/* Primary hand-drawn marker loop with realistic overshoot */}
-                <path
-                  d="M 56 23 C 122 4, 248 7, 295 30 C 322 46, 314 87, 260 99 C 188 114, 64 111, 21 86 C -7 69, 5 26, 76 14 C 128 6, 184 7, 234 14"
-                  pathLength={100}
-                  strokeWidth="4.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="brand-circle-path stroke-[#F59E0B] dark:stroke-[#FACC15]"
-                />
-                {/* Second sketchy scribble pass for natural hand-circled feel */}
-                <path
-                  d="M 248 18 C 304 33, 317 73, 273 94 C 209 116, 76 113, 17 89 C -6 74, 8 37, 58 20 C 106 5, 176 5, 240 12"
-                  pathLength={100}
-                  strokeWidth="2.3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeOpacity="0.72"
-                  className="brand-circle-scribble stroke-[#F59E0B] dark:stroke-[#FDE047]"
-                />
-              </svg>
-            </span>{' '}
-            بتشتغل؟
-          </h2>
-          <p className="mx-auto mt-3 max-w-lg text-base font-medium text-slate-600 sm:text-lg md:mx-0 dark:text-slate-300">
-            كل خطوة في المنصة معمولة علشان تخلّي رحلتك الدراسية والامتحانية أسهل وأوضح:
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          {/* Card 1: Vibrant Dodger Blue (#0080FF) + Select Year/Subject Vector */}
-          <div className="relative grid min-h-[290px] grid-cols-1 overflow-hidden rounded-3xl bg-[#0080FF] text-white shadow-sm sm:grid-cols-[1.08fr_0.92fr]">
-            <div className="flex flex-col justify-start gap-3.5 p-7 sm:p-8">
-              <div className="font-heading text-5xl leading-none font-black">1</div>
-              <div className="space-y-2.5">
-                <h3 className="font-heading text-xl leading-snug font-black sm:text-[23px]">
-                  اختار فرقتك ومادتك
-                </h3>
-                <p className="text-[15px] leading-relaxed font-medium text-blue-50/95 sm:text-[15.5px]">
-                  أول حاجة، بتختار فرقتك الدراسية (الأولى حتى الرابعة) وبعدين بتفتح المادة اللي
-                  عايز تذاكرها أو تمتحن فيها.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-center p-4 sm:items-end sm:p-5">
-              <BentoSelectYearArt />
-            </div>
-          </div>
-
-          {/* Card 2: Soft Sky Blue (#B5ECFF) + Exams & Optional Summaries/Videos Vector */}
-          <div className="relative grid min-h-[290px] grid-cols-1 overflow-hidden rounded-3xl bg-[#B5ECFF] text-slate-900 shadow-sm sm:grid-cols-[1.08fr_0.92fr] dark:bg-[#0861C5] dark:text-white">
-            <div className="flex flex-col justify-start gap-3.5 p-7 sm:p-8">
-              <div className="font-heading text-5xl leading-none font-black">2</div>
-              <div className="space-y-2.5">
-                <h3 className="font-heading text-xl leading-snug font-black sm:text-[23px]">
-                  شوف الامتحانات والفيديوهات والملخصات
-                </h3>
-                <p className="text-[15px] leading-relaxed font-medium opacity-90 sm:text-[15.5px]">
-                  هتلاقي داخل كل مادة الامتحانات السابقة والكويزات المرتبة، ولو متاح للمادة
-                  فيديوهات شرح أو ملخصات PDF هتلاقيها جاهزة جواها.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-center p-4 sm:items-end sm:p-5">
-              <BentoExamsLibraryArt />
-            </div>
-          </div>
-
-          {/* Card 3: Vivid Turquoise Aqua (#4EE6DF) — Merged Instant Auto-Grading + AI Essay & Features */}
-          <div className="relative grid min-h-[290px] grid-cols-1 overflow-hidden rounded-3xl bg-[#4EE6DF] text-slate-950 shadow-sm sm:grid-cols-[1.08fr_0.92fr] dark:bg-[#0E7490] dark:text-white">
-            <div className="flex flex-col justify-start gap-3.5 p-7 sm:p-8">
-              <div className="font-heading text-5xl leading-none font-black">3</div>
-              <div className="space-y-2.5">
-                <h3 className="font-heading text-xl leading-snug font-black sm:text-[23px]">
-                  افتح الامتحان وتصحيح تلقائي فوري بالـ AI
-                </h3>
-                <p className="text-[15px] leading-relaxed font-medium opacity-90 sm:text-[15.5px]">
-                  حل أسئلة الاختيار، الكود، المعادلات، التوصيل، والمقالي المدعوم بتصحيح الذكاء
-                  الاصطناعي (AI) — وبتعرف الإجابة الصحيحة وشرحها وترجمتها فوراً مع حفظ تلقائي!
-                </p>
-              </div>
-            </div>
-            <div className="flex items-end justify-center pt-4 sm:justify-end">
-              <BentoStudentDeskArt />
-            </div>
-          </div>
-
-          {/* Card 4: Soft Seafoam Mint (#D2F2DF) — Platform Admin Support */}
-          <div className="relative grid min-h-[290px] grid-cols-1 overflow-hidden rounded-3xl bg-[#D2F2DF] text-slate-900 shadow-sm sm:grid-cols-[1.08fr_0.92fr] dark:bg-[#134E4A] dark:text-white">
-            <div className="flex flex-col justify-start gap-3.5 p-7 sm:p-8">
-              <div className="font-heading text-5xl leading-none font-black">4</div>
-              <div className="space-y-2.5">
-                <h3 className="font-heading text-xl leading-snug font-black sm:text-[23px]">
-                  تواصل مع أدمن المنصة
-                </h3>
-                <p className="text-[15px] leading-relaxed font-medium opacity-90 sm:text-[15.5px]">
-                  لو واجهتك أي مشكلة تقنية أو استفسار في المنصة، ابعتلنا في نظام التذاكر وهنحلها
-                  في أقرب وقت وهيوصلك إشعار فوري بالرد.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-center p-4 sm:items-end sm:p-5">
-              <BentoDiscussionCapArt />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. "مواد مختارة ومنظمة مخصوص ليك" + SubjectPickerArt + Vivid Blue Bassthalk Subject Cards */}
-      <section className="mx-auto max-w-6xl space-y-10 px-4 sm:px-6">
-        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-2">
-          <div className="space-y-4 text-center lg:text-right">
-            <h2 className="font-heading text-3xl leading-tight font-black text-slate-900 sm:text-5xl dark:text-white">
-              مواد دراسية منظمة
-              <br />
-              مخصوص ليك
+      {/* 2. Live 4-Year Quick Explorer — Immediate Action for Guests (Unique to Home) */}
+      <section id="guest-years" className="mx-auto max-w-6xl scroll-mt-24 space-y-6 px-4 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
+              اختار فرقتك وابدأ المعاينة فوراً
             </h2>
-            <p className="mx-auto max-w-md text-base leading-relaxed text-slate-600 sm:text-lg lg:mx-0 dark:text-slate-300">
-              ريحنا دماغك وجمعنا لك كل مواد فرقتك، امتحانات السنين، والملخصات في مكان واحد مرتب
-              يساعدك تذاكر بتركيز!
+            <p className="mt-1 text-sm font-medium text-slate-600 dark:text-slate-300">
+              افتح مجلد فرقتك لاستكشاف المواد والامتحانات المفتوحة للزوار بدون تسجيل دخول.
             </p>
           </div>
-          <SubjectPickerArt />
+          <Link
+            to="/welcome"
+            className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0080FF] hover:underline dark:text-[#83E2FF]"
+          >
+            <span>إزاي المنصة بتشتغل وفريق التطوير</span>
+            <ArrowLeft className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {ACADEMIC_YEARS.map((yr) => {
+            const yearRootFolders = folders.filter(
+              (f) => !f.isArchived && !f.parentId && f.academicYearId === yr.id
+            );
+            const guestAllowedFolders = yearRootFolders.filter((f) => Boolean(f.allowGuest));
+            const guestAllowedExams = exams.filter((e) => {
+              if (!e.isPublished || !e.allowGuest) return false;
+              const fld = folders.find((f) => f.id === e.folderId);
+              return fld?.academicYearId === yr.id;
+            });
+            const yTheme = YEAR_CARD_ACCENTS[yr.id] ?? YEAR_CARD_ACCENTS[1];
+
+            return (
+              <Link
+                key={yr.id}
+                to={`/subjects?year=${yr.id}`}
+                className="group relative flex flex-col pt-2.5 text-right focus:outline-none"
+              >
+                <div
+                  aria-hidden="true"
+                  className={`mr-5 h-3 w-24 rounded-t-xl ${yTheme.tab} opacity-85 transition-opacity group-hover:opacity-100`}
+                />
+                <div className="etqan-folder-card flex flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl border border-slate-200/90 bg-white shadow-[0_10px_28px_-14px_rgba(14,51,93,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-[#0080FF] dark:border-slate-800 dark:bg-[#0E1627] dark:shadow-[0_14px_34px_-16px_rgba(0,0,0,0.5)]">
+                  <div
+                    className={`relative flex h-32 w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-bl ${yTheme.gradient} p-4 text-white`}
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 opacity-[0.12]"
+                      style={{
+                        backgroundImage:
+                          'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.85) 1px, transparent 0)',
+                        backgroundSize: '18px 18px',
+                      }}
+                    />
+                    <div className="relative z-10 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/25 bg-white/15 shadow-lg backdrop-blur-md transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-105">
+                      <GraduationCap className="h-6 w-6 text-white" />
+                    </div>
+                    <span className="relative z-10 mt-2 rounded-full bg-white/15 px-3 py-0.5 font-mono text-[11px] font-black text-white backdrop-blur-xs">
+                      YEAR {yr.id}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-1 flex-col justify-between p-4.5">
+                    <div>
+                      <h3 className="font-heading text-lg font-black text-slate-900 transition-colors group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
+                        {yr.nameAr}
+                      </h3>
+                      <p className="mt-1 text-xs font-bold text-slate-500 dark:text-slate-400">
+                        {yearRootFolders.length === 0
+                          ? 'تصفح مواد الفرقة'
+                          : `${yearRootFolders.length} مادة دراسية`}
+                      </p>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800/90">
+                      {guestAllowedFolders.length > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          <Globe className="h-3 w-3" />
+                          <span>
+                            {guestAllowedFolders.length} متاحة
+                            {guestAllowedExams.length > 0
+                              ? ` · ${guestAllowedExams.length} اختبار`
+                              : ''}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          <Lock className="h-3 w-3" />
+                          <span>للمسجلين فقط</span>
+                        </span>
+                      )}
+
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-1 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-blue-950/60 dark:text-sky-400 dark:group-hover:bg-[#0080FF] dark:group-hover:text-white">
+                        <ArrowLeft className="h-4 w-4" />
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </Link>
+            );
+          })}
         </div>
       </section>
 
-      {/* 4. Actionable Guest Quick-Try Watermark Banner */}
+      {/* 3. Concise 3-Pillar Feature Strip (Distinct from About Page's 4-Step Guide) */}
       <section className="mx-auto max-w-6xl px-4 sm:px-6">
-        <HeroIllustrationScene variant="watermark">
-          <div className="mx-auto flex max-w-3xl flex-col items-center space-y-5 text-center">
-            <div className="inline-flex flex-wrap items-center justify-center gap-2">
-              <span className="rounded-full bg-white/85 px-3.5 py-1 text-xs font-extrabold text-[#0080FF] shadow-xs dark:bg-slate-900/80 dark:text-[#48CFFF]">
-                بدون تسجيل دخول
-              </span>
-              <span className="rounded-full bg-white/85 px-3.5 py-1 text-xs font-extrabold text-emerald-700 shadow-xs dark:bg-slate-900/80 dark:text-[#4BF7A1]">
-                تصحيح فوري وترجمة ذكية
-              </span>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200/85 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#0E1627]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] dark:bg-sky-950/70 dark:text-sky-400">
+              <Save className="h-5 w-5" />
             </div>
-
-            <h2 className="font-heading text-2xl leading-tight font-black text-slate-900 sm:text-3xl dark:text-white">
-              جرّب تجربة الامتحان بنفسك دلوقتي — حتى كزائر!
-            </h2>
-
-            <p className="max-w-xl text-sm leading-relaxed font-medium text-slate-700 sm:text-base dark:text-slate-200">
-              افتح أي مادة وجرّب نظام الامتحانات والتصحيح الفوري وترجمة الأسئلة والشرح، أو اعمل
-              حساب مجاني عشان تحفظ درجاتك وتقدمك على طول.
+            <h3 className="mt-3.5 font-heading text-base font-black text-slate-900 dark:text-white">
+              حفظ تلقائي لحظي
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed font-medium text-slate-600 dark:text-slate-300">
+              إجاباتك محفوظة باستمرار أثناء الحل؛ حتى لو النت فصل أو أغلقت الصفحة ترجع تكمل من نفس
+              السؤال.
             </p>
-
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-              <Link
-                to="/subjects"
-                className="touch-target inline-flex items-center justify-center rounded-2xl bg-[#0080FF] px-7 py-3.5 font-heading text-sm font-extrabold text-white shadow-lg shadow-blue-600/25 transition hover:-translate-y-0.5 hover:bg-[#0861C5]"
-              >
-                جرّب امتحان كزائر الآن
-              </Link>
-              <Link
-                to="/register"
-                className="touch-target inline-flex items-center justify-center rounded-2xl border-2 border-[#0E335D]/20 bg-white/90 px-6 py-3 font-heading text-sm font-extrabold text-[#0E335D] backdrop-blur-xs transition hover:-translate-y-0.5 hover:bg-white dark:border-white/20 dark:bg-slate-900/80 dark:text-white dark:hover:bg-slate-900"
-              >
-                إنشاء حساب مجاني
-              </Link>
-            </div>
           </div>
-        </HeroIllustrationScene>
+
+          <div className="rounded-2xl border border-slate-200/85 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#0E1627]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400">
+              <CheckCircle2 className="h-5 w-5" />
+            </div>
+            <h3 className="mt-3.5 font-heading text-base font-black text-slate-900 dark:text-white">
+              تصحيح فوري وشرح مفصل
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed font-medium text-slate-600 dark:text-slate-300">
+              اعرف نتيجتك وتفسير كل سؤال فوراً مع دعم الترجمة الذكية وتصحيح الأسئلة المقالية بالـ
+              AI.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200/85 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#0E1627]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
+              <Code2 className="h-5 w-5" />
+            </div>
+            <h3 className="mt-3.5 font-heading text-base font-black text-slate-900 dark:text-white">
+              دعم الأكواد والمعادلات
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed font-medium text-slate-600 dark:text-slate-300">
+              عرض واضح لأكواد البرمجة من اليسار لليمين ومعادلات الرياضيات عبر KaTeX على الموبايل
+              والديسكتوب.
+            </p>
+          </div>
+        </div>
       </section>
 
-      {/* 5. Deep Royal Blue Bottom CTA Section (#013399 bg-mediumBlue) */}
+      {/* 4. Deep Royal Blue Bottom CTA Section */}
       <section className="bg-[#013399] text-white">
         <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-8 px-6 py-14 md:grid-cols-2">
           <div className="space-y-5 text-center md:text-right">
@@ -306,30 +292,36 @@ export const LandingPage: React.FC<{ hideHero?: boolean }> = ({ hideHero = false
               جاهز تختبر مستواك قبل الميدتيرم والفاينال؟
             </h2>
             <p className="text-base leading-relaxed text-blue-100 sm:text-lg">
-              ادخل بحسابك الآن أو جرّب الامتحانات المتاحة كزائر — حل اختبارات موادك مع حفظ تلقائي
-              لإجاباتك، تصحيح فوري وشرح مفصل لكل سؤال، ودعم الترجمة وتصحيح المقالي بالـ AI.
+              سجّل بحسابك المجاني في ثواني لفتح كل مواد فرقتك، حفظ درجاتك وتقدمك، والتواصل المباشر
+              مع الدعم الفني في أي وقت.
             </p>
             <div className="flex flex-wrap justify-center gap-3 md:justify-start">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!currentUser) signInAsDemo('stu-ahmed-1');
-                  navigate('/');
-                }}
-                className="touch-target rounded-xl bg-[#48B856] px-8 py-3 font-heading text-base font-extrabold text-white transition hover:bg-[#3AA047]"
+              <Link
+                to="/register"
+                className="touch-target inline-flex items-center justify-center rounded-xl bg-[#48B856] px-8 py-3 font-heading text-base font-extrabold text-white transition hover:bg-[#3AA047]"
               >
-                ابدأ رحلتك الآن
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  signInAsDemo('admin-omar-1');
-                  navigate('/admin');
-                }}
-                className="touch-target rounded-xl border-2 border-[#4BF7A1] px-6 py-3 font-heading text-sm font-extrabold text-[#4BF7A1] transition hover:bg-[#4BF7A1] hover:text-[#0E335D]"
+                إنشاء حساب مجاني
+              </Link>
+              <Link
+                to="/login"
+                className="touch-target inline-flex items-center justify-center rounded-xl border-2 border-[#4BF7A1] px-6 py-3 font-heading text-sm font-extrabold text-[#4BF7A1] transition hover:bg-[#4BF7A1] hover:text-[#0E335D]"
               >
-                معاينة لوحة المدرّس (الأدمن)
-              </button>
+                تسجيل الدخول
+              </Link>
+            </div>
+            <div className="pt-1">
+              <Link
+                to="/welcome#team-ao-nexus"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-200/90 transition hover:text-white"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#FACC15]" />
+                <span>
+                  تعرّف على طريقة عمل المنصة وفريق التطوير{' '}
+                  <span dir="ltr" className="font-extrabold text-white">
+                    {TEAM_NAME}
+                  </span>
+                </span>
+              </Link>
             </div>
           </div>
 

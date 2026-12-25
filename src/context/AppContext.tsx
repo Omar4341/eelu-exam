@@ -80,7 +80,7 @@ export const GUEST_USER_ID = 'guest';
 
 function createSeedState(): PersistedState {
   return {
-    currentUserId: 'stu-ahmed-1',
+    currentUserId: null,
     darkMode: false,
     announcement: null,
     users: SEED_USERS,
@@ -2222,8 +2222,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [commitState]);
 
   const resetDemoData = useCallback(() => {
+    const keepUserId = stateRef.current.currentUserId;
     localStorage.removeItem(STORAGE_KEY);
-    const fresh = createSeedState();
+    const fresh: PersistedState = {
+      ...createSeedState(),
+      currentUserId: keepUserId,
+    };
     stateRef.current = fresh;
     setStateRaw(fresh);
   }, []);

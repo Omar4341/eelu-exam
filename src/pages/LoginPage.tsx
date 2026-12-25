@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -42,6 +42,11 @@ export const LoginPage: React.FC = () => {
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const showDevDemoShortcuts = !isSupabaseConfigured && import.meta.env.DEV;
+
+  // Already signed in with an academic year: go straight to dashboard
+  if (currentUser && currentUser.academicYearId) {
+    return <Navigate to="/" replace />;
+  }
 
   // First-time onboarding: pick academic year if user signed in without one
   if (currentUser && !currentUser.academicYearId) {

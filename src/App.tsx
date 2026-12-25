@@ -4,6 +4,7 @@ import { AdminMfaGate } from './components/auth/AdminMfaGate';
 import { Layout } from './components/Layout';
 import { SiteEntrySplash } from './components/SiteEntrySplash';
 import { AppProvider, useApp } from './context/AppContext';
+import { AboutPage } from './pages/AboutPage';
 import { AccountPage } from './pages/AccountPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ExamSessionPage } from './pages/ExamSessionPage';
@@ -20,10 +21,20 @@ const AdminPage = lazy(() =>
 );
 
 const ScrollToTop: React.FC = () => {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   useEffect(() => {
+    if (hash) {
+      const targetId = hash.slice(1);
+      const raf = window.requestAnimationFrame(() => {
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
-  }, [pathname]);
+  }, [pathname, hash]);
   return null;
 };
 
@@ -71,7 +82,7 @@ const AppRoutes: React.FC = () => {
     <Layout>
       <Routes>
         <Route path="/" element={currentUser ? <DashboardPage mode="dashboard" /> : <LandingPage />} />
-        <Route path="/welcome" element={<LandingPage hideHero />} />
+        <Route path="/welcome" element={<AboutPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<LoginPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />

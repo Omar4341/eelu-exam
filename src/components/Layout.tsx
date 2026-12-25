@@ -21,6 +21,7 @@ import { EtqanMascotLogo } from './BassthalkArt';
 import { PlatformAnnouncementBar } from './PlatformAnnouncementBar';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
+import { TEAM_MEMBERS, TEAM_NAME } from '../data/teamData';
 
 const UserCircleAvatar: React.FC<{
   role: 'student' | 'admin';
@@ -858,66 +859,117 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* Clean Footer */}
       <footer className="relative z-10 mt-16 border-t border-[#b2d2ec] bg-[#cde5f7] px-6 pt-12 pb-24 md:px-14 md:pb-12 dark:border-slate-800 dark:bg-[#0D1526]">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-10 md:flex-row md:items-center">
-          <div className="space-y-4 md:w-1/2">
-            <EtqanMascotLogo theme="on-light" size="lg" />
-            <p className="max-w-md text-sm leading-relaxed font-medium text-[#013399] dark:text-[#B5ECFF]">
-              تم صنع هذه المنصة بهدف تهيئة الطلاب للمذاكرة المنظمة والامتحانات التفاعلية
-              مع حفظ تلقائي للإجابات وتصحيح فوري عادل.
-            </p>
-            <div className="text-xs font-extrabold text-slate-900 dark:text-slate-200">
-              جميع الحقوق محفوظة © 2026 — إتقان (ETQAN)
+        <div className="mx-auto max-w-6xl">
+          <div className="flex flex-col items-start justify-between gap-10 md:flex-row md:items-center">
+            <div className="space-y-4 md:w-1/2">
+              <EtqanMascotLogo theme="on-light" size="lg" />
+              <p className="max-w-md text-sm leading-relaxed font-medium text-[#013399] dark:text-[#B5ECFF]">
+                تم صنع هذه المنصة بهدف تهيئة الطلاب للمذاكرة المنظمة والامتحانات التفاعلية
+                مع حفظ تلقائي للإجابات وتصحيح فوري عادل.
+              </p>
+              <div className="text-xs font-extrabold text-slate-900 dark:text-slate-200">
+                جميع الحقوق محفوظة © 2026 — إتقان (ETQAN)
+              </div>
+            </div>
+
+            <div className="grid w-full grid-cols-2 gap-8 sm:grid-cols-3 md:w-1/2">
+              <div className="space-y-2.5 text-sm">
+                <div className="font-heading font-extrabold text-[#013399] dark:text-[#83E2FF]">
+                  الصفحات
+                </div>
+                <div className="flex flex-col space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <Link to="/" className="hover:text-[#0080FF]">
+                    الرئيسية
+                  </Link>
+                  <Link to="/subjects" className="hover:text-[#0080FF]">
+                    {currentUser ? 'المواد الدراسية' : 'المواد والامتحانات'}
+                  </Link>
+                  {currentUser && (
+                    <Link to="/results" className="hover:text-[#0080FF]">
+                      نتائجي ومراجعاتي
+                    </Link>
+                  )}
+                  <Link to="/welcome" className="hover:text-[#0080FF]">
+                    عن المنصة وفريق العمل
+                  </Link>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 text-sm">
+                <div className="font-heading font-extrabold text-[#013399] dark:text-[#83E2FF]">
+                  {currentUser ? 'الدعم والحساب' : 'ابدأ الآن'}
+                </div>
+                <div className="flex flex-col space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {currentUser ? (
+                    <>
+                      <Link to="/account" className="hover:text-[#0080FF]">
+                        ملفي وحسابي
+                      </Link>
+                      <Link to="/tickets" className="hover:text-[#0080FF]">
+                        الشكاوى والدعم الفني
+                      </Link>
+                      {currentUser.role === 'admin' && (
+                        <Link to="/admin" className="hover:text-[#0080FF]">
+                          لوحة تحكم الأدمن
+                        </Link>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <Link to="/login" className="hover:text-[#0080FF]">
+                        تسجيل الدخول
+                      </Link>
+                      <Link to="/register" className="hover:text-[#0080FF]">
+                        إنشاء حساب جديد
+                      </Link>
+                      <Link to="/welcome#team-ao-nexus" className="hover:text-[#0080FF]">
+                        فريق التطوير
+                      </Link>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="col-span-2 space-y-2.5 text-sm sm:col-span-1">
+                <div className="font-heading font-extrabold text-[#013399] dark:text-[#83E2FF]">
+                  مميزات الامتحان
+                </div>
+                <div className="flex flex-col space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+                  <span>• حفظ لحظي حتى مع انقطاع النت</span>
+                  <span>• معادلات KaTeX وكود برمجي LTR</span>
+                  <span>• تصحيح فوري ومراجعة بشرح كل سؤال</span>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="grid w-full grid-cols-2 gap-8 sm:grid-cols-3 md:w-1/2">
-            <div className="space-y-2.5 text-sm">
-              <div className="font-heading font-extrabold text-[#013399] dark:text-[#83E2FF]">
-                الصفحات
-              </div>
-              <div className="flex flex-col space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                <Link to="/" className="hover:text-[#0080FF]">
-                  الرئيسية
-                </Link>
-                <Link to="/welcome" className="hover:text-[#0080FF]">
-                  إزاي المنصة بتشتغل؟
-                </Link>
-                <Link to="/subjects" className="hover:text-[#0080FF]">
-                  المواد الدراسية
-                </Link>
-                <Link to="/results" className="hover:text-[#0080FF]">
-                  نتائجي ومراجعاتي
-                </Link>
-              </div>
-            </div>
-
-            <div className="space-y-2.5 text-sm">
-              <div className="font-heading font-extrabold text-[#013399] dark:text-[#83E2FF]">
-                الدعم والحساب
-              </div>
-              <div className="flex flex-col space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                <Link to="/tickets" className="hover:text-[#0080FF]">
-                  الشكاوى والدعم الفني
-                </Link>
-                <Link to="/login" className="hover:text-[#0080FF]">
-                  تسجيل الدخول
-                </Link>
-                <Link to="/register" className="hover:text-[#0080FF]">
-                  إنشاء حساب جديد
-                </Link>
-              </div>
-            </div>
-
-            <div className="col-span-2 space-y-2.5 text-sm sm:col-span-1">
-              <div className="font-heading font-extrabold text-[#013399] dark:text-[#83E2FF]">
-                مميزات الامتحان
-              </div>
-              <div className="flex flex-col space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
-                <span>• حفظ لحظي حتى مع انقطاع النت</span>
-                <span>• معادلات KaTeX وكود برمجي LTR</span>
-                <span>• تصحيح فوري ومراجعة بشرح كل سؤال</span>
-              </div>
-            </div>
+          {/* Quiet Team Ao Nexus Credit Bar — RTL-start aligned with left clearance so floating support button never overlaps */}
+          <div className="mt-9 flex flex-wrap items-center justify-between gap-4 border-t border-[#b2d2ec]/90 pt-5 md:pl-48 dark:border-slate-800/90">
+            <Link
+              to="/welcome#team-ao-nexus"
+              className="group inline-flex items-center gap-3 rounded-2xl px-1.5 py-1 transition hover:bg-white/45 dark:hover:bg-slate-800/50"
+            >
+              <span className="flex -space-x-2 space-x-reverse">
+                {TEAM_MEMBERS.map((member) => (
+                  <img
+                    key={member.id}
+                    src={member.avatarUrl}
+                    alt={member.name}
+                    loading="lazy"
+                    className="h-7 w-7 rounded-full object-cover ring-2 ring-[#cde5f7] transition-transform duration-200 group-hover:scale-105 dark:ring-[#0D1526]"
+                  />
+                ))}
+              </span>
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                تم تطوير المنصة بواسطة{' '}
+                <span
+                  dir="ltr"
+                  className="inline-block font-brand text-sm font-black text-[#013399] transition group-hover:text-[#0080FF] dark:text-[#83E2FF] dark:group-hover:text-sky-300"
+                >
+                  {TEAM_NAME}
+                </span>
+              </span>
+            </Link>
           </div>
         </div>
       </footer>
