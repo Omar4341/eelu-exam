@@ -32,6 +32,8 @@ export const LoginPage: React.FC = () => {
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [selectedYear, setSelectedYear] = useState<number>(2);
+  const [savingOnboardingYear, setSavingOnboardingYear] = useState(false);
+  const [onboardingError, setOnboardingError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileReset, setTurnstileReset] = useState(0);
@@ -56,18 +58,32 @@ export const LoginPage: React.FC = () => {
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
             اختر فرقتك الدراسية لتظهر لك موادك واختباراتك مباشرة. يتم تثبيت الفرقة بعد اختيارها ويمكن طلب تعديلها عبر الدعم عند الحاجة.
           </p>
+          {onboardingError && (
+            <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{onboardingError}</span>
+            </div>
+          )}
           <div className="mt-6 grid grid-cols-2 gap-3">
             {ACADEMIC_YEARS.map((y) => (
               <button
                 key={y.id}
                 type="button"
-                onClick={() => {
-                  updateAcademicYear(currentUser.userId, y.id);
+                disabled={savingOnboardingYear}
+                onClick={async () => {
+                  setOnboardingError(null);
+                  setSavingOnboardingYear(true);
+                  const res = await updateAcademicYear(currentUser.userId, y.id);
+                  setSavingOnboardingYear(false);
+                  if (!res.ok) {
+                    setOnboardingError(res.error ?? 'تعذر حفظ الفرقة الدراسية. حاول مرة أخرى.');
+                    return;
+                  }
                   navigate('/');
                 }}
-                className="touch-target cursor-pointer rounded-2xl border-2 border-slate-200 bg-white px-4 py-4 font-heading text-base font-extrabold text-slate-800 transition hover:border-[#0080FF] hover:bg-blue-50 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="touch-target cursor-pointer rounded-2xl border-2 border-slate-200 bg-white px-4 py-4 font-heading text-base font-extrabold text-slate-800 transition hover:border-[#0080FF] hover:bg-blue-50 hover:text-[#0080FF] disabled:cursor-not-allowed disabled:opacity-55 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               >
-                {y.nameAr}
+                {savingOnboardingYear ? 'جاري الحفظ...' : y.nameAr}
               </button>
             ))}
           </div>

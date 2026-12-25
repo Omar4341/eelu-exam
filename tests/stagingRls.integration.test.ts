@@ -638,7 +638,7 @@ describe.skipIf(!hasStagingConfig)(
         p_reason: 'Test',
       });
       expect(aal1Grade.error).not.toBeNull();
-    });
+    }, 20_000);
 
     it('Step 3 SQL/RLS: blocks direct file_assets writes, blocks SVG mime at DB level, and isolates private student files', async () => {
       // 1. Student CANNOT directly INSERT into public.file_assets (revoked at table level)
@@ -726,7 +726,7 @@ describe.skipIf(!hasStagingConfig)(
           .delete()
           .in('id', [privateAssetId, guestCoverId]);
       }
-    });
+    }, 20_000);
 
     it('Step 4 SQL/RLS: isolates tickets, enforces closed-ticket lock, blocks direct writes & notification spoofing, and requires aal2 MFA for admin status changes', async () => {
       let createdTicketId: string | null = null;
@@ -873,7 +873,7 @@ describe.skipIf(!hasStagingConfig)(
           await serviceClient.from('notifications').delete().eq('id', createdNotifId);
         }
       }
-    });
+    }, 20_000);
 
     it('Step 5 SQL/RLS: protects platform_announcements, enforces append-only aal2-only audit_logs, and restricts terminate_attempt to aal2 admins', async () => {
       const activeAnnId = crypto.randomUUID();
@@ -997,7 +997,7 @@ describe.skipIf(!hasStagingConfig)(
           .delete()
           .in('id', [activeAnnId, inactiveAnnId]);
       }
-    });
+    }, 20_000);
 
     it('Step 6 SQL/RLS: isolates SOC tables, simulates all 5 detection rules, enforces user/IP bans, and verifies 30d/180d retention cleanup', async () => {
       const testIpManyAccounts = `198.51.100.${(Math.floor(Math.random() * 50) + 120)}`;

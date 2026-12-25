@@ -61,6 +61,17 @@ interface PersistedState {
 
 const GUEST_USER_ID = 'guest';
 
+function generateUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 function readInitialDarkMode(): boolean {
   try {
     return typeof localStorage !== 'undefined' && localStorage.getItem('etqan_theme') === 'dark';
@@ -115,7 +126,7 @@ interface AppContextValue {
   isGuest: boolean;
   signInWithEmail: (email: string, fullName?: string, yearId?: number | null) => void;
   signOut: () => void;
-  updateAcademicYear: (userId: string, yearId: number) => void;
+  updateAcademicYear: (userId: string, yearId: number) => Promise<{ ok: boolean; error?: string }>;
   autoChangeStudentAcademicYear: (targetYearId: number) => Promise<{
     ok: boolean;
     alreadyUsed?: boolean;
@@ -277,6 +288,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const client = supabase;
     let active = true;
+    let hydrationSeq = 0;
 
     const hydrateSession = async (
       authUser: {
@@ -286,6 +298,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         created_at?: string;
       } | null
     ) => {
+      const seq = ++hydrationSeq;
       if (!active) return;
       if (!authUser) {
         const [guestCatalog, activeAnnouncement] = await Promise.all([
@@ -295,7 +308,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }),
           platformService.fetchActiveAnnouncement(),
         ]);
-        if (!active) return;
+        if (!active || seq !== hydrationSeq) return;
         commitState((prev) => ({
           ...prev,
           currentUserId: null,
@@ -328,6 +341,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             .eq('user_id', authUser.id)
             .maybeSingle(),
         ]);
+
+        if (!active || seq !== hydrationSeq) return;
 
         const role: UserRole = roleRes.data?.role === 'admin' ? 'admin' : 'student';
         const fallbackName =
@@ -382,7 +397,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           isVerifiedAdmin ? platformService.fetchAdminAuditLogs(100) : Promise.resolve(null),
         ]);
 
-        if (!active) return;
+        if (!active || seq !== hydrationSeq) return;
         commitState((prev) => {
           const baseUsers = adminUsersList ?? prev.users.filter((u) => u.userId !== profile.userId);
           const mergedUsers = baseUsers.some((u) => u.userId === profile.userId)
@@ -411,15 +426,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
         });
       } finally {
-        if (active) setAuthLoading(false);
+        if (active && seq === hydrationSeq) setAuthLoading(false);
       }
     };
 
-    void client.auth.getSession().then(({ data }) => {
-      void hydrateSession(data.session?.user ?? null);
-    });
-
-    const { data: sub } = client.auth.onAuthStateChange((_event, session) => {
+    const { data: sub } = client.auth.onAuthStateChange((event, session) => {
+      if (event === 'TOKEN_REFRESHED') return;
       void hydrateSession(session?.user ?? null);
     });
 
@@ -577,11 +589,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [commitState]);
 
   const updateAcademicYear = useCallback(
-    (userId: string, yearId: number) => {
+    async (userId: string, yearId: number): Promise<{ ok: boolean; error?: string }> => {
       const snap = stateRef.current;
       const actor = snap.users.find((u) => u.userId === snap.currentUserId) ?? null;
       const target = snap.users.find((u) => u.userId === userId) ?? null;
-      if (!target) return;
+      if (!target) return { ok: false, error: 'تعذر العثور على الحساب.' };
 
       const isAdminActor = actor?.role === 'admin';
       const isInitialOnboarding = actor?.userId === userId && target.academicYearId === null;
@@ -596,17 +608,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           summary: `محاولة تغيير الفرقة الدراسية مباشرة بعد تثبيتها (الهدف: الفرقة ${yearId})`,
           metadata: { targetUserId: userId, requestedYearId: yearId },
         });
-        return;
+        return { ok: false, error: 'لا يمكنك تعديل الفرقة مباشرة بعد تثبيتها.' };
       }
 
       if (isSupabaseConfigured && supabase) {
         if (isInitialOnboarding) {
-          void supabase.rpc('change_my_academic_year', { p_year: yearId });
+          const rpcRes = await supabase.rpc('change_my_academic_year', { p_year: yearId });
+          if (rpcRes.error) {
+            return { ok: false, error: 'تعذر حفظ الفرقة الدراسية على الخادم. حاول مرة أخرى.' };
+          }
+          const payload = (rpcRes.data ?? {}) as { ok?: boolean; reason?: string };
+          if (payload.ok === false && payload.reason !== 'same_year') {
+            return { ok: false, error: 'تعذر تثبيت الفرقة الدراسية المختارة.' };
+          }
         } else if (isAdminActor) {
-          void supabase.rpc('admin_update_user_profile', {
+          const rpcRes = await supabase.rpc('admin_update_user_profile', {
             p_target_user_id: userId,
             p_academic_year_id: yearId,
           });
+          if (rpcRes.error) {
+            return {
+              ok: false,
+              error: rpcRes.error.message.toLowerCase().includes('mfa')
+                ? 'يتطلب تعديل فرقة مستخدم آخر تأكيد التحقق بخطوتين (MFA) للأدمن.'
+                : 'تعذر حفظ الفرقة الدراسية على الخادم.',
+            };
+          }
+          void refreshAuditLogs();
+        }
+
+        // Refresh catalog for newly assigned academic year if updating own profile
+        if (actor?.userId === userId) {
+          const refreshedCatalog = await examService.fetchCatalogAndAttempts({
+            isAuthenticated: true,
+            isVerifiedAdmin: false,
+          });
+          commitState((prev) => ({
+            ...prev,
+            users: prev.users.map((u) => (u.userId === userId ? { ...u, academicYearId: yearId } : u)),
+            ...(refreshedCatalog
+              ? {
+                  folders: refreshedCatalog.folders,
+                  resources: refreshedCatalog.resources,
+                  exams: refreshedCatalog.exams,
+                  versions: refreshedCatalog.versions,
+                  questions: refreshedCatalog.questions,
+                  attempts: refreshedCatalog.attempts,
+                }
+              : {}),
+          }));
+          return { ok: true };
         }
       }
 
@@ -621,8 +672,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           `تحديث الفرقة الدراسية إلى الفرقة ${yearId}`
         ),
       }));
+      return { ok: true };
     },
-    [commitState]
+    [commitState, refreshAuditLogs]
   );
 
   const autoChangeStudentAcademicYear = useCallback(
@@ -788,10 +840,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
       if (isSupabaseConfigured && supabase) {
-        void supabase.rpc('admin_update_user_profile', {
-          p_target_user_id: userId,
-          p_role: role,
-        });
+        void supabase
+          .rpc('admin_update_user_profile', {
+            p_target_user_id: userId,
+            p_role: role,
+          })
+          .then(({ error }) => {
+            if (!error) void refreshAuditLogs();
+          });
       }
       commitState((prev) => ({
         ...prev,
@@ -1338,12 +1394,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const safeRole = userId === actor.userId ? undefined : patch.role;
 
       if (isSupabaseConfigured && supabase) {
-        void supabase.rpc('admin_update_user_profile', {
-          p_target_user_id: userId,
-          p_full_name: patch.fullName?.trim() || null,
-          p_academic_year_id: patch.academicYearId ?? null,
-          p_role: safeRole ?? null,
-        });
+        void supabase
+          .rpc('admin_update_user_profile', {
+            p_target_user_id: userId,
+            p_full_name: patch.fullName?.trim() || null,
+            p_academic_year_id: patch.academicYearId ?? null,
+            p_role: safeRole ?? null,
+          })
+          .then(({ error }) => {
+            if (!error) void refreshAuditLogs();
+          });
       }
 
       // Note: Email is NEVER editable by admins from the application
@@ -1373,13 +1433,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createFolder = useCallback(
     (folder: Omit<Folder, 'id'>) => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
-      const id = `fld-${Date.now()}`;
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin') return;
+      const id = generateUuid();
+      const created: Folder = { ...folder, id };
       commitState((prev) => ({
         ...prev,
-        folders: [...prev.folders, { ...folder, id }],
+        folders: [...prev.folders, created],
         auditLogs: appendAudit(prev, 'FOLDER_CREATED', 'folder', id, `إنشاء مجلد مادة: ${folder.title}`),
       }));
+      if (isSupabaseConfigured) {
+        void examService.createFolderRemote(created, actor.userId);
+      }
     },
     [commitState]
   );
@@ -1392,6 +1457,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         folders: prev.folders.map((f) => (f.id === folderId ? { ...f, ...patch } : f)),
         auditLogs: appendAudit(prev, 'FOLDER_UPDATED', 'folder', folderId, `تحديث بيانات المجلد`),
       }));
+      if (isSupabaseConfigured) {
+        void examService.updateFolderRemote(folderId, patch);
+      }
     },
     [commitState]
   );
@@ -1399,6 +1467,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteFolder = useCallback(
     (folderId: string) => {
       if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      let deletedFolderIds: string[] = [];
       commitState((prev) => {
         const target = prev.folders.find((f) => f.id === folderId);
         if (!target) return prev;
@@ -1414,10 +1483,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           }
         }
+        deletedFolderIds = Array.from(toDelete);
         return {
           ...prev,
           folders: prev.folders.filter((f) => !toDelete.has(f.id)),
           resources: prev.resources.filter((r) => !toDelete.has(r.folderId)),
+          exams: prev.exams.filter((e) => !toDelete.has(e.folderId)),
           auditLogs: appendAudit(
             prev,
             'FOLDER_DELETED',
@@ -1427,6 +1498,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
         };
       });
+      if (isSupabaseConfigured && deletedFolderIds.length > 0) {
+        void examService.deleteFolderRemote(folderId, deletedFolderIds);
+      }
     },
     [commitState]
   );
@@ -1441,6 +1515,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
         auditLogs: appendAudit(prev, 'FOLDER_UPDATED', 'folder', folderId, 'تحديث صورة غلاف مجلد المادة'),
       }));
+      if (isSupabaseConfigured) {
+        void examService.updateFolderRemote(folderId, { coverImageUrl });
+      }
     },
     [commitState]
   );
@@ -1456,12 +1533,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!checked) return;
         sanitizedUrl = checked;
       }
-      const id = `res-${Date.now()}`;
+      const id = generateUuid();
+      const created: FolderResource = { ...res, url: sanitizedUrl, id };
       commitState((prev) => ({
         ...prev,
-        resources: [{ ...res, url: sanitizedUrl, id }, ...prev.resources],
+        resources: [created, ...prev.resources],
         auditLogs: appendAudit(prev, 'RESOURCE_ADDED', 'resource', id, `إضافة مورد (${res.resourceType}): ${res.title}`),
       }));
+      if (isSupabaseConfigured) {
+        void examService.addFolderResourceRemote(created);
+      }
     },
     [commitState]
   );
@@ -1485,14 +1566,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
         };
       });
+      if (isSupabaseConfigured) {
+        void examService.archiveFolderResourceRemote(resourceId);
+      }
     },
     [commitState]
   );
 
   const createExam = useCallback(
     (examData: Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>): string => {
-      const examId = `exam-${Date.now()}`;
-      const versionId = `ver-${Date.now()}`;
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      const examId = generateUuid();
+      const versionId = generateUuid();
       const now = new Date().toISOString();
       const newVersion: ExamVersion = {
         id: versionId,
@@ -1513,6 +1598,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         versions: [newVersion, ...prev.versions],
         auditLogs: appendAudit(prev, 'EXAM_CREATED', 'exam', examId, `إنشاء اختبار جديد: ${examData.title}`),
       }));
+      if (isSupabaseConfigured) {
+        void examService.createExamRemote(newExam, newVersion, actor?.userId);
+      }
       return examId;
     },
     [commitState]
@@ -1526,6 +1614,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exams: prev.exams.map((e) => (e.id === examId ? { ...e, ...patch } : e)),
         auditLogs: appendAudit(prev, 'EXAM_UPDATED', 'exam', examId, `تحديث إعدادات الاختبار`),
       }));
+      if (isSupabaseConfigured) {
+        void examService.updateExamRemote(examId, patch);
+      }
     },
     [commitState]
   );
@@ -1547,6 +1638,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
         };
       });
+      if (isSupabaseConfigured) {
+        void examService.deleteExamRemote(examId);
+      }
     },
     [commitState]
   );
@@ -1554,6 +1648,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const reorderExamUnitTag = useCallback(
     (examId: string, unitTag: string, direction: 'up' | 'down') => {
       if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      let syncBatch: {
+        updated: Array<{ id: string; sortOrder: number; unitTag?: string }>;
+        versionId?: string;
+        orderedIds: string[];
+      } | null = null;
       commitState((prev) => {
         const examQs = prev.questions
           .filter((q) => q.examId === examId && !q.archivedAt)
@@ -1577,6 +1676,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const orderedIds = reordered.map((q) => q.id);
         const orderMap = new Map(reordered.map((q, i) => [q.id, i + 1]));
         const targetExam = prev.exams.find((e) => e.id === examId);
+        syncBatch = {
+          updated: reordered.map((q, i) => ({ id: q.id, sortOrder: i + 1, unitTag: q.unitTag })),
+          versionId: targetExam?.currentVersionId,
+          orderedIds,
+        };
         return {
           ...prev,
           questions: prev.questions.map((q) =>
@@ -1589,6 +1693,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : prev.versions,
         };
       });
+      if (isSupabaseConfigured && syncBatch) {
+        const b = syncBatch as {
+          updated: Array<{ id: string; sortOrder: number; unitTag?: string }>;
+          versionId?: string;
+          orderedIds: string[];
+        };
+        void examService.syncQuestionOrderAndTagsRemote(b.updated, b.versionId, b.orderedIds);
+      }
     },
     [commitState]
   );
@@ -1596,6 +1708,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const reorderQuestionInExam = useCallback(
     (examId: string, questionId: string, direction: 'up' | 'down') => {
       if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      let syncBatch: {
+        updated: Array<{ id: string; sortOrder: number; unitTag?: string }>;
+        versionId?: string;
+        orderedIds: string[];
+      } | null = null;
       commitState((prev) => {
         const examQs = prev.questions
           .filter((q) => q.examId === examId && !q.archivedAt)
@@ -1627,6 +1744,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const orderedIds = reordered.map((q) => q.id);
         const orderMap = new Map(reordered.map((q, i) => [q.id, i + 1]));
         const targetExam = prev.exams.find((e) => e.id === examId);
+        syncBatch = {
+          updated: reordered.map((q, i) => ({ id: q.id, sortOrder: i + 1, unitTag: q.unitTag })),
+          versionId: targetExam?.currentVersionId,
+          orderedIds,
+        };
         return {
           ...prev,
           questions: prev.questions.map((q) =>
@@ -1639,6 +1761,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : prev.versions,
         };
       });
+      if (isSupabaseConfigured && syncBatch) {
+        const b = syncBatch as {
+          updated: Array<{ id: string; sortOrder: number; unitTag?: string }>;
+          versionId?: string;
+          orderedIds: string[];
+        };
+        void examService.syncQuestionOrderAndTagsRemote(b.updated, b.versionId, b.orderedIds);
+      }
     },
     [commitState]
   );
@@ -1649,6 +1779,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const cleanTag = newUnitTag.trim() || 'عام';
       const idSet = new Set(questionIds);
       if (idSet.size === 0) return;
+
+      let syncBatch: {
+        updated: Array<{ id: string; sortOrder: number; unitTag?: string }>;
+        versionId?: string;
+        orderedIds: string[];
+      } | null = null;
 
       commitState((prev) => {
         const examQs = prev.questions
@@ -1679,6 +1815,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const orderedIds = reordered.map((q) => q.id);
         const orderMap = new Map(reordered.map((q, i) => [q.id, i + 1]));
         const targetExam = prev.exams.find((e) => e.id === examId);
+        syncBatch = {
+          updated: reordered.map((q, i) => ({ id: q.id, sortOrder: i + 1, unitTag: q.unitTag })),
+          versionId: targetExam?.currentVersionId,
+          orderedIds,
+        };
 
         return {
           ...prev,
@@ -1704,6 +1845,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
         };
       });
+      if (isSupabaseConfigured && syncBatch) {
+        const b = syncBatch as {
+          updated: Array<{ id: string; sortOrder: number; unitTag?: string }>;
+          versionId?: string;
+          orderedIds: string[];
+        };
+        void examService.syncQuestionOrderAndTagsRemote(b.updated, b.versionId, b.orderedIds);
+      }
     },
     [commitState]
   );
@@ -1713,6 +1862,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
       const cleanNew = newUnitTag.trim();
       if (!cleanNew || cleanNew === oldUnitTag) return;
+
+      let syncBatch: {
+        updated: Array<{ id: string; sortOrder: number; unitTag?: string }>;
+        versionId?: string;
+        orderedIds: string[];
+      } | null = null;
 
       commitState((prev) => {
         const examQs = prev.questions
@@ -1740,6 +1895,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const orderedIds = reordered.map((q) => q.id);
         const orderMap = new Map(reordered.map((q, i) => [q.id, i + 1]));
         const targetExam = prev.exams.find((e) => e.id === examId);
+        syncBatch = {
+          updated: reordered.map((q, i) => ({ id: q.id, sortOrder: i + 1, unitTag: q.unitTag })),
+          versionId: targetExam?.currentVersionId,
+          orderedIds,
+        };
 
         return {
           ...prev,
@@ -1766,6 +1926,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
         };
       });
+      if (isSupabaseConfigured && syncBatch) {
+        const b = syncBatch as {
+          updated: Array<{ id: string; sortOrder: number; unitTag?: string }>;
+          versionId?: string;
+          orderedIds: string[];
+        };
+        void examService.syncQuestionOrderAndTagsRemote(b.updated, b.versionId, b.orderedIds);
+      }
     },
     [commitState]
   );
@@ -1775,9 +1943,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       questionData: Omit<StudentQuestion, 'id' | 'sortOrder'>,
       keyData: Omit<QuestionKey, 'questionId'>
     ) => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
-      const qId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin') return;
+      const qId = generateUuid();
       const now = new Date().toISOString();
+      let remotePayload: { q: StudentQuestion; key: QuestionKey; ver: ExamVersion } | null = null;
 
       commitState((prev) => {
         const existingExamQs = prev.questions.filter(
@@ -1792,7 +1962,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         const examVersions = prev.versions.filter((v) => v.examId === questionData.examId);
         const nextVersionNum = examVersions.reduce((m, v) => Math.max(m, v.versionNumber), 0) + 1;
-        const newVersionId = `ver-${Date.now()}`;
+        const newVersionId = generateUuid();
         const newVersion: ExamVersion = {
           id: newVersionId,
           examId: questionData.examId,
@@ -1800,6 +1970,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           questionIds: [...existingExamQs.map((q) => q.id), qId],
           createdAt: now,
         };
+        remotePayload = { q: newQ, key: newKey, ver: newVersion };
 
         return {
           ...prev,
@@ -1818,14 +1989,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
         };
       });
+
+      if (isSupabaseConfigured && remotePayload) {
+        const p = remotePayload as { q: StudentQuestion; key: QuestionKey; ver: ExamVersion };
+        void examService.addQuestionsWithKeysRemote([p.q], [p.key], p.ver, actor.userId);
+      }
     },
     [commitState]
   );
 
   const archiveQuestion = useCallback(
     (questionId: string) => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin') return;
       const now = new Date().toISOString();
+      let createdVersion: ExamVersion | null = null;
       commitState((prev) => {
         const target = prev.questions.find((q) => q.id === questionId);
         if (!target) return prev;
@@ -1837,7 +2015,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .map((q) => q.id);
         const examVersions = prev.versions.filter((v) => v.examId === target.examId);
         const nextVersionNum = examVersions.reduce((m, v) => Math.max(m, v.versionNumber), 0) + 1;
-        const newVersionId = `ver-${Date.now()}`;
+        const newVersionId = generateUuid();
         const newVersion: ExamVersion = {
           id: newVersionId,
           examId: target.examId,
@@ -1845,6 +2023,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           questionIds: activeIds,
           createdAt: now,
         };
+        createdVersion = newVersion;
         return {
           ...prev,
           questions: updatedQuestions,
@@ -1861,6 +2040,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
         };
       });
+      if (isSupabaseConfigured && createdVersion) {
+        void examService.archiveQuestionRemote(questionId, now, createdVersion, actor.userId);
+      }
     },
     [commitState]
   );
@@ -1873,32 +2055,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         key: Omit<QuestionKey, 'questionId'>;
       }>
     ): number => {
-      if (
-        stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin' ||
-        items.length === 0
-      ) {
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin' || items.length === 0) {
         return 0;
       }
       const now = new Date().toISOString();
+      let remoteBatch: { qs: StudentQuestion[]; keys: QuestionKey[]; ver: ExamVersion } | null =
+        null;
       commitState((prev) => {
         const existingExamQs = prev.questions.filter((q) => q.examId === examId && !q.archivedAt);
         const addedQuestions: StudentQuestion[] = [];
         const addedKeys: Record<string, QuestionKey> = {};
+        const addedKeysList: QuestionKey[] = [];
 
         items.forEach((item, idx) => {
-          const qId = `q-imp-${Date.now()}-${idx}`;
+          const qId = generateUuid();
           addedQuestions.push({
             ...item.question,
             id: qId,
             examId,
             sortOrder: existingExamQs.length + idx + 1,
           });
-          addedKeys[qId] = { ...item.key, questionId: qId };
+          const keyObj: QuestionKey = { ...item.key, questionId: qId };
+          addedKeys[qId] = keyObj;
+          addedKeysList.push(keyObj);
         });
 
         const examVersions = prev.versions.filter((v) => v.examId === examId);
         const nextVersionNum = examVersions.reduce((m, v) => Math.max(m, v.versionNumber), 0) + 1;
-        const newVersionId = `ver-${Date.now()}`;
+        const newVersionId = generateUuid();
         const newVersion: ExamVersion = {
           id: newVersionId,
           examId,
@@ -1906,6 +2091,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           questionIds: [...existingExamQs.map((q) => q.id), ...addedQuestions.map((q) => q.id)],
           createdAt: now,
         };
+        remoteBatch = { qs: addedQuestions, keys: addedKeysList, ver: newVersion };
 
         return {
           ...prev,
@@ -1924,6 +2110,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
         };
       });
+      if (isSupabaseConfigured && remoteBatch) {
+        const b = remoteBatch as { qs: StudentQuestion[]; keys: QuestionKey[]; ver: ExamVersion };
+        void examService.addQuestionsWithKeysRemote(b.qs, b.keys, b.ver, actor.userId);
+      }
       return items.length;
     },
     [commitState]

@@ -326,4 +326,273 @@ export const examService = {
       return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
   },
+
+  async createFolderRemote(
+    folder: Folder,
+    createdBy?: string | null
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const { error } = await supabase.from('folders').insert({
+      id: folder.id,
+      parent_id: folder.parentId ?? null,
+      academic_year_id: folder.academicYearId,
+      title: folder.title,
+      code: folder.code || null,
+      description: folder.description || null,
+      icon: folder.icon,
+      cover_image_url: folder.coverImageUrl ?? null,
+      cover_fit: folder.coverFit ?? 'auto',
+      allow_guest: Boolean(folder.allowGuest),
+      is_archived: Boolean(folder.isArchived),
+      created_by: createdBy ?? null,
+    });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  },
+
+  async updateFolderRemote(
+    folderId: string,
+    patch: Partial<Omit<Folder, 'id'>>
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.parentId !== undefined) dbPatch.parent_id = patch.parentId ?? null;
+    if (patch.academicYearId !== undefined) dbPatch.academic_year_id = patch.academicYearId;
+    if (patch.title !== undefined) dbPatch.title = patch.title;
+    if (patch.code !== undefined) dbPatch.code = patch.code || null;
+    if (patch.description !== undefined) dbPatch.description = patch.description || null;
+    if (patch.icon !== undefined) dbPatch.icon = patch.icon;
+    if ('coverImageUrl' in patch) dbPatch.cover_image_url = patch.coverImageUrl ?? null;
+    if (patch.coverFit !== undefined) dbPatch.cover_fit = patch.coverFit;
+    if (patch.allowGuest !== undefined) dbPatch.allow_guest = Boolean(patch.allowGuest);
+    if (patch.isArchived !== undefined) dbPatch.is_archived = Boolean(patch.isArchived);
+    if (Object.keys(dbPatch).length === 0) return { ok: true };
+
+    const { error } = await supabase.from('folders').update(dbPatch).eq('id', folderId);
+    return error ? { ok: false, error: error.message } : { ok: true };
+  },
+
+  async deleteFolderRemote(
+    rootFolderId: string,
+    allFolderIds: string[]
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    if (allFolderIds.length > 0) {
+      // Clear circular FK exams.current_version_id before cascade delete
+      await supabase
+        .from('exams')
+        .update({ current_version_id: null })
+        .in('folder_id', allFolderIds);
+    }
+    const { error } = await supabase.from('folders').delete().eq('id', rootFolderId);
+    return error ? { ok: false, error: error.message } : { ok: true };
+  },
+
+  async addFolderResourceRemote(res: FolderResource): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const { error } = await supabase.from('folder_resources').insert({
+      id: res.id,
+      folder_id: res.folderId,
+      resource_type: res.resourceType,
+      title: res.title,
+      url: res.url,
+      description: res.description ?? null,
+      duration_or_size: res.durationOrSize ?? null,
+      allow_guest: Boolean(res.allowGuest),
+      is_archived: Boolean(res.isArchived),
+    });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  },
+
+  async archiveFolderResourceRemote(resourceId: string): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const { error } = await supabase
+      .from('folder_resources')
+      .update({ is_archived: true })
+      .eq('id', resourceId);
+    return error ? { ok: false, error: error.message } : { ok: true };
+  },
+
+  async createExamRemote(
+    exam: Exam,
+    version: ExamVersion,
+    createdBy?: string | null
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const examInsert = await supabase.from('exams').insert({
+      id: exam.id,
+      folder_id: exam.folderId,
+      title: exam.title,
+      description: exam.description || null,
+      cover_image_url: exam.coverImageUrl ?? null,
+      duration_minutes: exam.durationMinutes,
+      total_points: exam.totalPoints,
+      equal_weight: exam.equalWeight,
+      max_attempts: exam.maxAttempts,
+      review_policy: exam.reviewPolicy,
+      is_published: exam.isPublished,
+      allow_guest: Boolean(exam.allowGuest),
+      shuffle_questions: Boolean(exam.shuffleQuestions),
+      allow_instant_check: exam.allowInstantCheck !== false,
+      external_url: exam.externalUrl ?? null,
+      external_button_text: exam.externalButtonText ?? null,
+      current_version_id: null,
+      created_by: createdBy ?? null,
+    });
+    if (examInsert.error) return { ok: false, error: examInsert.error.message };
+
+    const verInsert = await supabase.from('exam_versions').insert({
+      id: version.id,
+      exam_id: exam.id,
+      version_number: version.versionNumber,
+      question_ids: version.questionIds,
+      created_by: createdBy ?? null,
+    });
+    if (verInsert.error) return { ok: false, error: verInsert.error.message };
+
+    const linkRes = await supabase
+      .from('exams')
+      .update({ current_version_id: version.id })
+      .eq('id', exam.id);
+    return linkRes.error ? { ok: false, error: linkRes.error.message } : { ok: true };
+  },
+
+  async updateExamRemote(
+    examId: string,
+    patch: Partial<Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>>
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const dbPatch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (patch.folderId !== undefined) dbPatch.folder_id = patch.folderId;
+    if (patch.title !== undefined) dbPatch.title = patch.title;
+    if (patch.description !== undefined) dbPatch.description = patch.description || null;
+    if ('coverImageUrl' in patch) dbPatch.cover_image_url = patch.coverImageUrl ?? null;
+    if ('durationMinutes' in patch) dbPatch.duration_minutes = patch.durationMinutes ?? null;
+    if (patch.totalPoints !== undefined) dbPatch.total_points = patch.totalPoints;
+    if (patch.equalWeight !== undefined) dbPatch.equal_weight = patch.equalWeight;
+    if (patch.maxAttempts !== undefined) dbPatch.max_attempts = patch.maxAttempts;
+    if (patch.reviewPolicy !== undefined) dbPatch.review_policy = patch.reviewPolicy;
+    if (patch.isPublished !== undefined) dbPatch.is_published = patch.isPublished;
+    if (patch.allowGuest !== undefined) dbPatch.allow_guest = Boolean(patch.allowGuest);
+    if (patch.shuffleQuestions !== undefined) dbPatch.shuffle_questions = Boolean(patch.shuffleQuestions);
+    if (patch.allowInstantCheck !== undefined) dbPatch.allow_instant_check = Boolean(patch.allowInstantCheck);
+    if ('externalUrl' in patch) dbPatch.external_url = patch.externalUrl ?? null;
+    if ('externalButtonText' in patch) dbPatch.external_button_text = patch.externalButtonText ?? null;
+
+    const { error } = await supabase.from('exams').update(dbPatch).eq('id', examId);
+    return error ? { ok: false, error: error.message } : { ok: true };
+  },
+
+  async deleteExamRemote(examId: string): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    await supabase.from('exams').update({ current_version_id: null }).eq('id', examId);
+    const { error } = await supabase.from('exams').delete().eq('id', examId);
+    return error ? { ok: false, error: error.message } : { ok: true };
+  },
+
+  async addQuestionsWithKeysRemote(
+    questions: StudentQuestion[],
+    keys: QuestionKey[],
+    newVersion: ExamVersion,
+    createdBy?: string | null
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase || questions.length === 0) return { ok: true };
+
+    const qRows = questions.map((q) => ({
+      id: q.id,
+      exam_id: q.examId,
+      question_type: q.questionType,
+      prompt: q.prompt,
+      code_snippet: q.codeSnippet ?? null,
+      code_language: q.codeLanguage ?? null,
+      math_latex: q.mathLatex ?? null,
+      image_url: q.imageUrl ?? null,
+      options: q.options ?? null,
+      matching_left: q.matchingLeft ?? null,
+      matching_right: q.matchingRight ?? null,
+      raw_points: q.rawPoints,
+      unit_tag: q.unitTag ?? null,
+      sort_order: q.sortOrder,
+    }));
+    const qInsert = await supabase.from('questions').insert(qRows);
+    if (qInsert.error) return { ok: false, error: qInsert.error.message };
+
+    const kRows = keys.map((k) => ({
+      question_id: k.questionId,
+      correct_answer: k.correctAnswer ?? null,
+      accepted_answers: k.acceptedAnswers ?? null,
+      answer_image: k.answerImage ?? null,
+      explanation: k.explanation ?? null,
+      grading_instructions: k.gradingInstructions ?? null,
+    }));
+    const kInsert = await supabase.from('question_keys').insert(kRows);
+    if (kInsert.error) return { ok: false, error: kInsert.error.message };
+
+    const vInsert = await supabase.from('exam_versions').insert({
+      id: newVersion.id,
+      exam_id: newVersion.examId,
+      version_number: newVersion.versionNumber,
+      question_ids: newVersion.questionIds,
+      created_by: createdBy ?? null,
+    });
+    if (vInsert.error) return { ok: false, error: vInsert.error.message };
+
+    const linkRes = await supabase
+      .from('exams')
+      .update({ current_version_id: newVersion.id, updated_at: new Date().toISOString() })
+      .eq('id', newVersion.examId);
+    return linkRes.error ? { ok: false, error: linkRes.error.message } : { ok: true };
+  },
+
+  async archiveQuestionRemote(
+    questionId: string,
+    archivedAt: string,
+    newVersion: ExamVersion,
+    createdBy?: string | null
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const upd = await supabase
+      .from('questions')
+      .update({ archived_at: archivedAt })
+      .eq('id', questionId);
+    if (upd.error) return { ok: false, error: upd.error.message };
+
+    const vInsert = await supabase.from('exam_versions').insert({
+      id: newVersion.id,
+      exam_id: newVersion.examId,
+      version_number: newVersion.versionNumber,
+      question_ids: newVersion.questionIds,
+      created_by: createdBy ?? null,
+    });
+    if (vInsert.error) return { ok: false, error: vInsert.error.message };
+
+    const linkRes = await supabase
+      .from('exams')
+      .update({ current_version_id: newVersion.id, updated_at: new Date().toISOString() })
+      .eq('id', newVersion.examId);
+    return linkRes.error ? { ok: false, error: linkRes.error.message } : { ok: true };
+  },
+
+  async syncQuestionOrderAndTagsRemote(
+    updatedQuestions: Array<{ id: string; sortOrder: number; unitTag?: string }>,
+    versionId: string | undefined,
+    orderedIds: string[]
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const client = supabase;
+    await Promise.all(
+      updatedQuestions.map((q) =>
+        client
+          .from('questions')
+          .update({ sort_order: q.sortOrder, unit_tag: q.unitTag ?? null })
+          .eq('id', q.id)
+      )
+    );
+    if (versionId) {
+      await client
+        .from('exam_versions')
+        .update({ question_ids: orderedIds })
+        .eq('id', versionId);
+    }
+    return { ok: true };
+  },
 };
