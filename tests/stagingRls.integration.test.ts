@@ -998,5 +998,413 @@ describe.skipIf(!hasStagingConfig)(
           .in('id', [activeAnnId, inactiveAnnId]);
       }
     });
+
+    it('Step 6 SQL/RLS: isolates SOC tables, simulates all 5 detection rules, enforces user/IP bans, and verifies 30d/180d retention cleanup', async () => {
+      const testIpManyAccounts = `198.51.100.${(Math.floor(Math.random() * 50) + 120)}`;
+      const testIpFlood = `198.51.100.${(Math.floor(Math.random() * 50) + 180)}`;
+      const testIpBanned = `198.51.100.${(Math.floor(Math.random() * 20) + 230)}`;
+      const createdEventIds: string[] = [];
+      const createdBanIds: string[] = [];
+      const createdAlertIds: string[] = [];
+      let cleanupLogId: string | null = null;
+
+      try {
+        // 1. Students & aal1 admins CANNOT read ANY SOC table or invoke SOC RPCs
+        for (const table of ['soc_events', 'soc_alerts', 'soc_bans', 'soc_rules', 'soc_cleanup_logs']) {
+          const stuRead = await studentAClient.from(table).select('id').limit(5);
+          expect(stuRead.data ?? []).toHaveLength(0);
+
+          const aal1Read = await adminAal1Client.from(table).select('id').limit(5);
+          expect(aal1Read.data ?? []).toHaveLength(0);
+        }
+
+        const stuIngest = await studentAClient.rpc('soc_ingest_event', {
+          p_action: 'login_failure',
+          p_result: 'failure',
+          p_summary: 'Unauthorized direct ingest',
+        });
+        expect(stuIngest.error).not.toBeNull();
+
+        const stuCleanup = await studentAClient.rpc('soc_cleanup_old_records');
+        expect(stuCleanup.error).not.toBeNull();
+
+        const stuBanRpc = await studentAClient.rpc('soc_create_ban', {
+          p_target_type: 'user',
+          p_target_user_id: studentBId,
+          p_reason: 'Unauthorized',
+          p_is_permanent: false,
+          p_duration_hours: 1,
+        });
+        expect(stuBanRpc.error).not.toBeNull();
+
+        const aal1BanRpc = await adminAal1Client.rpc('soc_create_ban', {
+          p_target_type: 'user',
+          p_target_user_id: studentBId,
+          p_reason: 'Missing MFA',
+          p_is_permanent: false,
+          p_duration_hours: 1,
+        });
+        expect(aal1BanRpc.error).not.toBeNull();
+
+        // 2. Metadata sanitizer strips passwords/tokens at Postgres level
+        const metaEv = await serviceClient.rpc('soc_ingest_event', {
+          p_action: 'login_success',
+          p_result: 'success',
+          p_summary: 'Sanitizer test',
+          p_user_id: studentAId,
+          p_ip_address: '198.51.100.11',
+          p_metadata: { password: 'TOP_SECRET_PASSWORD', token: 'JWT_SECRET', safe: 'yes' },
+        });
+        expect(metaEv.error).toBeNull();
+        const metaEvId = String((metaEv.data as { event_id?: string })?.event_id ?? '');
+        createdEventIds.push(metaEvId);
+
+        const storedMeta = await serviceClient
+          .from('soc_events')
+          .select('metadata')
+          .eq('id', metaEvId)
+          .single();
+        expect(storedMeta.data?.metadata).toEqual({ safe: 'yes' });
+
+        // 3. Simulate ALL 5 Detection Rules on real Staging Postgres
+        // Rule 1: repeated_failed_logins (threshold = 5)
+        let rule1Triggered = false;
+        for (let i = 0; i < 5; i += 1) {
+          const r = await serviceClient.rpc('soc_ingest_event', {
+            p_action: 'login_failure',
+            p_result: 'failure',
+            p_summary: `Failed login #${i + 1}`,
+            p_user_id: studentAId,
+            p_ip_address: '198.51.100.21',
+          });
+          const d = r.data as { event_id?: string; triggered_rules?: string[] };
+          if (d?.event_id) createdEventIds.push(d.event_id);
+          if (d?.triggered_rules?.includes('repeated_failed_logins')) rule1Triggered = true;
+        }
+        expect(rule1Triggered).toBe(true);
+
+        // Rule 2: many_accounts_one_ip (temporarily lower threshold 4 -> 2 for our 2 test students, restore in finally)
+        await serviceClient
+          .from('soc_rules')
+          .update({ threshold: 2 })
+          .eq('rule_key', 'many_accounts_one_ip');
+
+        let rule2Triggered = false;
+        for (const uid of [studentAId, studentBId]) {
+          const r = await serviceClient.rpc('soc_ingest_event', {
+            p_action: 'login_success',
+            p_result: 'success',
+            p_summary: 'Multi-account IP login',
+            p_user_id: uid,
+            p_ip_address: testIpManyAccounts,
+          });
+          const d = r.data as { event_id?: string; triggered_rules?: string[] };
+          if (d?.event_id) createdEventIds.push(d.event_id);
+          if (d?.triggered_rules?.includes('many_accounts_one_ip')) rule2Triggered = true;
+        }
+        expect(rule2Triggered).toBe(true);
+
+        // Rule 3: dual_device_exam (threshold = 2 distinct devices on exam_start)
+        let rule3Triggered = false;
+        for (const dev of ['Chrome · Windows', 'Safari · iOS']) {
+          const r = await serviceClient.rpc('soc_ingest_event', {
+            p_action: 'exam_start',
+            p_result: 'success',
+            p_summary: 'Exam start from device',
+            p_user_id: studentAId,
+            p_ip_address: '198.51.100.31',
+            p_device_info: dev,
+          });
+          const d = r.data as { event_id?: string; triggered_rules?: string[] };
+          if (d?.event_id) createdEventIds.push(d.event_id);
+          if (d?.triggered_rules?.includes('dual_device_exam')) rule3Triggered = true;
+        }
+        expect(rule3Triggered).toBe(true);
+
+        // Rule 4: repeated_unauthorized (threshold = 3)
+        let rule4Triggered = false;
+        for (let i = 0; i < 3; i += 1) {
+          const r = await serviceClient.rpc('soc_ingest_event', {
+            p_action: 'permission_denied',
+            p_result: 'blocked',
+            p_summary: `Unauthorized access #${i + 1}`,
+            p_user_id: studentBId,
+            p_ip_address: '198.51.100.41',
+          });
+          const d = r.data as { event_id?: string; triggered_rules?: string[] };
+          if (d?.event_id) createdEventIds.push(d.event_id);
+          if (d?.triggered_rules?.includes('repeated_unauthorized')) rule4Triggered = true;
+        }
+        expect(rule4Triggered).toBe(true);
+
+        // Rule 5: request_flooding (temporarily lower threshold 60 -> 3 for fast staging test, restore in finally)
+        await serviceClient
+          .from('soc_rules')
+          .update({ threshold: 3 })
+          .eq('rule_key', 'request_flooding');
+
+        let rule5Triggered = false;
+        for (let i = 0; i < 3; i += 1) {
+          const r = await serviceClient.rpc('soc_ingest_event', {
+            p_action: 'exam_submit',
+            p_result: 'success',
+            p_summary: `Rapid event #${i + 1}`,
+            p_user_id: studentBId,
+            p_ip_address: testIpFlood,
+          });
+          const d = r.data as { event_id?: string; triggered_rules?: string[] };
+          if (d?.event_id) createdEventIds.push(d.event_id);
+          if (d?.triggered_rules?.includes('request_flooding')) rule5Triggered = true;
+        }
+        expect(rule5Triggered).toBe(true);
+
+        // 4. Verify Server-Side Ban Enforcement (User ban blocks DB writes via trigger + soc_check_ban matches User & IP)
+        const activeUserBanId = crypto.randomUUID();
+        const activeIpBanId = crypto.randomUUID();
+        createdBanIds.push(activeUserBanId, activeIpBanId);
+
+        const insBans = await serviceClient.from('soc_bans').insert([
+          {
+            id: activeUserBanId,
+            target_type: 'user',
+            target_user_id: studentAId,
+            target_user_name: 'Student A',
+            reason: 'Staging ban enforcement test',
+            is_permanent: false,
+            expires_at: new Date(Date.now() + 3600_000).toISOString(),
+            status: 'active',
+            created_by: adminAal1Id,
+            created_by_name: 'Admin',
+          },
+          {
+            id: activeIpBanId,
+            target_type: 'ip',
+            target_ip: testIpBanned,
+            reason: 'Staging IP ban test',
+            is_permanent: true,
+            status: 'active',
+            created_by: adminAal1Id,
+            created_by_name: 'Admin',
+          },
+        ]);
+        expect(insBans.error).toBeNull();
+
+        const checkUserBan = await serviceClient.rpc('soc_check_ban', {
+          p_user_id: studentAId,
+          p_ip: null,
+        });
+        expect((checkUserBan.data as { banned?: boolean })?.banned).toBe(true);
+
+        const checkIpBan = await serviceClient.rpc('soc_check_ban', {
+          p_user_id: null,
+          p_ip: testIpBanned,
+        });
+        expect((checkIpBan.data as { banned?: boolean })?.banned).toBe(true);
+
+        // Banned Student A MUST be blocked from creating a ticket AND starting an attempt in Postgres!
+        const bannedTicketAttempt = await studentAClient.rpc('create_ticket', {
+          p_subject: 'Banned user ticket',
+          p_category: 'general',
+          p_body: 'Must be blocked by enforce_soc_user_ban trigger',
+        });
+        expect(bannedTicketAttempt.error).not.toBeNull();
+        expect(bannedTicketAttempt.error?.message.toLowerCase()).toContain('banned');
+
+        // 5. Verify Scheduled 3-Day Cleanup Deletes ONLY What It Should (30d normal, 180d critical/alerts/old bans)
+        const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+        const evOldNormalId = crypto.randomUUID();
+        const evFreshNormalId = crypto.randomUUID();
+        const evMidCriticalId = crypto.randomUUID();
+        const evOldCriticalId = crypto.randomUUID();
+        createdEventIds.push(evOldNormalId, evFreshNormalId, evMidCriticalId, evOldCriticalId);
+
+        const insCleanupEvs = await serviceClient.from('soc_events').insert([
+          {
+            id: evOldNormalId,
+            created_at: daysAgo(35),
+            action: 'login_success',
+            result: 'success',
+            severity: 'low',
+            summary: 'Old normal log (>30d -> delete)',
+          },
+          {
+            id: evFreshNormalId,
+            created_at: daysAgo(5),
+            action: 'login_success',
+            result: 'success',
+            severity: 'low',
+            summary: 'Fresh normal log (<30d -> keep)',
+          },
+          {
+            id: evMidCriticalId,
+            created_at: daysAgo(45),
+            action: 'permission_denied',
+            result: 'blocked',
+            severity: 'critical',
+            summary: 'Mid critical log (45d < 180d -> keep)',
+          },
+          {
+            id: evOldCriticalId,
+            created_at: daysAgo(190),
+            action: 'permission_denied',
+            result: 'blocked',
+            severity: 'critical',
+            summary: 'Old critical log (>180d -> delete)',
+          },
+        ]);
+        expect(insCleanupEvs.error).toBeNull();
+
+        const alertMidId = crypto.randomUUID();
+        const alertOldId = crypto.randomUUID();
+        createdAlertIds.push(alertMidId, alertOldId);
+
+        const insCleanupAlerts = await serviceClient.from('soc_alerts').insert([
+          {
+            id: alertMidId,
+            rule_key: 'repeated_failed_logins',
+            title_ar: 'Mid alert',
+            summary_ar: 'Keep for 180d',
+            severity: 'high',
+            status: 'resolved',
+            created_at: daysAgo(45),
+            updated_at: daysAgo(45),
+          },
+          {
+            id: alertOldId,
+            rule_key: 'repeated_failed_logins',
+            title_ar: 'Old alert',
+            summary_ar: 'Delete after 180d',
+            severity: 'high',
+            status: 'resolved',
+            created_at: daysAgo(190),
+            updated_at: daysAgo(190),
+          },
+        ]);
+        expect(insCleanupAlerts.error).toBeNull();
+
+        const banMidRevokedId = crypto.randomUUID();
+        const banOldRevokedId = crypto.randomUUID();
+        const banExpiredTempId = crypto.randomUUID();
+        createdBanIds.push(banMidRevokedId, banOldRevokedId, banExpiredTempId);
+
+        const insCleanupBans = await serviceClient.from('soc_bans').insert([
+          {
+            id: banMidRevokedId,
+            target_type: 'ip',
+            target_ip: '198.51.100.201',
+            reason: 'Mid revoked -> keep',
+            is_permanent: false,
+            status: 'revoked',
+            created_at: daysAgo(45),
+            revoked_at: daysAgo(45),
+          },
+          {
+            id: banOldRevokedId,
+            target_type: 'ip',
+            target_ip: '198.51.100.202',
+            reason: 'Old revoked >180d -> delete',
+            is_permanent: false,
+            status: 'revoked',
+            created_at: daysAgo(190),
+            revoked_at: daysAgo(190),
+          },
+          {
+            id: banExpiredTempId,
+            target_type: 'ip',
+            target_ip: '198.51.100.203',
+            reason: 'Expired temp ban -> mark expired',
+            is_permanent: false,
+            expires_at: new Date(Date.now() - 3600_000).toISOString(),
+            status: 'active',
+            created_at: new Date().toISOString(),
+            revoked_at: null,
+          },
+        ]);
+        expect(insCleanupBans.error).toBeNull();
+
+        const cleanupRes = await serviceClient.rpc('soc_cleanup_old_records');
+        expect(cleanupRes.error).toBeNull();
+        const cleanupData = cleanupRes.data as {
+          ok?: boolean;
+          cleanup_log_id?: string;
+          deleted_normal_events?: number;
+          deleted_critical_events?: number;
+          deleted_alerts?: number;
+          expired_bans_marked?: number;
+          deleted_old_bans?: number;
+        };
+        expect(cleanupData.ok).toBe(true);
+        expect(cleanupData.cleanup_log_id).toBeTruthy();
+        cleanupLogId = cleanupData.cleanup_log_id ?? null;
+        expect(cleanupData.deleted_normal_events).toBeGreaterThanOrEqual(1);
+        expect(cleanupData.deleted_critical_events).toBeGreaterThanOrEqual(1);
+        expect(cleanupData.deleted_alerts).toBeGreaterThanOrEqual(1);
+        expect(cleanupData.expired_bans_marked).toBeGreaterThanOrEqual(1);
+        expect(cleanupData.deleted_old_bans).toBeGreaterThanOrEqual(1);
+
+        // Verify exact surviving vs deleted records
+        const survivingEvs = await serviceClient
+          .from('soc_events')
+          .select('id')
+          .in('id', [evOldNormalId, evFreshNormalId, evMidCriticalId, evOldCriticalId]);
+        const evIds = (survivingEvs.data ?? []).map((r: { id: string }) => r.id);
+        expect(evIds).not.toContain(evOldNormalId);
+        expect(evIds).not.toContain(evOldCriticalId);
+        expect(evIds).toContain(evFreshNormalId);
+        expect(evIds).toContain(evMidCriticalId);
+
+        const survivingAlerts = await serviceClient
+          .from('soc_alerts')
+          .select('id')
+          .in('id', [alertMidId, alertOldId]);
+        const alertIds = (survivingAlerts.data ?? []).map((r: { id: string }) => r.id);
+        expect(alertIds).toContain(alertMidId);
+        expect(alertIds).not.toContain(alertOldId);
+
+        const survivingBans = await serviceClient
+          .from('soc_bans')
+          .select('id, status')
+          .in('id', [banMidRevokedId, banOldRevokedId, banExpiredTempId]);
+        const banMap = new Map(
+          (survivingBans.data ?? []).map((r: { id: string; status: string }) => [r.id, r.status])
+        );
+        expect(banMap.has(banOldRevokedId)).toBe(false);
+        expect(banMap.get(banMidRevokedId)).toBe('revoked');
+        expect(banMap.get(banExpiredTempId)).toBe('expired');
+      } finally {
+        // Restore default thresholds and clean up all test SOC records
+        await serviceClient
+          .from('soc_rules')
+          .update({ threshold: 4 })
+          .eq('rule_key', 'many_accounts_one_ip');
+        await serviceClient
+          .from('soc_rules')
+          .update({ threshold: 60 })
+          .eq('rule_key', 'request_flooding');
+
+        if (createdBanIds.length > 0) {
+          await serviceClient.from('soc_bans').delete().in('id', createdBanIds);
+        }
+        await serviceClient
+          .from('soc_alerts')
+          .delete()
+          .or(
+            `target_user_id.in.(${studentAId},${studentBId}),target_ip.in.(${testIpManyAccounts},${testIpFlood})`
+          );
+        if (createdAlertIds.length > 0) {
+          await serviceClient.from('soc_alerts').delete().in('id', createdAlertIds);
+        }
+        if (createdEventIds.length > 0) {
+          await serviceClient.from('soc_events').delete().in('id', createdEventIds);
+        }
+        if (cleanupLogId) {
+          await serviceClient
+            .from('soc_events')
+            .delete()
+            .contains('metadata', { cleanup_log_id: cleanupLogId });
+          await serviceClient.from('soc_cleanup_logs').delete().eq('id', cleanupLogId);
+        }
+      }
+    }, 30_000);
   }
 );

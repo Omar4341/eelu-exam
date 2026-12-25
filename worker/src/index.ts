@@ -1,6 +1,14 @@
 import { handleFileDownload, handleFileUpload } from './files';
 import { sendGmailSmtp, type EmailMessage, type GmailSmtpConfig } from './gmailSmtp';
 import {
+  checkSocBan,
+  deriveDeviceLabel,
+  handleSocEventIngest,
+  handleSocSyncAuthBan,
+  ingestServerSocEvent,
+  runScheduledSocCleanup,
+} from './soc';
+import {
   buildApiHeaders,
   buildCspHeader,
   buildSafeRedirectUrl,
@@ -82,6 +90,24 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
       // 3. Health check (no secrets, no internal details)
       if (pathname === '/api/health' && request.method === 'GET') {
         return jsonResponse({ ok: true, env: env.ENVIRONMENT ?? 'staging' }, 200, request, env);
+      }
+
+      // 3b. Enforce active IP bans at the edge for all `/api/*` endpoints
+      const edgeCfIp = getTrustedCloudflareIp(request);
+      if (edgeCfIp) {
+        const ipBan = await checkSocBan({ ip: edgeCfIp }, env, fetchFn);
+        if (ipBan.banned) {
+          return jsonResponse(
+            {
+              ok: false,
+              code: 'BANNED',
+              error: 'تم تقييد الوصول من هذا العنوان من قِبل إدارة الأمان.',
+            },
+            403,
+            request,
+            env
+          );
+        }
       }
 
       const rateLimiter = rateLimiterFactory(env, fetchFn);
@@ -290,6 +316,21 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
         }
 
         if (verified.actor.role !== 'admin') {
+          void ingestServerSocEvent(
+            {
+              action: 'permission_denied',
+              result: 'blocked',
+              severity: 'high',
+              summary: 'محاولة غير مصرح بها لإرسال رابط إعادة تعيين كلمة السر من حساب غير أدمن',
+              userId: verified.actor.userId,
+              actorEmail: verified.actor.email,
+              ipAddress: getTrustedCloudflareIp(request),
+              deviceInfo: deriveDeviceLabel(request),
+              metadata: { endpoint: '/api/admin/users/:id/send-password-reset' },
+            },
+            env,
+            fetchFn
+          );
           return jsonResponse(
             { ok: false, code: 'FORBIDDEN', error: 'صلاحية الأدمن مطلوبة لهذا الإجراء.' },
             403,
@@ -685,6 +726,21 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
         }
 
         if (verified.actor.role !== 'admin') {
+          void ingestServerSocEvent(
+            {
+              action: 'permission_denied',
+              result: 'blocked',
+              severity: 'high',
+              summary: 'محاولة غير مصرح بها لإرسال إشعار بريد لتذكرة من حساب غير أدمن',
+              userId: verified.actor.userId,
+              actorEmail: verified.actor.email,
+              ipAddress: getTrustedCloudflareIp(request),
+              deviceInfo: deriveDeviceLabel(request),
+              metadata: { endpoint: '/api/tickets/:id/notify-reply', ticket_id: ticketId },
+            },
+            env,
+            fetchFn
+          );
           return jsonResponse(
             { ok: false, code: 'FORBIDDEN', error: 'صلاحية الأدمن مطلوبة لهذا الإجراء.' },
             403,
@@ -823,8 +879,37 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
         return jsonResponse({ ok: true, emailSent: mailResult.ok }, 200, request, env);
       }
 
+      // 10. Step 6: Server-Side SOC Telemetry Ingestion & Auth-Ban Sync
+      if (pathname === '/api/soc/events' && request.method === 'POST') {
+        return handleSocEventIngest(request, env, rateLimiter, fetchFn);
+      }
+
+      const socAuthBanMatch = /^\/api\/soc\/users\/([^/]+)\/auth-ban$/.exec(pathname);
+      if (socAuthBanMatch && request.method === 'POST') {
+        return handleSocSyncAuthBan(
+          decodeURIComponent(socAuthBanMatch[1]),
+          request,
+          env,
+          rateLimiter,
+          fetchFn
+        );
+      }
+
       // NO general /api/send-email endpoint exists
       return jsonResponse({ ok: false, error: 'Not Found' }, 404, request, env);
+    },
+
+    async scheduled(
+      _controller: { scheduledTime?: number; cron?: string },
+      env: WorkerEnv,
+      ctx?: { waitUntil(promise: Promise<unknown>): void }
+    ): Promise<void> {
+      const cleanupPromise = runScheduledSocCleanup(env, fetchFn);
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(cleanupPromise);
+      } else {
+        await cleanupPromise;
+      }
     },
   };
 }

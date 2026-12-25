@@ -2,6 +2,7 @@ import {
   buildApiHeaders,
   extractBearerToken,
   getClientIp,
+  getTrustedCloudflareIp,
   hashRateLimitKey,
   jsonResponse,
   normalizeExactOrigin,
@@ -10,6 +11,7 @@ import {
   type VerifiedActor,
   type WorkerEnv,
 } from './security';
+import { checkSocBan, deriveDeviceLabel, ingestServerSocEvent } from './soc';
 
 export type FilePurpose =
   | 'folder_cover'
@@ -265,6 +267,19 @@ export async function handleFileUpload(
   const actor = verified.actor;
   const isVerifiedAdmin = actor.role === 'admin' && actor.aal === 'aal2';
 
+  // Enforce active user ban before accepting any upload
+  if (!isVerifiedAdmin) {
+    const userBan = await checkSocBan({ userId: actor.userId }, env, fetchFn);
+    if (userBan.banned) {
+      return jsonResponse(
+        { ok: false, code: 'BANNED', error: 'حسابك مقيّد حالياً من قِبل إدارة الأمان.' },
+        403,
+        request,
+        env
+      );
+    }
+  }
+
   // Persistent per-user rate limit: 20 uploads per 15 minutes
   const pepper = env.RATE_LIMIT_PEPPER ?? '';
   const rlHash = await hashRateLimitKey('files:upload:user', actor.userId, pepper);
@@ -434,6 +449,21 @@ export async function handleFileUpload(
 
   const detected = detectValidatedFileType(bytes, policy.allowedMimes);
   if (!detected.ok) {
+    void ingestServerSocEvent(
+      {
+        action: 'upload_rejected',
+        result: 'blocked',
+        severity: detected.code === 'FORBIDDEN_FILE_TYPE' ? 'high' : 'medium',
+        summary: `رفض رفع ملف (${detected.code}) في قسم ${rawPurpose}`,
+        userId: actor.userId,
+        actorEmail: actor.email,
+        ipAddress: getTrustedCloudflareIp(request),
+        deviceInfo: deriveDeviceLabel(request),
+        metadata: { purpose: rawPurpose, code: detected.code },
+      },
+      env,
+      fetchFn
+    );
     return jsonResponse(
       { ok: false, code: detected.code, error: detected.error },
       415,

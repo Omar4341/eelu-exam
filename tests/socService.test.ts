@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/lib/supabase', () => ({
+  isSupabaseConfigured: false,
+  supabase: null,
+  turnstileSiteKey: '',
+}));
 import {
   sanitizeSocMetadata,
   SOC_STORAGE_KEY,

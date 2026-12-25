@@ -1,3 +1,4 @@
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   SocAlert,
   SocAlertStatus,
@@ -263,13 +264,104 @@ function isValidIpAddress(ip: string): boolean {
   return ipv4.test(trimmed) || (trimmed.includes(':') && ipv6.test(trimmed));
 }
 
+const CLIENT_TELEMETRY_ACTIONS = new Set<SocEventAction>([
+  'login_success',
+  'login_failure',
+  'password_changed',
+  'permission_denied',
+  'session_anomaly',
+  'upload_rejected',
+  'exam_start',
+  'exam_submit',
+]);
+
+function mapSocRpcError(rawMsg: string | undefined): string {
+  const msg = (rawMsg ?? '').toLowerCase();
+  if (msg.includes('mfa') || msg.includes('aal2')) {
+    return 'يتطلب هذا الإجراء تفعيل وتأكيد التحقق بخطوتين (MFA) لحساب الأدمن.';
+  }
+  if (msg.includes('cannot ban themselves')) {
+    return 'لا يمكنك حظر حسابك الشخصي.';
+  }
+  if (msg.includes('cannot end their own session')) {
+    return 'لا يمكنك إنهاء جلستك النشطة الحالية من هنا.';
+  }
+  if (msg.includes('valid ip')) {
+    return 'يرجى إدخال عنوان IP صالح.';
+  }
+  if (msg.includes('forbidden')) {
+    return 'غير مصرح لك بتنفيذ هذا الإجراء.';
+  }
+  return 'تعذر تنفيذ الإجراء على الخادم. يرجى المحاولة مرة أخرى.';
+}
+
+async function getAccessToken(): Promise<string | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function syncAuthBanWithWorker(
+  userId: string,
+  banDuration: string
+): Promise<void> {
+  try {
+    const token = await getAccessToken();
+    if (!token) return;
+    await fetch(`/api/soc/users/${encodeURIComponent(userId)}/auth-ban`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ banDuration }),
+    });
+  } catch {
+    // Best-effort auth sync; Postgres soc_bans + triggers already enforce immediately
+  }
+}
+
 /**
- * Single async SOC Data Layer (Zero mock/demo data).
- * The UI ONLY communicates through this service so swapping to Supabase tables
- * requires zero UI rewrites.
+ * Single async SOC Data Layer — routes to Supabase SOC tables + Worker CF-Connecting-IP ingest
+ * when Supabase is configured, with local fallback for unit tests only.
  */
 export const socService = {
   async recordEvent(input: RecordSocEventInput): Promise<SocActionResult<SocEvent>> {
+    if (isSupabaseConfigured && supabase) {
+      // Only forward client-reportable telemetry; server RPCs already log admin_action & data_export
+      if (!CLIENT_TELEMETRY_ACTIONS.has(input.action)) {
+        return { ok: true };
+      }
+      try {
+        const token = await getAccessToken();
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const res = await fetch('/api/soc/events', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            action: input.action,
+            result: input.result,
+            severity: input.severity,
+            summary: input.summary,
+            actor_email: input.actor_email ?? undefined,
+            metadata: sanitizeSocMetadata(input.metadata),
+          }),
+        });
+        return { ok: res.ok };
+      } catch {
+        return { ok: false };
+      }
+    }
+
     const store = readStore();
     const event: SocEvent = {
       id: `soc-ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -296,6 +388,57 @@ export const socService = {
   },
 
   async getOverviewStats(): Promise<SocOverviewStats> {
+    if (isSupabaseConfigured && supabase) {
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+
+      const [openAlertsRes, failedTodayRes, activeBansRes, totalEventsRes] = await Promise.all([
+        supabase
+          .from('soc_alerts')
+          .select('severity')
+          .in('status', ['new', 'investigating']),
+        supabase
+          .from('soc_events')
+          .select('id', { count: 'exact', head: true })
+          .eq('action', 'login_failure')
+          .gte('created_at', startOfToday.toISOString()),
+        supabase
+          .from('soc_bans')
+          .select('id, is_permanent, expires_at')
+          .eq('status', 'active'),
+        supabase
+          .from('soc_events')
+          .select('id', { count: 'exact', head: true }),
+      ]);
+
+      const openBySeverity: Record<SocSeverity, number> = {
+        critical: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+      };
+      const openRows = Array.isArray(openAlertsRes.data) ? openAlertsRes.data : [];
+      for (const row of openRows) {
+        const sev = row.severity as SocSeverity;
+        if (sev in openBySeverity) openBySeverity[sev] += 1;
+      }
+
+      const nowMs = Date.now();
+      const activeBanRows = Array.isArray(activeBansRes.data) ? activeBansRes.data : [];
+      const activeBans = activeBanRows.filter(
+        (b) => b.is_permanent || !b.expires_at || new Date(String(b.expires_at)).getTime() > nowMs
+      ).length;
+
+      return {
+        critical_open_alerts: openBySeverity.critical,
+        open_alerts: openRows.length,
+        open_by_severity: openBySeverity,
+        failed_logins_today: failedTodayRes.count ?? 0,
+        active_bans: activeBans,
+        total_events: totalEventsRes.count ?? 0,
+      };
+    }
+
     const store = readStore();
     const normalizedBans = normalizeBans(store.soc_bans);
     const openAlerts = store.soc_alerts.filter(
@@ -334,6 +477,45 @@ export const socService = {
   },
 
   async listEvents(filter: ListSocEventsFilter = {}): Promise<ListSocEventsResult> {
+    if (isSupabaseConfigured && supabase) {
+      const pageSize = Math.max(1, filter.pageSize ?? 10);
+      const page = Math.max(1, filter.page ?? 1);
+      const from = (page - 1) * pageSize;
+      const to = from + pageSize - 1;
+
+      let query = supabase
+        .from('soc_events')
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false });
+
+      if (filter.action && filter.action !== 'all') query = query.eq('action', filter.action);
+      if (filter.severity && filter.severity !== 'all') query = query.eq('severity', filter.severity);
+      if (filter.result && filter.result !== 'all') query = query.eq('result', filter.result);
+      if (filter.userId) query = query.eq('user_id', filter.userId);
+
+      const q = (filter.search ?? '').trim().replace(/[%_,]/g, '');
+      if (q) {
+        query = query.or(
+          `summary.ilike.%${q}%,actor_name.ilike.%${q}%,actor_email.ilike.%${q}%,ip_address.ilike.%${q}%,device_info.ilike.%${q}%`
+        );
+      }
+
+      const { data, count, error } = await query.range(from, to);
+      if (error || !Array.isArray(data)) {
+        return { items: [], total: 0, page: 1, pageSize, totalPages: 1 };
+      }
+
+      const total = count ?? data.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      return {
+        items: data as SocEvent[],
+        total,
+        page: Math.min(page, totalPages),
+        pageSize,
+        totalPages,
+      };
+    }
+
     const store = readStore();
     const q = (filter.search ?? '').trim().toLowerCase();
 
@@ -375,6 +557,15 @@ export const socService = {
   },
 
   async listAllEventsRaw(): Promise<SocEvent[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('soc_events')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (error || !Array.isArray(data)) return [];
+      return data as SocEvent[];
+    }
     const store = readStore();
     return [...store.soc_events];
   },
@@ -384,6 +575,28 @@ export const socService = {
     severity?: 'all' | SocSeverity;
     search?: string;
   }): Promise<SocAlert[]> {
+    if (isSupabaseConfigured && supabase) {
+      let query = supabase
+        .from('soc_alerts')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (filter?.status && filter.status !== 'all') query = query.eq('status', filter.status);
+      if (filter?.severity && filter.severity !== 'all') query = query.eq('severity', filter.severity);
+
+      const { data, error } = await query;
+      if (error || !Array.isArray(data)) return [];
+      const rows = data as SocAlert[];
+      const q = (filter?.search ?? '').trim().toLowerCase();
+      if (!q) return rows;
+      return rows.filter((a) =>
+        [a.title_ar, a.summary_ar, a.target_user_name ?? '', a.target_ip ?? '', a.notes]
+          .join(' ')
+          .toLowerCase()
+          .includes(q)
+      );
+    }
+
     const store = readStore();
     const q = (filter?.search ?? '').trim().toLowerCase();
     return store.soc_alerts.filter((a) => {
@@ -411,6 +624,19 @@ export const socService = {
     patch: { status?: SocAlertStatus; notes?: string },
     actor: SocActor
   ): Promise<SocActionResult<SocAlert>> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.rpc('soc_update_alert', {
+        p_alert_id: alertId,
+        p_status: patch.status ?? null,
+        p_notes: patch.notes !== undefined ? patch.notes : null,
+      });
+      if (error) {
+        return { ok: false, error: mapSocRpcError(error.message) };
+      }
+      const alert = (data as { alert?: SocAlert } | null)?.alert;
+      return { ok: true, data: alert };
+    }
+
     const store = readStore();
     const existing = store.soc_alerts.find((a) => a.id === alertId);
     if (!existing) return { ok: false, error: 'التنبيه غير موجود.' };
@@ -453,6 +679,19 @@ export const socService = {
   },
 
   async listBans(filter?: { status?: 'all' | 'active' | 'inactive' }): Promise<SocBan[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('soc_bans')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (error || !Array.isArray(data)) return [];
+      const normalized = normalizeBans(data as SocBan[]);
+      if (filter?.status === 'active') return normalized.filter((b) => b.status === 'active');
+      if (filter?.status === 'inactive') return normalized.filter((b) => b.status !== 'active');
+      return normalized;
+    }
+
     const store = readStore();
     const normalized = normalizeBans(store.soc_bans);
     if (filter?.status === 'active') {
@@ -485,6 +724,28 @@ export const socService = {
       if (!ip || !isValidIpAddress(ip)) {
         return { ok: false, error: 'يرجى إدخال عنوان IP صالح (مثال: 197.60.211.45).' };
       }
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.rpc('soc_create_ban', {
+        p_target_type: input.target_type,
+        p_target_user_id: input.target_type === 'user' ? (input.target_user_id ?? null) : null,
+        p_target_ip: input.target_type === 'ip' ? (input.target_ip ?? '').trim() : null,
+        p_reason: reason,
+        p_is_permanent: input.is_permanent,
+        p_duration_hours: input.duration_hours ?? 24,
+      });
+      if (error) {
+        return { ok: false, error: mapSocRpcError(error.message) };
+      }
+      const createdBan = (data as { ban?: SocBan } | null)?.ban;
+      if (input.target_type === 'user' && input.target_user_id) {
+        const dur = input.is_permanent
+          ? '876000h'
+          : `${Math.max(1, Math.round(input.duration_hours ?? 24))}h`;
+        void syncAuthBanWithWorker(input.target_user_id, dur);
+      }
+      return { ok: true, data: createdBan };
     }
 
     const store = readStore();
@@ -555,6 +816,21 @@ export const socService = {
     revokeReason: string,
     actor: SocActor
   ): Promise<SocActionResult<SocBan>> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.rpc('soc_revoke_ban', {
+        p_ban_id: banId,
+        p_revoke_reason: revokeReason.trim(),
+      });
+      if (error) {
+        return { ok: false, error: mapSocRpcError(error.message) };
+      }
+      const revokedBan = (data as { ban?: SocBan } | null)?.ban;
+      if (revokedBan?.target_type === 'user' && revokedBan.target_user_id) {
+        void syncAuthBanWithWorker(revokedBan.target_user_id, 'none');
+      }
+      return { ok: true, data: revokedBan };
+    }
+
     const store = readStore();
     const existing = store.soc_bans.find((b) => b.id === banId);
     if (!existing) return { ok: false, error: 'سجل الحظر غير موجود.' };
@@ -607,6 +883,15 @@ export const socService = {
     if (targetUserId === actor.userId) {
       return { ok: false, error: 'لا يمكنك إنهاء جلستك النشطة الحالية من هنا.' };
     }
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.rpc('soc_end_user_sessions', {
+        p_target_user_id: targetUserId,
+      });
+      if (error) {
+        return { ok: false, error: mapSocRpcError(error.message) };
+      }
+      return { ok: true };
+    }
     const res = await this.recordEvent({
       user_id: targetUserId,
       actor_name: targetUserName,
@@ -620,6 +905,14 @@ export const socService = {
   },
 
   async listRules(): Promise<SocRule[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('soc_rules')
+        .select('*')
+        .order('rule_key', { ascending: true });
+      if (error || !Array.isArray(data)) return createDefaultSocRules();
+      return data as SocRule[];
+    }
     const store = readStore();
     return [...store.soc_rules];
   },
@@ -629,6 +922,22 @@ export const socService = {
     patch: { threshold?: number; window_minutes?: number; enabled?: boolean; severity?: SocSeverity },
     actor: SocActor
   ): Promise<SocActionResult<SocRule>> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.rpc('soc_update_rule', {
+        p_rule_key: ruleKey,
+        p_threshold: patch.threshold !== undefined ? Math.max(1, Math.round(patch.threshold)) : null,
+        p_window_minutes:
+          patch.window_minutes !== undefined ? Math.max(1, Math.round(patch.window_minutes)) : null,
+        p_enabled: patch.enabled !== undefined ? patch.enabled : null,
+        p_severity: patch.severity ?? null,
+      });
+      if (error) {
+        return { ok: false, error: mapSocRpcError(error.message) };
+      }
+      const updated = (data as { rule?: SocRule } | null)?.rule;
+      return { ok: true, data: updated };
+    }
+
     const store = readStore();
     const existing = store.soc_rules.find((r) => r.rule_key === ruleKey);
     if (!existing) return { ok: false, error: 'القاعدة غير موجودة.' };
@@ -718,16 +1027,20 @@ export const socService = {
       ),
     ];
 
-    await this.recordEvent({
-      user_id: actor.userId,
-      actor_name: actor.fullName,
-      actor_email: actor.email ?? null,
-      action: 'data_export',
-      result: 'success',
-      severity: 'low',
-      summary: `تصدير سجل أحداث SOC بصيغة CSV (${res.items.length} سجل)`,
-      metadata: { exported_rows: res.items.length, format: 'csv' },
-    });
+    if (isSupabaseConfigured && supabase) {
+      await supabase.rpc('soc_log_export', { p_row_count: res.items.length });
+    } else {
+      await this.recordEvent({
+        user_id: actor.userId,
+        actor_name: actor.fullName,
+        actor_email: actor.email ?? null,
+        action: 'data_export',
+        result: 'success',
+        severity: 'low',
+        summary: `تصدير سجل أحداث SOC بصيغة CSV (${res.items.length} سجل)`,
+        metadata: { exported_rows: res.items.length, format: 'csv' },
+      });
+    }
 
     return '\uFEFF' + lines.join('\n');
   },

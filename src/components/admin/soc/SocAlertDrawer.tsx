@@ -347,8 +347,7 @@ export const SocAlertDrawer: React.FC<SocAlertDrawerProps> = ({
                   تأكيد الإجراء: {pendingAction.label}؟
                 </p>
                 <p className="text-[11px] font-medium text-rose-700/90 dark:text-rose-300/90">
-                  في الوضع المحلي يتم تسجيل الإجراء في سجل SOC وقائمة الحظر للعرض والمراجعة، وسيُفرض
-                  على الخادم تلقائياً بعد ربط Supabase.
+                  سيتم فرض هذا الإجراء فوراً على الخادم وتوثيقه في سجل مركز العمليات وسجل التدقيق.
                 </p>
                 <div className="flex items-center justify-end gap-2">
                   <button

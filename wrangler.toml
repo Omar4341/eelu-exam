@@ -41,6 +41,10 @@ SUPABASE_URL = "https://ocnbcnhtuygpezbtdyoa.supabase.co"
 ALLOW_LOCALHOST = "true"
 TURNSTILE_REQUIRED = "true"
 
+# Scheduled SOC cleanup every 3 days at 03:00 UTC (30d normal logs, 180d critical/alerts/bans)
+[env.staging.triggers]
+crons = ["0 3 */3 * *"]
+
 [env.production]
 name = "etqan"
 
@@ -54,3 +58,7 @@ APP_ORIGIN = "https://etqan.etqan-ao.workers.dev"
 SUPABASE_URL = "https://REPLACE_WITH_PROD_REF.supabase.co"
 ALLOW_LOCALHOST = "false"
 TURNSTILE_REQUIRED = "true"
+
+# Scheduled SOC cleanup every 3 days at 03:00 UTC (30d normal logs, 180d critical/alerts/bans)
+[env.production.triggers]
+crons = ["0 3 */3 * *"]
