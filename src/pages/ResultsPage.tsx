@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { FolderCoverImage } from '../components/FolderCoverImage';
 import { MathBlock } from '../components/MathBlock';
+import { ProtectedImage } from '../components/ProtectedImage';
 import { useApp } from '../context/AppContext';
 import { translateText } from '../lib/translate';
 import type { AttemptAnswer, Folder, QuestionKey, StudentQuestion } from '../types/domain';
@@ -850,7 +851,7 @@ export const ResultsPage: React.FC = () => {
                             })()}
                           </div>
                           {ans?.payload.type === 'essay' && ans.payload.attachmentDataUrl && (
-                            <img
+                            <ProtectedImage
                               src={ans.payload.attachmentDataUrl}
                               alt={ans.payload.attachmentName ?? 'مرفق المقالي'}
                               className="mt-3 max-h-48 rounded-xl object-contain"

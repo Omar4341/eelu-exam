@@ -4,6 +4,8 @@ import {
   getAttachmentObjectUrl,
   saveAttachment,
 } from '../lib/attachmentStore';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { fileService } from './fileService';
 import { validateTicketImageFile } from '../lib/imageValidation';
 import type {
   AppNotification,
@@ -381,18 +383,31 @@ export const ticketService = {
       if (!validation.ok || !validation.mime) {
         return { ok: false, error: validation.error ?? 'الصورة غير صالحة.' };
       }
-      const saved = await saveAttachment(input.attachmentFile, {
-        name: input.attachmentFile.name,
-        mime: validation.mime,
-        size: validation.size ?? input.attachmentFile.size,
-      });
-      if (!saved.ok || !saved.id) {
-        return { ok: false, error: saved.error ?? 'تعذر حفظ الصورة.' };
+      if (isSupabaseConfigured) {
+        const uploaded = await fileService.uploadFile(input.attachmentFile, {
+          purpose: 'ticket_attachment',
+        });
+        if (!uploaded.ok || !uploaded.id) {
+          return { ok: false, error: uploaded.error ?? 'تعذر رفع الصورة إلى الخادم.' };
+        }
+        attachmentId = uploaded.id;
+        attachmentName = uploaded.originalFilename ?? input.attachmentFile.name;
+        attachmentMime = validation.mime;
+        attachmentSize = uploaded.sizeBytes ?? input.attachmentFile.size;
+      } else {
+        const saved = await saveAttachment(input.attachmentFile, {
+          name: input.attachmentFile.name,
+          mime: validation.mime,
+          size: validation.size ?? input.attachmentFile.size,
+        });
+        if (!saved.ok || !saved.id) {
+          return { ok: false, error: saved.error ?? 'تعذر حفظ الصورة.' };
+        }
+        attachmentId = saved.id;
+        attachmentName = input.attachmentFile.name;
+        attachmentMime = validation.mime;
+        attachmentSize = validation.size ?? input.attachmentFile.size;
       }
-      attachmentId = saved.id;
-      attachmentName = input.attachmentFile.name;
-      attachmentMime = validation.mime;
-      attachmentSize = validation.size ?? input.attachmentFile.size;
     }
 
     const now = new Date().toISOString();
@@ -527,18 +542,31 @@ export const ticketService = {
       if (!validation.ok || !validation.mime) {
         return { ok: false, error: validation.error ?? 'الصورة غير صالحة.' };
       }
-      const saved = await saveAttachment(input.attachmentFile, {
-        name: input.attachmentFile.name,
-        mime: validation.mime,
-        size: validation.size ?? input.attachmentFile.size,
-      });
-      if (!saved.ok || !saved.id) {
-        return { ok: false, error: saved.error ?? 'تعذر حفظ الصورة.' };
+      if (isSupabaseConfigured) {
+        const uploaded = await fileService.uploadFile(input.attachmentFile, {
+          purpose: 'ticket_attachment',
+        });
+        if (!uploaded.ok || !uploaded.id) {
+          return { ok: false, error: uploaded.error ?? 'تعذر رفع الصورة إلى الخادم.' };
+        }
+        attachmentId = uploaded.id;
+        attachmentName = uploaded.originalFilename ?? input.attachmentFile.name;
+        attachmentMime = validation.mime;
+        attachmentSize = uploaded.sizeBytes ?? input.attachmentFile.size;
+      } else {
+        const saved = await saveAttachment(input.attachmentFile, {
+          name: input.attachmentFile.name,
+          mime: validation.mime,
+          size: validation.size ?? input.attachmentFile.size,
+        });
+        if (!saved.ok || !saved.id) {
+          return { ok: false, error: saved.error ?? 'تعذر حفظ الصورة.' };
+        }
+        attachmentId = saved.id;
+        attachmentName = input.attachmentFile.name;
+        attachmentMime = validation.mime;
+        attachmentSize = validation.size ?? input.attachmentFile.size;
       }
-      attachmentId = saved.id;
-      attachmentName = input.attachmentFile.name;
-      attachmentMime = validation.mime;
-      attachmentSize = validation.size ?? input.attachmentFile.size;
     }
 
     const now = new Date().toISOString();

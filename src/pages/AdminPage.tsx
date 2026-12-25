@@ -35,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { FolderCoverImage } from '../components/FolderCoverImage';
+import { ProtectedImage } from '../components/ProtectedImage';
 import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import { AdminSocTab } from '../components/admin/AdminSocTab';
 import { AdminTestsTab } from '../components/admin/AdminTestsTab';
@@ -44,6 +45,8 @@ import { ACADEMIC_YEARS } from '../data/academicYears';
 import { getAttachmentObjectUrl, saveResourceFile } from '../lib/attachmentStore';
 import { isAllowedImageUpload } from '../lib/grading';
 import { safeHttpsUrl, safeMediaPreviewUrl } from '../lib/safeUrl';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { fileService } from '../services/fileService';
 import type { Folder, FolderResource, ResourceType, UserRole } from '../types/domain';
 
 type AdminTab = 'overview' | 'folders' | 'tests' | 'grading' | 'users' | 'soc';
@@ -306,10 +309,26 @@ export const AdminPage: React.FC = () => {
     setFolderModalOpen(false);
   };
 
-  const handleFolderCoverUpload = (folderId: string, file: File) => {
+  const handleFolderCoverUpload = async (folderId: string, file: File) => {
     const check = isAllowedImageUpload(file);
     if (!check.ok) {
       setCoverNotice(check.reason ?? 'نوع الصورة غير مسموح (يُمنع SVG).');
+      return;
+    }
+    if (isSupabaseConfigured) {
+      const targetFolder = folders.find((f) => f.id === folderId);
+      const uploaded = await fileService.uploadFile(file, {
+        purpose: 'folder_cover',
+        folderId,
+        allowGuest: Boolean(targetFolder?.allowGuest),
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        setCoverNotice(uploaded.error ?? 'تعذر رفع صورة غلاف المجلد.');
+        return;
+      }
+      updateFolderCover(folderId, uploaded.url);
+      setCoverNotice('تم رفع وتحديث صورة غلاف المجلد بنجاح.');
+      setTimeout(() => setCoverNotice(null), 3000);
       return;
     }
     const reader = new FileReader();
@@ -373,8 +392,8 @@ export const AdminPage: React.FC = () => {
         setResError('يرجى اختيار ملف بصيغة PDF فقط.');
         return;
       }
-      if (file.size > 20 * 1024 * 1024) {
-        setResError('الحد الأقصى لحجم ملف الـ PDF هو 20 ميجابايت.');
+      if (file.size > 15 * 1024 * 1024) {
+        setResError('الحد الأقصى لحجم ملف الـ PDF هو 15 ميجابايت.');
         return;
       }
     }
@@ -400,18 +419,37 @@ export const AdminPage: React.FC = () => {
         return;
       }
       setResUploading(true);
-      const saved = await saveResourceFile(resFile);
-      setResUploading(false);
-      if (!saved.ok || !saved.id) {
-        setResError(saved.error ?? 'تعذر حفظ الملف.');
-        return;
+      let fileId: string | undefined;
+      let fileUrl = '';
+      if (isSupabaseConfigured) {
+        const targetFolder = folders.find((f) => f.id === targetFolderId);
+        const uploaded = await fileService.uploadFile(resFile, {
+          purpose: 'folder_resource',
+          folderId: targetFolderId || undefined,
+          allowGuest: Boolean(targetFolder?.allowGuest),
+        });
+        setResUploading(false);
+        if (!uploaded.ok || !uploaded.id || !uploaded.url) {
+          setResError(uploaded.error ?? 'تعذر رفع الملف إلى الخادم.');
+          return;
+        }
+        fileId = uploaded.id;
+        fileUrl = uploaded.url;
+      } else {
+        const saved = await saveResourceFile(resFile);
+        setResUploading(false);
+        if (!saved.ok || !saved.id) {
+          setResError(saved.error ?? 'تعذر حفظ الملف.');
+          return;
+        }
+        fileId = saved.id;
       }
       addFolderResource({
         folderId: targetFolderId,
         resourceType: resType,
         title: resTitle.trim() || resFile.name.replace(/\.[^.]+$/, ''),
-        url: '',
-        fileId: saved.id,
+        url: fileUrl,
+        fileId,
         fileName: resFile.name,
         durationOrSize: formatBytesLabel(resFile.size),
       });
@@ -1565,7 +1603,7 @@ export const AdminPage: React.FC = () => {
                         </div>
                       )}
                       {item.attachmentDataUrl && (
-                        <img
+                        <ProtectedImage
                           src={item.attachmentDataUrl}
                           alt="مرفق الطالب"
                           className="mt-3 max-h-56 rounded-xl object-contain"

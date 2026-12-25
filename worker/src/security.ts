@@ -1,5 +1,26 @@
+export interface R2ObjectBodyLike {
+  body: ReadableStream<Uint8Array> | null;
+  size: number;
+  httpEtag?: string;
+  arrayBuffer?: () => Promise<ArrayBuffer>;
+}
+
+export interface R2BucketLike {
+  put(
+    key: string,
+    value: ArrayBuffer | ArrayBufferView | ReadableStream | string | Blob,
+    options?: {
+      httpMetadata?: { contentType?: string; contentDisposition?: string; cacheControl?: string };
+      customMetadata?: Record<string, string>;
+    }
+  ): Promise<unknown>;
+  get(key: string): Promise<R2ObjectBodyLike | null>;
+  delete(key: string): Promise<void>;
+}
+
 export interface WorkerEnv {
   ASSETS?: { fetch(request: Request): Promise<Response> };
+  FILES_BUCKET?: R2BucketLike;
   ENVIRONMENT?: 'staging' | 'production';
   /** Exact full Worker origin (e.g. https://etqan-staging.myacct.workers.dev) — NEVER a wildcard */
   APP_ORIGIN: string;

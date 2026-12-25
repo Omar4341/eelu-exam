@@ -1,5 +1,8 @@
 import type { AllowedTicketImageMime } from './imageValidation';
 
+import { isSupabaseConfigured } from './supabase';
+import { fileService, isServerFileRef } from '../services/fileService';
+
 const DB_NAME = 'etqan_ticket_attachments_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'attachments';
@@ -110,6 +113,9 @@ export async function getAttachmentRecord(id: string): Promise<StoredAttachmentR
 }
 
 export async function getAttachmentObjectUrl(id: string): Promise<string | null> {
+  if (isSupabaseConfigured || isServerFileRef(id)) {
+    return fileService.getFileDisplayUrl(id);
+  }
   const rec = await getAttachmentRecord(id);
   if (!rec) return null;
   if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {

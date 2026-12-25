@@ -30,6 +30,10 @@ run_worker_first = ["/api/*"]
 [env.staging]
 name = "etqan-staging"
 
+[[env.staging.r2_buckets]]
+binding = "FILES_BUCKET"
+bucket_name = "etqan-staging-files"
+
 [env.staging.vars]
 ENVIRONMENT = "staging"
 APP_ORIGIN = "https://etqan-staging.etqan-ao.workers.dev"
@@ -39,6 +43,10 @@ TURNSTILE_REQUIRED = "true"
 
 [env.production]
 name = "etqan"
+
+[[env.production.r2_buckets]]
+binding = "FILES_BUCKET"
+bucket_name = "etqan-prod-files"
 
 [env.production.vars]
 ENVIRONMENT = "production"

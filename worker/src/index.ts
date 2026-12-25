@@ -1,3 +1,4 @@
+import { handleFileDownload, handleFileUpload } from './files';
 import { sendGmailSmtp, type EmailMessage, type GmailSmtpConfig } from './gmailSmtp';
 import {
   buildApiHeaders,
@@ -650,6 +651,16 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
           request,
           env
         );
+      }
+
+      // 8. Step 3: Private R2 File Upload & Ownership-Checked Download
+      if (pathname === '/api/files/upload' && request.method === 'POST') {
+        return handleFileUpload(request, env, rateLimiter, fetchFn);
+      }
+
+      const fileDownloadMatch = /^\/api\/files\/([^/]+)$/.exec(pathname);
+      if (fileDownloadMatch && request.method === 'GET') {
+        return handleFileDownload(fileDownloadMatch[1], request, env, rateLimiter, fetchFn);
       }
 
       // NO general /api/send-email endpoint exists

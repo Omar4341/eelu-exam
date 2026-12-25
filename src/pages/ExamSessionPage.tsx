@@ -25,9 +25,12 @@ import {
 } from 'lucide-react';
 import { AcademicBackdrop } from '../components/AcademicBackdrop';
 import { MathBlock } from '../components/MathBlock';
+import { ProtectedImage } from '../components/ProtectedImage';
 import { useApp } from '../context/AppContext';
 import { defaultEmptyPayload, isAllowedImageUpload } from '../lib/grading';
+import { isSupabaseConfigured } from '../lib/supabase';
 import { translateText } from '../lib/translate';
+import { fileService } from '../services/fileService';
 import type { AnswerPayload, Attempt, QuestionType } from '../types/domain';
 
 type SyncState = 'saved' | 'syncing' | 'offline_local' | 'error';
@@ -446,10 +449,31 @@ export const ExamSessionPage: React.FC = () => {
     setTranslatingTarget(null);
   };
 
-  const handleEssayImageUpload = (questionId: string, file: File) => {
+  const handleEssayImageUpload = async (questionId: string, file: File) => {
     const check = isAllowedImageUpload(file);
     if (!check.ok) {
       setUploadError(check.reason ?? 'ملف غير مسموح.');
+      return;
+    }
+    setUploadError(null);
+    if (isSupabaseConfigured) {
+      const uploaded = await fileService.uploadFile(file, {
+        purpose: 'essay_attachment',
+        attemptId: attemptId ?? undefined,
+        examId: examId ?? undefined,
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        setUploadError(uploaded.error ?? 'تعذر رفع الصورة إلى الخادم.');
+        return;
+      }
+      const prevPayload = latestAnswersRef.current[questionId]?.payload;
+      const currentText = prevPayload?.type === 'essay' ? prevPayload.text : '';
+      updateAnswer(questionId, {
+        type: 'essay',
+        text: currentText,
+        attachmentDataUrl: uploaded.url,
+        attachmentName: uploaded.originalFilename ?? file.name,
+      });
       return;
     }
     const reader = new FileReader();
@@ -1348,7 +1372,7 @@ export const ExamSessionPage: React.FC = () => {
                     <div className="mb-1 text-xs font-bold text-emerald-700">
                       تم إرفاق: {currentPayload.attachmentName}
                     </div>
-                    <img
+                    <ProtectedImage
                       src={currentPayload.attachmentDataUrl}
                       alt="مرفق إجابة المقالي"
                       className="max-h-48 rounded-xl object-contain"

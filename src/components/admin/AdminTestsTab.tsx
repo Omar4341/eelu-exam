@@ -42,6 +42,8 @@ import {
 import { FolderCoverImage } from '../FolderCoverImage';
 import { useApp } from '../../context/AppContext';
 import { ACADEMIC_YEARS } from '../../data/academicYears';
+import { isSupabaseConfigured } from '../../lib/supabase';
+import { fileService } from '../../services/fileService';
 import { isAllowedImageUpload } from '../../lib/grading';
 import {
   parseQuestionImport,
@@ -167,7 +169,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [exCoverError, setExCoverError] = useState<string | null>(null);
   const [exFolderId, setExFolderId] = useState(folders[0]?.id ?? '');
 
-  const handleExamCoverUpload = (file: File | undefined) => {
+  const handleExamCoverUpload = async (file: File | undefined) => {
     if (!file) return;
     setExCoverError(null);
     const check = isAllowedImageUpload(file);
@@ -177,6 +179,19 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     }
     if (file.size > 3 * 1024 * 1024) {
       setExCoverError('الحد الأقصى لحجم صورة الغلاف 3 ميجابايت.');
+      return;
+    }
+    if (isSupabaseConfigured) {
+      const uploaded = await fileService.uploadFile(file, {
+        purpose: 'folder_cover',
+        folderId: exFolderId || undefined,
+        allowGuest: exAllowGuest,
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        setExCoverError(uploaded.error ?? 'تعذر رفع صورة الغلاف إلى الخادم.');
+        return;
+      }
+      setExCover(uploaded.url);
       return;
     }
     const reader = new FileReader();

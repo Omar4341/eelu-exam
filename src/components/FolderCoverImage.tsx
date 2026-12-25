@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { fileService, isServerFileRef } from '../services/fileService';
 
 interface FolderCoverImageProps {
   src: string;
@@ -109,8 +110,26 @@ export const FolderCoverImage: React.FC<FolderCoverImageProps> = ({
   compact = false,
   zoomOnHover = true,
 }) => {
+  const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
+    isServerFileRef(src) ? '' : src
+  );
   const [analysis, setAnalysis] = useState<ImageAnalysis | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    if (!isServerFileRef(src)) {
+      setResolvedSrc(src);
+      return;
+    }
+    let active = true;
+    setResolvedSrc('');
+    void fileService.getFileDisplayUrl(src).then((url) => {
+      if (active && url) setResolvedSrc(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [src]);
 
   useEffect(() => {
     setAnalysis(null);
@@ -118,7 +137,13 @@ export const FolderCoverImage: React.FC<FolderCoverImageProps> = ({
     if (el && el.complete && el.naturalWidth > 0) {
       setAnalysis(analyzeImageEdges(el));
     }
-  }, [src]);
+  }, [resolvedSrc]);
+
+  if (!resolvedSrc) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-slate-100 dark:bg-slate-900" />
+    );
+  }
 
   const handleLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     setAnalysis(analyzeImageEdges(e.currentTarget));
@@ -137,7 +162,7 @@ export const FolderCoverImage: React.FC<FolderCoverImageProps> = ({
       <div className="relative h-full w-full overflow-hidden">
         <img
           ref={imgRef}
-          src={src}
+          src={resolvedSrc}
           alt={alt}
           onLoad={handleLoad}
           className={`h-full w-full object-cover object-center ${
@@ -162,7 +187,7 @@ export const FolderCoverImage: React.FC<FolderCoverImageProps> = ({
       {/* Only use blurred bleed when there is NO exact solid edge color (e.g. forced contain on a photo) */}
       {!hasExactEdgeColor && !isTransparentGraphic && (
         <img
-          src={src}
+          src={resolvedSrc}
           alt=""
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 h-full w-full scale-[2.2] object-cover blur-3xl saturate-110"
