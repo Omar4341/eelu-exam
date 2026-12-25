@@ -148,7 +148,7 @@ export const MascotIntro: React.FC<MascotIntroProps> = ({
       <svg
         viewBox="475 90 1400 1180"
         role="img"
-        aria-label="EELU EXAMS Graduate Mascot Intro"
+        aria-label="Etqan Graduate Mascot Intro"
         className="w-[min(360px,78vw)] overflow-visible"
       >
         <g>
@@ -367,7 +367,7 @@ export const MascotIntro: React.FC<MascotIntroProps> = ({
           dir="ltr"
           className="font-brand text-2xl font-extrabold tracking-wider text-[#0855B8] sm:text-3xl dark:text-sky-400"
         >
-          EELU <span className="text-[#0E335D] dark:text-white">EXAMS</span>
+          ETQAN <span className="text-[#0E335D] dark:text-white">• إتقان</span>
         </div>
       </div>
     </div>

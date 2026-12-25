@@ -1,8 +1,8 @@
 /**
- * Lenient Question Importer & Deduplicator for EELU EXAMS.
+ * Lenient Question Importer & Deduplicator for Etqan.
  *
  * Adapted from proven architecture in `ahmedmostafatech/quiz-engine` (`_shared/importer.ts`)
- * and extended for EELU EXAMS's full 6-question-type model:
+ * and extended for Etqan's full 6-question-type model:
  *   single_choice, multiple_choice, true_false, fill_blank, matching, essay
  *   + mathLatex (KaTeX) + codeSnippet + unitTag + SHA-256 duplicate fingerprinting.
  */

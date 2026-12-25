@@ -172,8 +172,8 @@ export const ExamSessionPage: React.FC = () => {
     }
     if (res.attempt) {
       setAttemptId(res.attempt.id);
-      const localKey = `eelu_draft_${res.attempt.id}`;
-      const idxKey = `eelu_idx_${res.attempt.id}`;
+      const localKey = `etqan_draft_${res.attempt.id}`;
+      const idxKey = `etqan_idx_${res.attempt.id}`;
       const hydrated: Record<string, { payload: AnswerPayload; clientSeq: number }> = {};
 
       for (const [qId, ans] of Object.entries(res.attempt.answers)) {
@@ -284,8 +284,8 @@ export const ExamSessionPage: React.FC = () => {
     setIsSubmitting(true);
     const res = submitAttempt(attemptId, latestAnswersRef.current);
     if (res.attempt) {
-      localStorage.removeItem(`eelu_draft_${attemptId}`);
-      localStorage.removeItem(`eelu_idx_${attemptId}`);
+      localStorage.removeItem(`etqan_draft_${attemptId}`);
+      localStorage.removeItem(`etqan_idx_${attemptId}`);
       navigate(`/results/${res.attempt.id}`, { replace: true });
     } else {
       setIsSubmitting(false);
@@ -326,7 +326,7 @@ export const ExamSessionPage: React.FC = () => {
 
     if (attemptId) {
       try {
-        localStorage.setItem(`eelu_draft_${attemptId}`, JSON.stringify(next));
+        localStorage.setItem(`etqan_draft_${attemptId}`, JSON.stringify(next));
       } catch {
         // Ignore quota error
       }
@@ -376,7 +376,7 @@ export const ExamSessionPage: React.FC = () => {
     setQuestionMapOpen(false);
     if (attemptId) {
       try {
-        localStorage.setItem(`eelu_idx_${attemptId}`, String(idx));
+        localStorage.setItem(`etqan_idx_${attemptId}`, String(idx));
       } catch {
         // Ignore
       }
@@ -393,8 +393,8 @@ export const ExamSessionPage: React.FC = () => {
   const handleManualSave = () => {
     if (attemptId) {
       try {
-        localStorage.setItem(`eelu_draft_${attemptId}`, JSON.stringify(latestAnswersRef.current));
-        localStorage.setItem(`eelu_idx_${attemptId}`, String(currentIndex));
+        localStorage.setItem(`etqan_draft_${attemptId}`, JSON.stringify(latestAnswersRef.current));
+        localStorage.setItem(`etqan_idx_${attemptId}`, String(currentIndex));
       } catch {
         // Ignore
       }
@@ -408,7 +408,7 @@ export const ExamSessionPage: React.FC = () => {
     syncNow(true);
     if (attemptId) {
       try {
-        localStorage.setItem(`eelu_idx_${attemptId}`, String(currentIndex));
+        localStorage.setItem(`etqan_idx_${attemptId}`, String(currentIndex));
       } catch {
         // Ignore
       }

@@ -464,7 +464,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       root.style.colorScheme = 'light';
     }
     try {
-      localStorage.setItem('eelu_exams_theme', state.darkMode ? 'dark' : 'light');
+      localStorage.setItem('etqan_theme', state.darkMode ? 'dark' : 'light');
     } catch {
       // Ignore storage quota errors for theme hint
     }

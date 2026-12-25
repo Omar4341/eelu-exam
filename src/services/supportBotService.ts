@@ -60,7 +60,7 @@ interface KnowledgeChunk {
 }
 
 /**
- * Local RAG knowledge chunks about EELU EXAMS platform policies & features.
+ * Local RAG knowledge chunks about Etqan platform policies & features.
  * SECURITY: Never includes exam answer keys, rubrics, or other students' data.
  * When Supabase + Gemini Edge Function (`support-assistant`) is enabled,
  * this same async `supportBotService.ask` signature swaps to the server endpoint.
@@ -409,7 +409,7 @@ export function createInitialBotMessages(
       id: `bot-init-${Date.now()}`,
       sender: 'bot',
       createdAt: now,
-      text: `أهلاً يا ${firstName} 👋 أنا المساعد الذكي لمنصة EELU EXAMS.\nأقدر أساعدك فوراً في:\n• تصحيح الفرقة الدراسية تلقائياً لو اخترتها بالغلط\n• متابعة حالة تصحيح الأسئلة المقالية أو الامتحانات المفتوحة\n• الإجابة عن أي استفسار بخصوص المنصة\nولو المشكلة محتاجة أدمن المنصة، هحوّلك لعنصر بشري في ضغطة واحدة.`,
+      text: `أهلاً يا ${firstName} 👋 أنا المساعد الذكي لمنصة إتقان.\nأقدر أساعدك فوراً في:\n• تصحيح الفرقة الدراسية تلقائياً لو اخترتها بالغلط\n• متابعة حالة تصحيح الأسئلة المقالية أو الامتحانات المفتوحة\n• الإجابة عن أي استفسار بخصوص المنصة\nولو المشكلة محتاجة أدمن المنصة، هحوّلك لعنصر بشري في ضغطة واحدة.`,
     },
   ];
 }
@@ -434,7 +434,7 @@ export const supportBotService = {
     // 1. Friendly Greeting / Thanks
     if (isPureGreeting(norm)) {
       return {
-        text: `أهلاً بيك يا ${firstName} 👋 منوّر EELU EXAMS! قولي إيه المشكلة أو الاستفسار اللي بيواجهك وهساعدك فوراً، أو اختار من الأسئلة السريعة تحت.`,
+        text: `أهلاً بيك يا ${firstName} 👋 منوّر إتقان! قولي إيه المشكلة أو الاستفسار اللي بيواجهك وهساعدك فوراً، أو اختار من الأسئلة السريعة تحت.`,
       };
     }
 

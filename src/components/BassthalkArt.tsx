@@ -3,60 +3,45 @@ import React, { useEffect, useState } from 'react';
 const BRAND_STROKES: Array<{
   id: string;
   d: string;
-  word: 'eelu' | 'exams';
+  accent: 'primary' | 'secondary';
   delayMs: number;
   durationMs: number;
 }> = [
   // E
-  { id: 'e1-main', d: 'M 18 7 H 6 V 26 H 18', word: 'eelu', delayMs: 50, durationMs: 280 },
-  { id: 'e1-mid', d: 'M 6 16.5 H 16', word: 'eelu', delayMs: 270, durationMs: 120 },
-  // E
-  { id: 'e2-main', d: 'M 37 7 H 25 V 26 H 37', word: 'eelu', delayMs: 340, durationMs: 280 },
-  { id: 'e2-mid', d: 'M 25 16.5 H 35', word: 'eelu', delayMs: 560, durationMs: 120 },
-  // L
-  { id: 'l-main', d: 'M 44 7 V 26 H 55', word: 'eelu', delayMs: 630, durationMs: 220 },
-  // U
+  { id: 'e-main', d: 'M 22 7 H 8 V 26 H 22', accent: 'primary', delayMs: 50, durationMs: 280 },
+  { id: 'e-mid', d: 'M 8 16.5 H 20', accent: 'primary', delayMs: 260, durationMs: 120 },
+  // T
+  { id: 't-top', d: 'M 29 7 H 45', accent: 'primary', delayMs: 360, durationMs: 160 },
+  { id: 't-stem', d: 'M 37 7 V 26', accent: 'primary', delayMs: 490, durationMs: 200 },
+  // Q
   {
-    id: 'u-main',
-    d: 'M 62 7 V 19.5 C 62 24 65 26.2 69 26.2 C 73 26.2 76 24 76 19.5 V 7',
-    word: 'eelu',
-    delayMs: 790,
-    durationMs: 280,
+    id: 'q-loop',
+    d: 'M 62 7 C 55.8 7 52 11.2 52 16.5 C 52 21.8 55.8 26 62 26 C 68.2 26 72 21.8 72 16.5 C 72 11.2 68.2 7 62 7',
+    accent: 'secondary',
+    delayMs: 660,
+    durationMs: 360,
   },
-  // E
-  { id: 'e3-main', d: 'M 101 7 H 89 V 26 H 101', word: 'exams', delayMs: 1040, durationMs: 280 },
-  { id: 'e3-mid', d: 'M 89 16.5 H 99', word: 'exams', delayMs: 1260, durationMs: 120 },
-  // X
-  { id: 'x-1', d: 'M 108 7 L 122 26', word: 'exams', delayMs: 1330, durationMs: 160 },
-  { id: 'x-2', d: 'M 122 7 L 108 26', word: 'exams', delayMs: 1450, durationMs: 160 },
+  { id: 'q-tail', d: 'M 64.5 20.5 L 72.5 27.5', accent: 'secondary', delayMs: 960, durationMs: 140 },
   // A
-  { id: 'a-main', d: 'M 129 26 L 137 7 L 145 26', word: 'exams', delayMs: 1560, durationMs: 240 },
-  { id: 'a-bar', d: 'M 131.6 20 H 142.4', word: 'exams', delayMs: 1750, durationMs: 120 },
-  // M
-  { id: 'm-main', d: 'M 152 26 V 7 L 161 19 L 170 7 V 26', word: 'exams', delayMs: 1820, durationMs: 320 },
-  // S
-  {
-    id: 's-main',
-    d: 'M 190 10.2 C 189.2 7.8 186.8 6.8 183.8 6.8 C 179.8 6.8 177.5 8.8 177.5 11.4 C 177.5 14.3 180.2 15.4 184 16.4 C 188 17.4 191 18.6 191 21.4 C 191 24.2 188.2 26.2 184 26.2 C 180.6 26.2 178.2 25.1 177.2 22.8',
-    word: 'exams',
-    delayMs: 2080,
-    durationMs: 340,
-  },
+  { id: 'a-main', d: 'M 79 26 L 88 7 L 97 26', accent: 'secondary', delayMs: 1080, durationMs: 260 },
+  { id: 'a-bar', d: 'M 82 20 H 94', accent: 'secondary', delayMs: 1290, durationMs: 120 },
+  // N
+  { id: 'n-main', d: 'M 104 26 V 7 L 122 26 V 7', accent: 'secondary', delayMs: 1400, durationMs: 340 },
 ];
 
 function useSplashReady(): boolean {
   const [ready, setReady] = useState<boolean>(() =>
-    Boolean((window as unknown as { __eeluSplashDone?: boolean }).__eeluSplashDone)
+    Boolean((window as unknown as { __etqanSplashDone?: boolean }).__etqanSplashDone)
   );
 
   useEffect(() => {
     if (ready) return;
     const onReady = () => setReady(true);
-    window.addEventListener('eelu:splash-done', onReady, { once: true });
+    window.addEventListener('etqan:splash-done', onReady, { once: true });
     // Safety fallback if mounted outside splash context
     const fallback = window.setTimeout(onReady, 4200);
     return () => {
-      window.removeEventListener('eelu:splash-done', onReady);
+      window.removeEventListener('etqan:splash-done', onReady);
       window.clearTimeout(fallback);
     };
   }, [ready]);
@@ -65,10 +50,10 @@ function useSplashReady(): boolean {
 }
 
 /**
- * Reusable SVG Line-Drawing Wordmark for "EELU EXAMS"
+ * Reusable SVG Line-Drawing Wordmark for "ETQAN" (إتقان)
  * Supports both Navbar (blue/navy) and Hero (bold golden yellow) variants.
  */
-export const EeluDrawnWordmark: React.FC<{
+export const EtqanDrawnWordmark: React.FC<{
   variant?: 'navbar' | 'hero';
   className?: string;
 }> = ({ variant = 'navbar', className = '' }) => {
@@ -78,14 +63,14 @@ export const EeluDrawnWordmark: React.FC<{
 
   return (
     <svg
-      viewBox="0 0 198 38"
+      viewBox="0 0 132 38"
       className={`w-auto overflow-visible ${
         isHero
           ? 'h-12 drop-shadow-[0_4px_14px_rgba(250,204,21,0.28)] sm:h-16 lg:h-[74px]'
           : 'h-7'
       } ${className}`}
       role="img"
-      aria-label="EELU EXAMS"
+      aria-label="ETQAN — إتقان"
       fill="none"
     >
       {BRAND_STROKES.map((s) => (
@@ -99,7 +84,7 @@ export const EeluDrawnWordmark: React.FC<{
           className={`${ready ? 'brand-draw-stroke' : 'opacity-0'} ${
             isHero
               ? 'stroke-[#FACC15]'
-              : s.word === 'eelu'
+              : s.accent === 'primary'
                 ? 'stroke-[#0077ED] dark:stroke-sky-400'
                 : 'stroke-[#0E335D] dark:stroke-white'
           }`}
@@ -114,7 +99,7 @@ export const EeluDrawnWordmark: React.FC<{
         />
       ))}
       <path
-        d="M 5 33.8 Q 98 29.2 192 33.2"
+        d="M 6 33.8 Q 65 29.2 124 33.2"
         pathLength={100}
         strokeWidth={isHero ? '2.8' : '2.3'}
         strokeLinecap="round"
@@ -124,8 +109,8 @@ export const EeluDrawnWordmark: React.FC<{
         style={
           ready
             ? {
-                animationDelay: `${2320 + baseOffsetMs}ms`,
-                animationDuration: '440ms',
+                animationDelay: `${1680 + baseOffsetMs}ms`,
+                animationDuration: '420ms',
               }
             : undefined
         }
@@ -135,9 +120,9 @@ export const EeluDrawnWordmark: React.FC<{
 };
 
 /**
- * 1. Official EELU EXAMS Mascot Logo — Clean transparent lockup with true SVG stroke-drawing wordmark
+ * 1. Official Etqan (إتقان) Mascot Logo — Clean transparent lockup with true SVG stroke-drawing wordmark
  */
-export const EeluMascotLogo: React.FC<{
+export const EtqanMascotLogo: React.FC<{
   theme?: 'on-blue' | 'on-light';
   size?: 'sm' | 'md' | 'lg';
   layout?: 'stacked' | 'horizontal';
@@ -151,11 +136,11 @@ export const EeluMascotLogo: React.FC<{
     return (
       <div className="inline-flex items-center gap-2.5 select-none">
         <img
-          src="/eelu-logo.png?v=2"
-          alt="EELU EXAMS Logo"
+          src="/etqan-logo.png?v=2"
+          alt="شعار منصة إتقان"
           className={`${imgSize} shrink-0 object-contain drop-shadow-xs`}
         />
-        <EeluDrawnWordmark variant="navbar" className={wordmarkHeight} />
+        <EtqanDrawnWordmark variant="navbar" className={wordmarkHeight} />
       </div>
     );
   }
@@ -178,8 +163,8 @@ export const EeluMascotLogo: React.FC<{
   return (
     <div className="inline-flex flex-col items-center justify-center leading-none select-none">
       <img
-        src="/eelu-logo.png?v=2"
-        alt="EELU EXAMS Logo"
+        src="/etqan-logo.png?v=2"
+        alt="شعار منصة إتقان"
         className={`${imgSize} object-contain ${
           theme === 'on-blue'
             ? 'drop-shadow-[0_2px_6px_rgba(255,255,255,0.45)]'
@@ -188,9 +173,9 @@ export const EeluMascotLogo: React.FC<{
       />
       <span
         dir="ltr"
-        className={`-mt-0.5 font-brand tracking-[0.06em] ${textCls} ${labelColor}`}
+        className={`-mt-0.5 font-brand tracking-[0.12em] ${textCls} ${labelColor}`}
       >
-        EELU EXAMS
+        ETQAN
       </span>
     </div>
   );

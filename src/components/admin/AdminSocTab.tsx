@@ -266,7 +266,7 @@ export const AdminSocTab: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `eelu-soc-events-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `etqan-soc-events-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     await refreshAll();

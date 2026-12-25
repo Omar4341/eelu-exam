@@ -1,4 +1,4 @@
--- EELU EXAMS — Step 1 Production Hardening Migration (Staging First)
+-- Etqan — Step 1 Production Hardening Migration (Staging First)
 -- Scope: Auth onboarding trigger, immutable registered email, academic year lock + 1-time self-correction,
 -- admin year override, server-enforced Admin MFA (aal2), and RPC execute lock-down.
 

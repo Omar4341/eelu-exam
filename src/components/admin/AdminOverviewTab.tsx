@@ -729,7 +729,7 @@ export const AdminOverviewTab: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => exportCsv('eelu-results.csv')}
+              onClick={() => exportCsv('etqan-results.csv')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-[#131E33] dark:text-slate-200 dark:hover:bg-[#1A2844]"
             >
               <Download className="h-3.5 w-3.5" />
@@ -737,7 +737,7 @@ export const AdminOverviewTab: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => exportCsv('eelu-grades-excel.csv')}
+              onClick={() => exportCsv('etqan-grades-excel.csv')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-600 hover:text-white dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400 dark:hover:bg-emerald-600 dark:hover:text-white"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />

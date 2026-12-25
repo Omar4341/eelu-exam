@@ -1,4 +1,4 @@
--- EELU EXAMS — Step 1 Addendum: Persistent Service-Role Atomic Rate Limiting
+-- Etqan — Step 1 Addendum: Persistent Service-Role Atomic Rate Limiting
 -- Security properties:
 -- 1. Stores ONLY SHA-256 hashed keys (never raw emails or raw IPs).
 -- 2. Accessible ONLY by `service_role` (RLS enabled with zero policies + REVOKE ALL from public/anon/authenticated).

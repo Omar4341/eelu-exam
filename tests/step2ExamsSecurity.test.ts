@@ -5,7 +5,7 @@ import { InMemoryTestRateLimiter, type WorkerEnv } from '../worker/src/security'
 
 const STAGING_ENV: WorkerEnv = {
   ENVIRONMENT: 'staging',
-  APP_ORIGIN: 'https://eelu-exams-staging.example-user.workers.dev',
+  APP_ORIGIN: 'https://etqan-staging.example-user.workers.dev',
   SUPABASE_URL: 'https://stagingprojref.supabase.co',
   SUPABASE_ANON_KEY: 'public-anon-key',
   SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-secret',
@@ -21,7 +21,7 @@ const QUESTION_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
 describe('Step 2 Security — URL Allowlists (Audit H5)', () => {
   it('safeHttpsUrl allows ONLY https:// and blocks javascript:, data:, vbscript:, http://', () => {
-    expect(safeHttpsUrl('https://eelu.edu.eg/slides.pdf')).toBe('https://eelu.edu.eg/slides.pdf');
+    expect(safeHttpsUrl('https://etqan.app/slides.pdf')).toBe('https://etqan.app/slides.pdf');
     expect(safeHttpsUrl('javascript:alert(1)')).toBeNull();
     expect(safeHttpsUrl('JAVASCRIPT:alert(document.cookie)')).toBeNull();
     expect(safeHttpsUrl('data:text/html,<script>alert(1)</script>')).toBeNull();

@@ -1,4 +1,4 @@
--- EELU EXAMS — Step 2 Production Hardening Migration (Staging First)
+-- Etqan — Step 2 Production Hardening Migration (Staging First)
 -- Scope:
 -- 1. Align folders, folder_resources, exams, questions, and attempt_answers columns with app schema.
 -- 2. Enforce academic-year isolation inside start_attempt() and exam_versions_select RLS.

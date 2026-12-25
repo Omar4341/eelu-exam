@@ -10,7 +10,7 @@ import {
   Lock,
   Mail,
 } from 'lucide-react';
-import { EeluMascotLogo } from '../components/BassthalkArt';
+import { EtqanMascotLogo } from '../components/BassthalkArt';
 import { authService, MIN_PASSWORD_LENGTH } from '../services/authService';
 
 /**
@@ -87,7 +87,7 @@ export const ResetPasswordPage: React.FC = () => {
     <div dir="rtl" className="flex min-h-screen items-center justify-center bg-[#F3F6FA] px-4 py-10 dark:bg-[#0B111E]">
       <div className="app-card w-full max-w-md space-y-5 rounded-3xl p-6 sm:p-8">
         <div className="flex flex-col items-center text-center">
-          <EeluMascotLogo theme="on-light" size="md" />
+          <EtqanMascotLogo theme="on-light" size="md" />
           <h1 className="mt-4 font-heading text-2xl font-black text-slate-900 dark:text-white">
             تعيين كلمة سر جديدة
           </h1>

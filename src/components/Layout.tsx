@@ -17,7 +17,7 @@ import {
   User,
 } from 'lucide-react';
 import { AcademicBackdrop } from './AcademicBackdrop';
-import { EeluMascotLogo } from './BassthalkArt';
+import { EtqanMascotLogo } from './BassthalkArt';
 import { PlatformAnnouncementBar } from './PlatformAnnouncementBar';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
@@ -403,10 +403,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3 xl:justify-self-start">
             <Link to="/" className="transition-opacity hover:opacity-85">
               <span className="sm:hidden">
-                <EeluMascotLogo layout="horizontal" size="sm" />
+                <EtqanMascotLogo layout="horizontal" size="sm" />
               </span>
               <span className="hidden sm:inline-flex">
-                <EeluMascotLogo layout="horizontal" size="md" />
+                <EtqanMascotLogo layout="horizontal" size="md" />
               </span>
             </Link>
           </div>
@@ -860,13 +860,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <footer className="relative z-10 mt-16 border-t border-[#b2d2ec] bg-[#cde5f7] px-6 pt-12 pb-24 md:px-14 md:pb-12 dark:border-slate-800 dark:bg-[#0D1526]">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-10 md:flex-row md:items-center">
           <div className="space-y-4 md:w-1/2">
-            <EeluMascotLogo theme="on-light" size="lg" />
+            <EtqanMascotLogo theme="on-light" size="lg" />
             <p className="max-w-md text-sm leading-relaxed font-medium text-[#013399] dark:text-[#B5ECFF]">
-              تم صنع هذه المنصة بهدف تهيئة طلاب جامعة EELU للمذاكرة المنظمة والامتحانات التفاعلية
+              تم صنع هذه المنصة بهدف تهيئة الطلاب للمذاكرة المنظمة والامتحانات التفاعلية
               مع حفظ تلقائي للإجابات وتصحيح فوري عادل.
             </p>
             <div className="text-xs font-extrabold text-slate-900 dark:text-slate-200">
-              جميع الحقوق محفوظة © 2026 — EELU EXAMS
+              جميع الحقوق محفوظة © 2026 — إتقان (ETQAN)
             </div>
           </div>
 

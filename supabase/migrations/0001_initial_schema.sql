@@ -1,4 +1,4 @@
--- EELU Exams — Initial Postgres Schema & RLS Policies (Supabase)
+-- Etqan — Initial Postgres Schema & RLS Policies (Supabase)
 -- Non-negotiable rules enforced at DB level:
 -- 1. question_keys is never readable by students directly.
 -- 2. user_roles is the single source of truth for permissions; students cannot modify it.

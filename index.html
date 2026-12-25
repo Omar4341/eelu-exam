@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <link rel="icon" type="image/png" href="/eelu-logo.png" />
-    <title>EELU EXAMS — تجميع شامل للامتحانات السابقة والكويزات والاسايمنتات</title>
+    <link rel="icon" type="image/png" href="/etqan-logo.png" />
+    <title>إتقان | ETQAN — منصة المذاكرة والامتحانات التفاعلية</title>
     <style>
       html { background-color: #d8ecfa; color: #0f172a; }
       html.dark, html.dark body { background-color: #0b111e; color: #f3f4f6; }
@@ -14,13 +14,13 @@
       (function () {
         try {
           var isDark = false;
-          var saved = localStorage.getItem('eelu_exams_theme');
+          var saved = localStorage.getItem('etqan_theme');
           if (saved === 'dark') {
             isDark = true;
           } else if (saved === 'light') {
             isDark = false;
           } else {
-            var raw = localStorage.getItem('eelu_exams_state_v2');
+            var raw = localStorage.getItem('etqan_state_v2');
             if (raw) {
               var parsed = JSON.parse(raw);
               if (parsed && parsed.darkMode === true) isDark = true;

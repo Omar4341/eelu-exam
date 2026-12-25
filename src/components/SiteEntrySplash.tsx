@@ -23,8 +23,8 @@ export const SiteEntrySplash: React.FC = () => {
   useEffect(() => {
     if (phase !== 'intro_exit') return;
     // Notify drawn wordmarks (navbar & hero) to start drawing as splash reveals the site
-    (window as unknown as { __eeluSplashDone?: boolean }).__eeluSplashDone = true;
-    window.dispatchEvent(new Event('eelu:splash-done'));
+    (window as unknown as { __etqanSplashDone?: boolean }).__etqanSplashDone = true;
+    window.dispatchEvent(new Event('etqan:splash-done'));
     const t = window.setTimeout(() => setPhase('done'), 380);
     return () => window.clearTimeout(t);
   }, [phase]);

@@ -247,13 +247,13 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
         if (env.GMAIL_USER && env.GMAIL_APP_PASSWORD && verified.actor.email) {
           const safeAppLink = buildSafeRedirectUrl(env, '/');
           await sendEmailFn(
-            { user: env.GMAIL_USER, appPassword: env.GMAIL_APP_PASSWORD, fromName: 'EELU EXAMS' },
+            { user: env.GMAIL_USER, appPassword: env.GMAIL_APP_PASSWORD, fromName: 'إتقان — ETQAN' },
             {
               to: verified.actor.email,
-              subject: 'تنبيه أمني: تم تغيير كلمة سر حسابك في EELU EXAMS',
-              text: `تم تغيير كلمة السر لحسابك في EELU EXAMS وتم تسجيل خروج جميع الأجهزة الأخرى تلقائياً.\nإذا لم تكن أنت من قام بذلك، يرجى إعادة تعيين كلمة السر فوراً عبر: ${safeAppLink}`,
+              subject: 'تنبيه أمني: تم تغيير كلمة سر حسابك في إتقان (ETQAN)',
+              text: `تم تغيير كلمة السر لحسابك في إتقان (ETQAN) وتم تسجيل خروج جميع الأجهزة الأخرى تلقائياً.\nإذا لم تكن أنت من قام بذلك، يرجى إعادة تعيين كلمة السر فوراً عبر: ${safeAppLink}`,
               html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;line-height:1.8;">
-                <h3>تنبيه أمني — EELU EXAMS</h3>
+                <h3>تنبيه أمني — إتقان (ETQAN)</h3>
                 <p>تم تغيير كلمة السر لحسابك بنجاح، وتم تسجيل خروج جميع الأجهزة الأخرى تلقائياً لحمايتك.</p>
                 <p>إذا لم تكن أنت من قام بهذا التغيير، استخدم «نسيت كلمة السر» فوراً على المنصة: <a href="${safeAppLink}">${safeAppLink}</a></p>
               </div>`,
@@ -424,15 +424,15 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
         const scannerSafeUrl = `${redirectTo}?token_hash=${encodeURIComponent(hashedToken)}&type=recovery`;
 
         const mailResult = await sendEmailFn(
-          { user: env.GMAIL_USER, appPassword: env.GMAIL_APP_PASSWORD, fromName: 'EELU EXAMS' },
+          { user: env.GMAIL_USER, appPassword: env.GMAIL_APP_PASSWORD, fromName: 'إتقان — ETQAN' },
           {
             to: targetUser.email,
-            subject: 'إعادة تعيين كلمة السر — EELU EXAMS',
-            text: `طلب أدمن المنصة إرسال رابط إعادة تعيين كلمة السر لحسابك في EELU EXAMS.\nافتح الرابط التالي لتعيين كلمة سر جديدة (صالح لمرة واحدة ولمدة قصيرة):\n${scannerSafeUrl}${
+            subject: 'إعادة تعيين كلمة السر — إتقان (ETQAN)',
+            text: `طلب أدمن المنصة إرسال رابط إعادة تعيين كلمة السر لحسابك في إتقان (ETQAN).\nافتح الرابط التالي لتعيين كلمة سر جديدة (صالح لمرة واحدة ولمدة قصيرة):\n${scannerSafeUrl}${
               emailOtp ? `\nأو استخدم رمز التحقق في صفحة إعادة التعيين: ${emailOtp}` : ''
             }\nإذا لم تطلب ذلك تجاهل هذه الرسالة.`,
             html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;line-height:1.8;">
-              <h2>إعادة تعيين كلمة السر — EELU EXAMS</h2>
+              <h2>إعادة تعيين كلمة السر — إتقان (ETQAN)</h2>
               <p>تم إرسال رابط إعادة تعيين كلمة السر لحسابك بناءً على طلب الدعم الفني.</p>
               <p>
                 <a href="${scannerSafeUrl}" style="display:inline-block;padding:12px 20px;background:#0861C5;color:#fff;text-decoration:none;border-radius:10px;font-weight:bold;">

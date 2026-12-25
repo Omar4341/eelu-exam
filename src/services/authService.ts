@@ -361,12 +361,12 @@ export const authService = {
   },
 
   async enrollAdminTotp(
-    friendlyName = 'EELU Admin Authenticator'
+    friendlyName = 'Etqan Admin Authenticator'
   ): Promise<{ ok: true; data: TotpEnrollmentData } | { ok: false; error: string }> {
     if (!isSupabaseConfigured || !supabase) {
       return { ok: false, error: 'Supabase غير مربوط حالياً.' };
     }
-    const cleanName = friendlyName.trim().slice(0, 60) || 'EELU Admin Authenticator';
+    const cleanName = friendlyName.trim().slice(0, 60) || 'Etqan Admin Authenticator';
     const { data, error } = await supabase.auth.mfa.enroll({
       factorType: 'totp',
       friendlyName: cleanName,

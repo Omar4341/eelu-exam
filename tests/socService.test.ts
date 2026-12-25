@@ -29,7 +29,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 const ADMIN_ACTOR: SocActor = {
   userId: 'admin-omar-1',
   fullName: 'د. عمر حسن',
-  email: 'omar.admin@eelu.edu.eg',
+  email: 'omar.admin@etqan.app',
 };
 
 describe('socService (local async data layer)', () => {

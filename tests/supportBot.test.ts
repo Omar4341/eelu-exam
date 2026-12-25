@@ -10,7 +10,7 @@ import type { UserProfile } from '../src/types/domain';
 const baseStudent: UserProfile = {
   userId: 'stu-test-1',
   fullName: 'أحمد محمود',
-  email: 'ahmed@eelu.edu.eg',
+  email: 'ahmed@etqan.app',
   role: 'student',
   academicYearId: 2,
   academicYearAutoChangedAt: null,

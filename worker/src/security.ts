@@ -1,7 +1,7 @@
 export interface WorkerEnv {
   ASSETS?: { fetch(request: Request): Promise<Response> };
   ENVIRONMENT?: 'staging' | 'production';
-  /** Exact full Worker origin (e.g. https://eelu-exams-staging.myacct.workers.dev) — NEVER a wildcard */
+  /** Exact full Worker origin (e.g. https://etqan-staging.myacct.workers.dev) — NEVER a wildcard */
   APP_ORIGIN: string;
   /** Exact public Supabase project URL (e.g. https://xxxx.supabase.co) */
   SUPABASE_URL: string;

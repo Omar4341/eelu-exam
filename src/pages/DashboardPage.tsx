@@ -23,7 +23,7 @@ import {
   BentoDiscussionCapArt,
   BentoNotebooksArt,
   BentoStudentDeskArt,
-  EeluDrawnWordmark,
+  EtqanDrawnWordmark,
   HeroIllustrationScene,
 } from '../components/BassthalkArt';
 import { FolderCoverImage } from '../components/FolderCoverImage';
@@ -292,7 +292,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                 <h1 className="font-heading text-3xl leading-[1.28] font-black text-white sm:text-5xl lg:text-[3.35rem]">
                   <span className="hero-enter-1 block">مرحباً بك في</span>
                   <span className="hero-enter-2 relative mt-2 inline-flex justify-center lg:justify-start">
-                    <EeluDrawnWordmark variant="hero" />
+                    <EtqanDrawnWordmark variant="hero" />
                   </span>
                 </h1>
 
@@ -331,15 +331,15 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                     dir="ltr"
                     className="relative z-10 flex items-center justify-between rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 text-[11px] font-semibold text-blue-100/90"
                   >
-                    <span className="truncate">eelu-exams.edu.eg</span>
+                    <span className="truncate">etqan.app</span>
                     <span className="h-2 w-2 shrink-0 rounded-full bg-[#FACC15]" />
                   </div>
 
                   {/* Mascot Visual */}
                   <div className="relative z-10 my-5 flex justify-center">
                     <img
-                      src="/eelu-logo.png?v=2"
-                      alt="شعار EELU EXAMS"
+                      src="/etqan-logo.png?v=2"
+                      alt="شعار منصة إتقان"
                       className="hero-float-a h-32 w-auto object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.35)] sm:h-36"
                     />
                   </div>
@@ -543,7 +543,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                         className={`mr-5 h-3 w-24 rounded-t-xl ${yTheme.tab} opacity-85 transition-opacity group-hover:opacity-100`}
                       />
 
-                      <div className="eelu-folder-card flex flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl border border-slate-200/90 bg-white shadow-[0_10px_28px_-14px_rgba(14,51,93,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-[#0080FF] dark:border-slate-800 dark:bg-[#0E1627] dark:shadow-[0_14px_34px_-16px_rgba(0,0,0,0.5)]">
+                      <div className="etqan-folder-card flex flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl border border-slate-200/90 bg-white shadow-[0_10px_28px_-14px_rgba(14,51,93,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-[#0080FF] dark:border-slate-800 dark:bg-[#0E1627] dark:shadow-[0_14px_34px_-16px_rgba(0,0,0,0.5)]">
                         {/* Year Banner */}
                         <div
                           className={`relative flex h-36 w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-bl ${yTheme.gradient} p-5 text-white`}
@@ -723,7 +723,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                         />
 
                         {/* Main Folder Card Shell */}
-                        <div className="eelu-folder-card flex flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl border border-slate-200/90 bg-white shadow-[0_10px_28px_-14px_rgba(14,51,93,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-[#0080FF] dark:border-slate-800 dark:bg-[#0E1627] dark:shadow-[0_14px_34px_-16px_rgba(0,0,0,0.5)]">
+                        <div className="etqan-folder-card flex flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl border border-slate-200/90 bg-white shadow-[0_10px_28px_-14px_rgba(14,51,93,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-[#0080FF] dark:border-slate-800 dark:bg-[#0E1627] dark:shadow-[0_14px_34px_-16px_rgba(0,0,0,0.5)]">
                           {/* Balanced Cover Visual */}
                           <div className="relative h-44 w-full overflow-hidden bg-slate-100 dark:bg-slate-900">
                             {folder.coverImageUrl ? (
@@ -886,7 +886,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                   مادة «{lockedFolderPrompt.title}» للمسجلين فقط
                 </h3>
                 <p className="mt-2 text-xs leading-relaxed font-semibold text-slate-500 dark:text-slate-400">
-                  سجّل دخولك أو أنشئ حساباً مجاناً على EELU EXAMS لفتح جميع مواد فرقتك وحل
+                  سجّل دخولك أو أنشئ حساباً مجاناً على إتقان لفتح جميع مواد فرقتك وحل
                   الامتحانات وحفظ درجاتك ومراجعتها في أي وقت.
                 </p>
 
@@ -917,7 +917,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
-                رحلتك في <span className="text-[#0080FF]">EELU EXAMS</span> خطوة بخطوة
+                رحلتك في <span className="text-[#0080FF]">إتقان</span> خطوة بخطوة
               </h2>
               <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                 كل الأدوات اللي محتاجها عشان تذاكر بذكاء وتضمن درجات أعمال السنة والفاينال:

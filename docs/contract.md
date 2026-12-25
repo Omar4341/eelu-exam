@@ -1,4 +1,4 @@
-# EELU Exams — Backend & Data Contract (`docs/contract.md`)
+# Etqan — Backend & Data Contract (`docs/contract.md`)
 
 هذا العقد هو المرجع التقني لقاعدة بيانات Postgres (Supabase) وسياسات RLS وواجهات دوال الخادم (RPCs).
 

@@ -5,7 +5,7 @@ import {
   BentoExamsLibraryArt,
   BentoSelectYearArt,
   BentoStudentDeskArt,
-  EeluDrawnWordmark,
+  EtqanDrawnWordmark,
   HeroIllustrationScene,
   SubjectPickerArt,
 } from '../components/BassthalkArt';
@@ -41,7 +41,7 @@ export const LandingPage: React.FC<{ hideHero?: boolean }> = ({ hideHero = false
               <h1 className="font-heading text-3xl leading-[1.28] font-black text-white sm:text-5xl lg:text-[3.35rem]">
                 <span className="hero-enter-1 block">مرحباً بك في</span>
                 <span className="hero-enter-2 relative mt-2 inline-flex justify-center lg:justify-start">
-                  <EeluDrawnWordmark variant="hero" />
+                  <EtqanDrawnWordmark variant="hero" />
                 </span>
               </h1>
 
@@ -89,14 +89,14 @@ export const LandingPage: React.FC<{ hideHero?: boolean }> = ({ hideHero = false
                   dir="ltr"
                   className="relative z-10 flex items-center justify-between rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 text-[11px] font-semibold text-blue-100/90"
                 >
-                  <span className="truncate">eelu-exams.edu.eg</span>
+                  <span className="truncate">etqan.app</span>
                   <span className="h-2 w-2 shrink-0 rounded-full bg-[#FACC15]" />
                 </div>
 
                 <div className="relative z-10 my-5 flex justify-center">
                   <img
-                    src="/eelu-logo.png?v=2"
-                    alt="شعار EELU EXAMS"
+                    src="/etqan-logo.png?v=2"
+                    alt="شعار منصة إتقان"
                     className="hero-float-a h-32 w-auto object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.35)] sm:h-36"
                   />
                 </div>
@@ -124,7 +124,7 @@ export const LandingPage: React.FC<{ hideHero?: boolean }> = ({ hideHero = false
                 dir="ltr"
                 className="relative z-10 inline-block bg-gradient-to-l from-[#0EA5E9] via-[#0077ED] to-[#0855B8] bg-clip-text font-brand text-[1.04em] font-black tracking-tight text-transparent drop-shadow-[0_2px_8px_rgba(0,119,237,0.18)] dark:from-[#7DD3FC] dark:via-[#38BDF8] dark:to-[#0EA5E9] dark:drop-shadow-[0_2px_10px_rgba(56,189,248,0.28)]"
               >
-                EELU EXAMS
+                ETQAN
               </span>
               <svg
                 viewBox="0 0 320 116"

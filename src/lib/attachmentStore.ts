@@ -1,6 +1,6 @@
 import type { AllowedTicketImageMime } from './imageValidation';
 
-const DB_NAME = 'eelu_ticket_attachments_db';
+const DB_NAME = 'etqan_ticket_attachments_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'attachments';
 

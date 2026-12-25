@@ -41,7 +41,7 @@ const USERS: UserProfile[] = [
   {
     userId: 'stu-1',
     fullName: 'أحمد محمود',
-    email: 'ahmed@eelu.edu.eg',
+    email: 'ahmed@etqan.app',
     role: 'student',
     academicYearId: 2,
     createdAt: '2026-12-01T10:00:00Z',
@@ -49,7 +49,7 @@ const USERS: UserProfile[] = [
   {
     userId: 'stu-2',
     fullName: 'سارة علي',
-    email: 'sara@eelu.edu.eg',
+    email: 'sara@etqan.app',
     role: 'student',
     academicYearId: 1,
     createdAt: '2026-12-01T10:00:00Z',
@@ -57,7 +57,7 @@ const USERS: UserProfile[] = [
   {
     userId: 'adm-1',
     fullName: 'د. عمر حسن',
-    email: 'omar@eelu.edu.eg',
+    email: 'omar@etqan.app',
     role: 'admin',
     academicYearId: 2,
     createdAt: '2026-12-01T10:00:00Z',

@@ -25,7 +25,7 @@ export const SEED_USERS: UserProfile[] = [
   {
     userId: 'stu-ahmed-1',
     fullName: 'أحمد محمود',
-    email: 'ahmed.student@eelu.edu.eg',
+    email: 'ahmed.student@etqan.app',
     role: 'student',
     academicYearId: 2,
     createdAt: '2026-09-15T10:00:00Z',
@@ -33,7 +33,7 @@ export const SEED_USERS: UserProfile[] = [
   {
     userId: 'stu-sara-2',
     fullName: 'سارة خالد',
-    email: 'sara.student@eelu.edu.eg',
+    email: 'sara.student@etqan.app',
     role: 'student',
     academicYearId: 2,
     createdAt: '2026-09-16T12:30:00Z',
@@ -41,7 +41,7 @@ export const SEED_USERS: UserProfile[] = [
   {
     userId: 'admin-omar-1',
     fullName: 'د. عمر حسن',
-    email: 'admin@eelu.edu.eg',
+    email: 'admin@etqan.app',
     role: 'admin',
     academicYearId: 2,
     createdAt: '2026-09-01T08:00:00Z',

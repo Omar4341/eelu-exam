@@ -6,7 +6,7 @@ import {
 } from '../src/lib/questionImporter';
 import type { StudentQuestion } from '../src/types/domain';
 
-describe('questionImporter (adapted from quiz-engine for all 6 EELU types)', () => {
+describe('questionImporter (adapted from quiz-engine for all 6 Etqan types)', () => {
   it('repairs comments, trailing commas, markdown fences, and salvages truncated JSON', () => {
     const broken = `\`\`\`json
     [
@@ -27,7 +27,7 @@ describe('questionImporter (adapted from quiz-engine for all 6 EELU types)', () 
     expect(res.notes.some((n) => n.includes('إنقاذ'))).toBe(true);
   });
 
-  it('parses all 6 EELU question types including matching, mathLatex, and Arabic aliases', async () => {
+  it('parses all 6 Etqan question types including matching, mathLatex, and Arabic aliases', async () => {
     const payload = JSON.stringify({
       'الوحدة الأولى': [
         {

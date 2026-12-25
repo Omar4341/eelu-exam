@@ -15,7 +15,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { TurnstileWidget } from '../components/auth/TurnstileWidget';
-import { EeluMascotLogo, LoginKeyholeArt } from '../components/BassthalkArt';
+import { EtqanMascotLogo, LoginKeyholeArt } from '../components/BassthalkArt';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
 import { isSupabaseConfigured, turnstileSiteKey } from '../lib/supabase';
@@ -49,7 +49,7 @@ export const LoginPage: React.FC = () => {
       <div className="flex min-h-screen items-center justify-center bg-[#F3F6FA] px-4 py-10 dark:bg-[#0B111E]">
         <div className="app-card w-full max-w-lg rounded-3xl p-8 text-center">
           <div className="mx-auto mb-4 flex justify-center">
-            <EeluMascotLogo theme="on-light" size="lg" />
+            <EtqanMascotLogo theme="on-light" size="lg" />
           </div>
           <h1 className="font-heading text-2xl font-black">أهلاً بك يا {currentUser.fullName}!</h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
@@ -187,13 +187,13 @@ export const LoginPage: React.FC = () => {
 
           <div className="w-full max-w-md">
             <div className="flex flex-col items-center text-center">
-              <EeluMascotLogo theme="on-light" size="lg" />
+              <EtqanMascotLogo theme="on-light" size="lg" />
               <h1 className="mt-6 font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
                 {view === 'forgot'
                   ? 'استعادة كلمة السر'
                   : view === 'register'
                     ? 'أنشئ حسابك الدراسي الآن'
-                    : 'أهلاً بك في EELU EXAMS'}
+                    : 'أهلاً بك في منصة إتقان'}
               </h1>
               <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
                 {view === 'forgot'
@@ -454,7 +454,7 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <div className="w-full max-w-md space-y-3 text-right">
-            <EeluMascotLogo theme="on-blue" size="lg" />
+            <EtqanMascotLogo theme="on-blue" size="lg" />
             <p className="text-base leading-relaxed font-medium text-blue-50">
               منصة متكاملة بتساعدك تذاكر صح، تحل امتحاناتك الجامعية بثقة، وتوصل لأعلى درجاتك بكل
               سهولة وراحة.

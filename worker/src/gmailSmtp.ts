@@ -60,10 +60,10 @@ function dotStuff(body: string): string {
 }
 
 export function buildMimePayload(config: GmailSmtpConfig, msg: EmailMessage): string {
-  const fromName = encodeMimeHeaderUtf8(config.fromName ?? 'EELU EXAMS');
+  const fromName = encodeMimeHeaderUtf8(config.fromName ?? 'إتقان — ETQAN');
   const subject = encodeMimeHeaderUtf8(msg.subject.trim());
   const date = new Date().toUTCString();
-  const boundary = `eelu_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const boundary = `etqan_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 
   const headers = [
     `From: ${fromName} <${config.user.trim()}>`,
@@ -178,7 +178,7 @@ export async function sendGmailSmtp(
       throw new Error(`SMTP greeting failed with code ${greeting.code}`);
     }
 
-    await sendCmd('EHLO eelu-exams.local', [250]);
+    await sendCmd('EHLO etqan.local', [250]);
     await sendCmd('AUTH LOGIN', [334]);
     await sendCmd(toBase64Utf8(config.user.trim()), [334]);
     await sendCmd(toBase64Utf8(config.appPassword.trim()), [235]);

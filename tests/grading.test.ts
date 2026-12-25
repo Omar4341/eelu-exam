@@ -10,7 +10,7 @@ import {
 import { isQuestionAnswered } from '../src/pages/ExamSessionPage';
 import type { Attempt, Exam, QuestionKey, StudentQuestion } from '../src/types/domain';
 
-describe('EELU Exams — Core Grading & Integrity Rules', () => {
+describe('Etqan — Core Grading & Integrity Rules', () => {
   it('computes the exact 7.5 / 10 equal-weight example from PLAN.md', () => {
     const exam: Exam = {
       id: 'ex-1',

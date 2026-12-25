@@ -118,40 +118,40 @@
 }
 
 /* Pure CSS Interactive 3D Folder Micro-Animation (150-240ms) */
-.eelu-folder-card {
+.etqan-folder-card {
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 200ms ease;
 }
 
-.eelu-folder-card:hover {
+.etqan-folder-card:hover {
   transform: translateY(-4px);
   box-shadow: 0 20px 36px -14px rgba(0, 128, 255, 0.24);
   border-color: rgba(0, 128, 255, 0.45);
 }
 
-.eelu-folder-sheet {
+.etqan-folder-sheet {
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.eelu-folder-card:hover .eelu-folder-sheet {
+.etqan-folder-card:hover .etqan-folder-sheet {
   transform: translateY(-8px) rotate(-2deg);
 }
 
-.eelu-folder-flap {
+.etqan-folder-flap {
   transform-origin: bottom center;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.eelu-folder-card:hover .eelu-folder-flap {
+.etqan-folder-card:hover .etqan-folder-flap {
   transform: perspective(420px) rotateX(-16deg);
 }
 
-.eelu-folder-cover {
+.etqan-folder-cover {
   transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.eelu-folder-card:hover .eelu-folder-cover {
+.etqan-folder-card:hover .etqan-folder-cover {
   transform: scale(1.05);
 }
 

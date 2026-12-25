@@ -29,14 +29,14 @@ function makeFakeJwt(payload: Record<string, unknown>): string {
 
 const STAGING_ENV: WorkerEnv = {
   ENVIRONMENT: 'staging',
-  APP_ORIGIN: 'https://eelu-exams-staging.example-user.workers.dev',
+  APP_ORIGIN: 'https://etqan-staging.example-user.workers.dev',
   SUPABASE_URL: 'https://stagingprojref.supabase.co',
   SUPABASE_ANON_KEY: 'public-anon-test-key',
   SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-secret',
   RATE_LIMIT_PEPPER: 'test-pepper',
   TURNSTILE_SECRET_KEY: 'test-turnstile-secret',
   TURNSTILE_REQUIRED: 'true',
-  GMAIL_USER: 'eelu.noreply@gmail.com',
+  GMAIL_USER: 'etqan.noreply@gmail.com',
   GMAIL_APP_PASSWORD: 'test-app-password',
   ALLOW_LOCALHOST: 'true',
 };
@@ -44,7 +44,7 @@ const STAGING_ENV: WorkerEnv = {
 const PROD_ENV: WorkerEnv = {
   ...STAGING_ENV,
   ENVIRONMENT: 'production',
-  APP_ORIGIN: 'https://eelu-exams.example-user.workers.dev',
+  APP_ORIGIN: 'https://etqan.example-user.workers.dev',
   SUPABASE_URL: 'https://prodprojref.supabase.co',
   ALLOW_LOCALHOST: 'false',
 };
@@ -124,15 +124,15 @@ SUPABASE_URL = "https://prd999.supabase.co"
   });
 
   it('hashes rate-limit keys with SHA-256 and never stores raw emails or IPs', async () => {
-    const h = await hashRateLimitKey('forgot:email', 'Student@EELU.edu.eg', 'pep');
+    const h = await hashRateLimitKey('forgot:email', 'Student@Etqan.app', 'pep');
     expect(h).toMatch(/^[0-9a-f]{64}$/);
     expect(h).not.toContain('student');
-    expect(h).not.toContain('eelu');
+    expect(h).not.toContain('etqan');
   });
 
   it('rejects SMTP header injection attempts', () => {
     const res = validateEmailFields({
-      to: 'student@eelu.edu.eg\r\nBcc: attacker@evil.com',
+      to: 'student@etqan.app\r\nBcc: attacker@evil.com',
       subject: 'Hello',
       text: 'Body',
     });
@@ -162,7 +162,7 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
     const fakeFetch: typeof fetch = async (input) => {
       const url = String(input);
       if (url.endsWith('/auth/v1/user')) {
-        return new Response(JSON.stringify({ id: STUDENT_ID, email: 'student@eelu.edu.eg' }), {
+        return new Response(JSON.stringify({ id: STUDENT_ID, email: 'student@etqan.app' }), {
           status: 200,
         });
       }
@@ -205,7 +205,7 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
     const fakeFetch: typeof fetch = async (input) => {
       const url = String(input);
       if (url.endsWith('/auth/v1/user')) {
-        return new Response(JSON.stringify({ id: ADMIN_ID, email: 'admin@eelu.edu.eg' }), {
+        return new Response(JSON.stringify({ id: ADMIN_ID, email: 'admin@etqan.app' }), {
           status: 200,
         });
       }
@@ -243,7 +243,7 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
     const fakeFetch: typeof fetch = async (input, init) => {
       const url = String(input);
       if (url.endsWith('/auth/v1/user')) {
-        return new Response(JSON.stringify({ id: ADMIN_ID, email: 'admin@eelu.edu.eg' }), {
+        return new Response(JSON.stringify({ id: ADMIN_ID, email: 'admin@etqan.app' }), {
           status: 200,
         });
       }
@@ -252,14 +252,14 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
       }
       if (url.includes(`/auth/v1/admin/users/${TARGET_STUDENT_ID}`)) {
         return new Response(
-          JSON.stringify({ id: TARGET_STUDENT_ID, email: 'registered.student@eelu.edu.eg' }),
+          JSON.stringify({ id: TARGET_STUDENT_ID, email: 'registered.student@etqan.app' }),
           { status: 200 }
         );
       }
       if (url.endsWith('/auth/v1/admin/generate_link')) {
         const payload = JSON.parse(String(init?.body ?? '{}')) as { email?: string; type?: string };
         expect(payload.type).toBe('recovery');
-        expect(payload.email).toBe('registered.student@eelu.edu.eg');
+        expect(payload.email).toBe('registered.student@etqan.app');
         return new Response(
           JSON.stringify({
             properties: { hashed_token: SECRET_HASHED_TOKEN, email_otp: '654321' },
@@ -309,7 +309,7 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
 
     // Email went to DB-registered email with OUR scanner-safe /reset-password?token_hash=... link
     expect(sentEmails).toHaveLength(1);
-    expect(sentEmails[0].to).toBe('registered.student@eelu.edu.eg');
+    expect(sentEmails[0].to).toBe('registered.student@etqan.app');
     expect(sentEmails[0].text).toContain(
       `${STAGING_ENV.APP_ORIGIN}/reset-password?token_hash=${SECRET_HASHED_TOKEN}&type=recovery`
     );
@@ -359,7 +359,7 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
           'CF-Connecting-IP': '198.51.100.55',
         },
         body: JSON.stringify({
-          email: 'known.student@eelu.edu.eg',
+          email: 'known.student@etqan.app',
           turnstileToken: 'fake-captcha-token',
         }),
       }),
@@ -381,7 +381,7 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
           'CF-Connecting-IP': '198.51.100.56',
         },
         body: JSON.stringify({
-          email: 'known.student@eelu.edu.eg',
+          email: 'known.student@etqan.app',
           turnstileToken: 'anything',
         }),
       }),
@@ -406,7 +406,7 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
         return new Response(
           JSON.stringify({
             success: true,
-            hostname: 'eelu-exams-staging.example-user.workers.dev',
+            hostname: 'etqan-staging.example-user.workers.dev',
           }),
           { status: 200 }
         );
@@ -441,7 +441,7 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
         STAGING_ENV
       );
 
-    const knownRes = await postForgot('known.student@eelu.edu.eg', '198.51.100.1');
+    const knownRes = await postForgot('known.student@etqan.app', '198.51.100.1');
     const unknownRes = await postForgot('unknown@nowhere.test', '198.51.100.2');
 
     expect(knownRes.status).toBe(200);
@@ -458,10 +458,10 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
     expect(testLimiter.seenHashes.every((h) => /^[0-9a-f]{64}$/.test(h))).toBe(true);
 
     // 4th request from same IP within an hour returns 429
-    await postForgot('a@eelu.edu.eg', '198.51.100.9');
-    await postForgot('b@eelu.edu.eg', '198.51.100.9');
-    await postForgot('c@eelu.edu.eg', '198.51.100.9');
-    expect((await postForgot('d@eelu.edu.eg', '198.51.100.9')).status).toBe(429);
+    await postForgot('a@etqan.app', '198.51.100.9');
+    await postForgot('b@etqan.app', '198.51.100.9');
+    await postForgot('c@etqan.app', '198.51.100.9');
+    expect((await postForgot('d@etqan.app', '198.51.100.9')).status).toBe(429);
   });
 });
 

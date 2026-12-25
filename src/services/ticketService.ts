@@ -15,10 +15,10 @@ import type {
   UserProfile,
 } from '../types/domain';
 
-export const STATE_STORAGE_KEY = 'eelu_exams_state_v2';
-export const TICKETS_BACKUP_KEY = 'eelu_exams_tickets_backup_v1';
-export const TICKETS_MIGRATED_FLAG = 'eelu_exams_tickets_migrated_v1';
-export const TICKET_COUNTER_KEY = 'eelu_exams_ticket_seq_v1';
+export const STATE_STORAGE_KEY = 'etqan_state_v2';
+export const TICKETS_BACKUP_KEY = 'etqan_tickets_backup_v1';
+export const TICKETS_MIGRATED_FLAG = 'etqan_tickets_migrated_v1';
+export const TICKET_COUNTER_KEY = 'etqan_ticket_seq_v1';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -160,7 +160,7 @@ function getNextTicketNumber(
 
 /**
  * Safely migrates old localStorage ticket data ONCE:
- * - Saves a full backup copy first (`eelu_exams_tickets_backup_v1`).
+ * - Saves a full backup copy first (`etqan_tickets_backup_v1`).
  * - If saving the backup fails (e.g. QuotaExceededError), ABORTS immediately
  *   without modifying old data and without setting the migrated flag.
  * - Converts 'replied' -> 'answered', maps legacy categories, assigns TKT-1001+
