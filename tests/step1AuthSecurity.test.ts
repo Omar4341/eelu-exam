@@ -34,6 +34,7 @@ const STAGING_ENV: WorkerEnv = {
   SUPABASE_ANON_KEY: 'public-anon-test-key',
   SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-secret',
   RATE_LIMIT_PEPPER: 'test-pepper',
+  TURNSTILE_SECRET_KEY: 'test-turnstile-secret',
   TURNSTILE_REQUIRED: 'true',
   GMAIL_USER: 'eelu.noreply@gmail.com',
   GMAIL_APP_PASSWORD: 'test-app-password',
@@ -328,7 +329,69 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
     expect((await handler.fetch(makeReq(), STAGING_ENV)).status).toBe(429);
   });
 
-  it('forwards Turnstile token once to Supabase with Sb-Forwarded-For, returns identical response for known/unknown emails, and rate limits', async () => {
+  it('rejects forgot-password with a fake captcha token (400 CAPTCHA_FAILED) and NEVER calls /auth/v1/recover (sends no email)', async () => {
+    const recoverSpy = vi.fn();
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('turnstile/v0/siteverify')) {
+        return new Response(
+          JSON.stringify({ success: false, 'error-codes': ['invalid-input-response'] }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/auth/v1/recover')) {
+        recoverSpy();
+        return new Response(JSON.stringify({}), { status: 200 });
+      }
+      return new Response('unexpected', { status: 500 });
+    };
+
+    const handler = createWorkerHandler({
+      fetchFn: fakeFetch,
+      rateLimiterFactory: () => new InMemoryTestRateLimiter(),
+    });
+
+    const res = await handler.fetch(
+      new Request(`${STAGING_ENV.APP_ORIGIN}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.55',
+        },
+        body: JSON.stringify({
+          email: 'known.student@eelu.edu.eg',
+          turnstileToken: 'fake-captcha-token',
+        }),
+      }),
+      STAGING_ENV
+    );
+
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { ok: boolean; code: string };
+    expect(body.ok).toBe(false);
+    expect(body.code).toBe('CAPTCHA_FAILED');
+    expect(recoverSpy).not.toHaveBeenCalled();
+
+    // Also fails closed (503) if TURNSTILE_REQUIRED=true and secret is missing
+    const misconfigRes = await handler.fetch(
+      new Request(`${STAGING_ENV.APP_ORIGIN}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.56',
+        },
+        body: JSON.stringify({
+          email: 'known.student@eelu.edu.eg',
+          turnstileToken: 'anything',
+        }),
+      }),
+      { ...STAGING_ENV, TURNSTILE_SECRET_KEY: undefined }
+    );
+    expect(misconfigRes.status).toBe(503);
+    expect(recoverSpy).not.toHaveBeenCalled();
+  });
+
+  it('verifies Turnstile ONCE in the Worker, forwards Sb-Forwarded-For with service_role (no double captcha), returns identical response for known/unknown emails, and rate limits', async () => {
     const turnstileSiteVerifySpy = vi.fn();
     const recoverCalls: Array<{
       headers: Record<string, string>;
@@ -340,7 +403,13 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
       const url = String(input);
       if (url.includes('turnstile/v0/siteverify')) {
         turnstileSiteVerifySpy();
-        return new Response(JSON.stringify({ success: true }), { status: 200 });
+        return new Response(
+          JSON.stringify({
+            success: true,
+            hostname: 'eelu-exams-staging.example-user.workers.dev',
+          }),
+          { status: 200 }
+        );
       }
       if (url.endsWith('/auth/v1/recover')) {
         const headers = (init?.headers ?? {}) as Record<string, string>;
@@ -378,14 +447,12 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
     expect(knownRes.status).toBe(200);
     expect(unknownRes.status).toBe(200);
     expect(await knownRes.json()).toEqual(await unknownRes.json());
-    expect(turnstileSiteVerifySpy).not.toHaveBeenCalled(); // NEVER verified twice!
+    expect(turnstileSiteVerifySpy).toHaveBeenCalledTimes(2); // Verified ONCE per request in Worker!
 
-    // Verified: captcha_token forwarded directly to Supabase + real end-user IP forwarded via Sb-Forwarded-For!
+    // Real end-user IP forwarded via Sb-Forwarded-For + NOT double-sending captcha_token to GoTrue
     expect(recoverCalls[0].headers['Sb-Forwarded-For']).toBe('198.51.100.1');
     expect(recoverCalls[1].headers['Sb-Forwarded-For']).toBe('198.51.100.2');
-    expect(recoverCalls[0].body.gotrue_meta_security).toEqual({
-      captcha_token: 'single-use-cf-token',
-    });
+    expect(recoverCalls[0].body.gotrue_meta_security).toBeUndefined();
 
     // Rate-limit keys are hashed (no raw IP or email stored)
     expect(testLimiter.seenHashes.every((h) => /^[0-9a-f]{64}$/.test(h))).toBe(true);

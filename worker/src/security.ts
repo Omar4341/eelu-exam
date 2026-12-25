@@ -11,7 +11,9 @@ export interface WorkerEnv {
   SUPABASE_SERVICE_ROLE_KEY: string;
   /** Optional secret pepper mixed into SHA-256 rate-limit key hashes */
   RATE_LIMIT_PEPPER?: string;
-  /** Set to "true" when Turnstile is enabled in Supabase Auth so missing tokens fail fast before hitting Supabase */
+  /** Secret: Cloudflare Turnstile secret key (verifies Turnstile ONCE on Worker forgot-password path) */
+  TURNSTILE_SECRET_KEY?: string;
+  /** Set to "true" so forgot-password fails closed unless Turnstile succeeds */
   TURNSTILE_REQUIRED?: string;
   /** Secret: Gmail address for SMTP (port 465 SMTPS) */
   GMAIL_USER?: string;
@@ -391,4 +393,95 @@ export async function verifySupabaseActor(
       aal,
     },
   };
+}
+
+/**
+ * Verifies a Cloudflare Turnstile token ONCE in the Worker (required on `/api/auth/forgot-password`
+ * because calling Supabase `/auth/v1/recover` with `service_role` bypasses GoTrue's verifyCaptcha).
+ * - Fails closed (`503`) if `TURNSTILE_REQUIRED === "true"` and `TURNSTILE_SECRET_KEY` is missing.
+ * - Verifies returned hostname against the exact configured APP_ORIGIN (never wildcard *.workers.dev).
+ */
+export async function verifyTurnstileTokenOnce(
+  token: string | undefined,
+  remoteIp: string | null,
+  env: Pick<
+    WorkerEnv,
+    'TURNSTILE_SECRET_KEY' | 'TURNSTILE_REQUIRED' | 'APP_ORIGIN' | 'ALLOW_LOCALHOST' | 'ENVIRONMENT'
+  >,
+  fetchFn: typeof fetch = fetch
+): Promise<{ ok: true } | { ok: false; status: number; code: string; error: string }> {
+  const secret = env.TURNSTILE_SECRET_KEY?.trim();
+  if (!secret) {
+    if (env.TURNSTILE_REQUIRED === 'true') {
+      return {
+        ok: false,
+        status: 503,
+        code: 'CAPTCHA_MISCONFIGURED',
+        error: 'التحقق الأمني غير مهيأ على الخادم حالياً.',
+      };
+    }
+    return { ok: true };
+  }
+
+  if (!token || !token.trim()) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'CAPTCHA_FAILED',
+      error: 'يرجى إتمام التحقق الأمني أولاً.',
+    };
+  }
+
+  const form = new URLSearchParams();
+  form.set('secret', secret);
+  form.set('response', token.trim());
+  if (remoteIp && remoteIp !== 'unknown') {
+    form.set('remoteip', remoteIp);
+  }
+
+  const res = await fetchFn('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST',
+    body: form,
+  });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'CAPTCHA_FAILED',
+      error: 'تعذر التحقق الأمني، يرجى إعادة المحاولة.',
+    };
+  }
+
+  const data = (await res.json()) as { success?: boolean; hostname?: string };
+  if (!data.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'CAPTCHA_FAILED',
+      error: 'فشل التحقق الأمني، يرجى إعادة المحاولة.',
+    };
+  }
+
+  const exactAppOrigin = normalizeExactOrigin(env.APP_ORIGIN);
+  const expectedHost = exactAppOrigin ? new URL(exactAppOrigin).hostname : null;
+  const localhostAllowed = env.ALLOW_LOCALHOST === 'true' && env.ENVIRONMENT !== 'production';
+
+  if (data.hostname && expectedHost) {
+    const allowedHosts = new Set<string>([expectedHost]);
+    if (localhostAllowed) {
+      allowedHosts.add('localhost');
+      allowedHosts.add('127.0.0.1');
+    }
+    if (!allowedHosts.has(data.hostname)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'CAPTCHA_FAILED',
+        error: 'نطاق التحقق الأمني غير مطابق.',
+      };
+    }
+  }
+
+  return { ok: true };
 }

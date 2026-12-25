@@ -52,7 +52,8 @@ Verify `0001_initial_schema.sql`, `0002_auth_roles_mfa_hardening.sql`, and `0003
    - Enable **TOTP MFA** under **Authentication → Multi-Factor** (and enroll a **2nd backup TOTP factor** on your admin account in `/account`).
 
 4. **Authentication → Attack Protection & Rate Limits:**
-   - Enable **Cloudflare Turnstile**, paste your Turnstile Secret Key (widget hostnames set ONLY to exact `eelu-exams-staging.<your-subdomain>.workers.dev` and `localhost` for Staging). Turnstile is verified **once** by Supabase Auth (the Worker forwards `captcha_token` without verifying it twice).
+   - Enable **Cloudflare Turnstile**, paste your Turnstile Secret Key (widget hostnames set ONLY to exact `eelu-exams-staging.<your-subdomain>.workers.dev` and `localhost` for Staging). This protects **direct browser calls using the `anon` key** (login, signup, direct `/recover`).
+   - **Important:** Because Supabase Auth's `verifyCaptcha` middleware skips CAPTCHA when `service_role` is used (which our Worker uses for `Sb-Forwarded-For`), our Worker ALSO sets `TURNSTILE_SECRET_KEY` and verifies Turnstile **once** on `/api/auth/forgot-password` before calling `/auth/v1/recover` — so Turnstile is verified **once** on every path and never skipped!
    - Under **Authentication → Rate Limits**:
      - **Enable `IP Address Forwarding`** (CRITICAL! The Worker sends `Sb-Forwarded-For: <CF-Connecting-IP>` with `service_role` so Supabase rate-limits each student by their real IP instead of treating all users as one Worker IP).
      - Tighten limits (e.g. token sign-ins, signups, and password recoveries) to match `PLAN.md`.
@@ -94,6 +95,7 @@ Verify `0001_initial_schema.sql`, `0002_auth_roles_mfa_hardening.sql`, and `0003
 2. Set Worker Secrets via CLI (you enter values directly in terminal):
    ```powershell
    pnpm exec wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env staging
+   pnpm exec wrangler secret put TURNSTILE_SECRET_KEY --env staging
    pnpm exec wrangler secret put RATE_LIMIT_PEPPER --env staging
    pnpm exec wrangler secret put GMAIL_USER --env staging
    pnpm exec wrangler secret put GMAIL_APP_PASSWORD --env staging

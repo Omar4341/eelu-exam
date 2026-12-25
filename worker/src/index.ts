@@ -11,6 +11,7 @@ import {
   jsonResponse,
   normalizeExactOrigin,
   verifySupabaseActor,
+  verifyTurnstileTokenOnce,
   type RateLimiterStore,
   type WorkerEnv,
 } from './security';
@@ -87,9 +88,10 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
 
       // 4. Public "Forgot Password"
       // - Persistent cross-isolate hashed rate limits (IP & email) in Postgres (`consume_rate_limit`)
-      // - Passes Turnstile captcha_token straight to Supabase (NEVER verifies it twice!)
-      // - Sends `Sb-Forwarded-For: <CF-Connecting-IP>` with service_role key so Supabase rate-limits
-      //   each end-user by their real IP instead of lumping all users under one Worker IP!
+      // - Verifies Turnstile ONCE in the Worker (because Supabase GoTrue `verifyCaptcha` skips CAPTCHA
+      //   when `Authorization: Bearer <service_role>` is sent, which is required for `Sb-Forwarded-For`!).
+      // - Direct browser calls with `anon` key remain protected by Supabase Auth's own Turnstile check.
+      // - If Turnstile fails, returns 400 immediately and NEVER calls `/auth/v1/recover` (zero email sent).
       // - ALWAYS returns the exact same neutral message whether the email exists or not.
       if (pathname === '/api/auth/forgot-password' && request.method === 'POST') {
         const cfIp = getTrustedCloudflareIp(request);
@@ -131,10 +133,17 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
           return jsonResponse({ ok: false, error: 'يرجى إدخال بريد إلكتروني صحيح.' }, 400, request, env);
         }
 
-        if (env.TURNSTILE_REQUIRED === 'true' && !body.turnstileToken?.trim()) {
+        // Verify Turnstile ONCE here before touching Supabase `/auth/v1/recover`
+        const captchaCheck = await verifyTurnstileTokenOnce(
+          body.turnstileToken,
+          cfIp,
+          env,
+          fetchFn
+        );
+        if (!captchaCheck.ok) {
           return jsonResponse(
-            { ok: false, code: 'CAPTCHA_FAILED', error: 'يرجى إتمام التحقق الأمني أولاً.' },
-            400,
+            { ok: false, code: captchaCheck.code, error: captchaCheck.error },
+            captchaCheck.status,
             request,
             env
           );
@@ -170,7 +179,8 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
             const redirectTo = buildSafeRedirectUrl(env, '/reset-password');
             const recoverHeaders: Record<string, string> = {
               'Content-Type': 'application/json',
-              // Service-role key is required so Supabase Auth trusts Sb-Forwarded-For (IP Address Forwarding)
+              // service_role is required so Supabase Auth trusts Sb-Forwarded-For (per-user IP rate limits).
+              // GoTrue bypasses its own verifyCaptcha for service_role, so Turnstile was verified ONCE above.
               apikey: env.SUPABASE_SERVICE_ROLE_KEY,
               Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
             };
@@ -178,21 +188,13 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
               recoverHeaders['Sb-Forwarded-For'] = cfIp;
             }
 
-            const recoverBody: Record<string, unknown> = {
-              email: normalizedEmail,
-              redirect_to: redirectTo,
-            };
-            if (body.turnstileToken?.trim()) {
-              // Pass single-use captcha token directly to Supabase (verified once by Supabase Auth)
-              recoverBody.gotrue_meta_security = {
-                captcha_token: body.turnstileToken.trim(),
-              };
-            }
-
             const recoverRes = await fetchFn(`${supabaseBase}/auth/v1/recover`, {
               method: 'POST',
               headers: recoverHeaders,
-              body: JSON.stringify(recoverBody),
+              body: JSON.stringify({
+                email: normalizedEmail,
+                redirect_to: redirectTo,
+              }),
             });
 
             if (recoverRes.status === 429) {
@@ -206,22 +208,6 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
                 request,
                 env
               );
-            }
-
-            if (recoverRes.status === 400) {
-              const errJson = (await recoverRes.json().catch(() => ({}))) as {
-                error_code?: string;
-                msg?: string;
-              };
-              const msg = `${errJson.error_code ?? ''} ${errJson.msg ?? ''}`.toLowerCase();
-              if (msg.includes('captcha')) {
-                return jsonResponse(
-                  { ok: false, code: 'CAPTCHA_FAILED', error: 'فشل التحقق الأمني، يرجى إعادة المحاولة.' },
-                  400,
-                  request,
-                  env
-                );
-              }
             }
           } catch {
             // Swallow lookup/account existence errors to preserve neutral response

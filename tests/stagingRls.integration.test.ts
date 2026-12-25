@@ -10,7 +10,8 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { hashRateLimitKey } from '../worker/src/security';
+import { createWorkerHandler } from '../worker/src/index';
+import { hashRateLimitKey, type WorkerEnv } from '../worker/src/security';
 import {
   assertSafeStagingTarget,
   extractProductionSupabaseUrlFromWrangler,
@@ -67,6 +68,16 @@ const stagingServiceKey =
   fileVars.STAGING_SUPABASE_SERVICE_ROLE_KEY || nodeEnv.STAGING_SUPABASE_SERVICE_ROLE_KEY || '';
 const allowRun = fileVars.STAGING_TEST_ALLOW_RUN || nodeEnv.STAGING_TEST_ALLOW_RUN || '';
 const projectEnv = fileVars.STAGING_PROJECT_ENV || nodeEnv.STAGING_PROJECT_ENV || '';
+const stagingWorkerOrigin =
+  fileVars.STAGING_WORKER_ORIGIN || nodeEnv.STAGING_WORKER_ORIGIN || '';
+const stagingTurnstileSecret =
+  fileVars.STAGING_TURNSTILE_SECRET_KEY ||
+  nodeEnv.STAGING_TURNSTILE_SECRET_KEY ||
+  // Cloudflare's official dummy always-fail Turnstile secret for staging verification
+  '2x0000000000000000000000000000000AA';
+const expectSupabaseCaptcha =
+  (fileVars.STAGING_EXPECT_SUPABASE_CAPTCHA || nodeEnv.STAGING_EXPECT_SUPABASE_CAPTCHA || 'true')
+    .toLowerCase() !== 'false';
 
 const hasStagingConfig = Boolean(stagingUrl && stagingAnonKey && stagingServiceKey);
 
@@ -83,8 +94,10 @@ describe.skipIf(!hasStagingConfig)(
     const runTag = `stgtest_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
     let studentAId = '';
+    let studentAEmail = '';
     let studentBId = '';
     let adminAal1Id = '';
+    let normalizedStagingUrl = '';
 
     beforeAll(async () => {
       // 1. Refuse to run unless target is proven to be Staging (never Production)
@@ -95,6 +108,7 @@ describe.skipIf(!hasStagingConfig)(
         stagingUrl,
         productionUrlFromConfig: prodUrlInWrangler,
       });
+      normalizedStagingUrl = safe.normalizedUrl;
 
       const noPersist = { auth: { persistSession: false, autoRefreshToken: false } };
       serviceClient = createClient(safe.normalizedUrl, stagingServiceKey, noPersist);
@@ -121,6 +135,7 @@ describe.skipIf(!hasStagingConfig)(
       const emailB = `${runTag}_stu_b@example.test`;
       const emailAdmin = `${runTag}_admin@example.test`;
 
+      studentAEmail = emailA;
       studentAId = await createUser(emailA, 'Test Student A');
       studentBId = await createUser(emailB, 'Test Student B');
       adminAal1Id = await createUser(emailAdmin, 'Test Admin AAL1');
@@ -274,6 +289,79 @@ describe.skipIf(!hasStagingConfig)(
       });
       expect(c3.error).toBeNull();
       expect((c3.data as { allowed?: boolean })?.allowed).toBe(false);
+    });
+
+    it('rejects forgot-password with a fake captcha token and sends NO email (Worker + direct anon Supabase call)', async () => {
+      // 1. Real Worker handler wired to real Staging Postgres rate limiter + real Cloudflare Turnstile siteverify
+      let recoverCalledCount = 0;
+      const liveSpyFetch: typeof fetch = async (input, init) => {
+        if (String(input).includes('/auth/v1/recover')) {
+          recoverCalledCount += 1;
+        }
+        return fetch(input, init);
+      };
+
+      const testIp = `198.51.100.${Math.floor(Math.random() * 200) + 10}`;
+      const ipHash = await hashRateLimitKey('forgot:ip', testIp, '');
+      createdRateLimitHashes.push(ipHash);
+
+      const workerEnv: WorkerEnv = {
+        ENVIRONMENT: 'staging',
+        APP_ORIGIN: stagingWorkerOrigin || 'http://localhost:5173',
+        SUPABASE_URL: normalizedStagingUrl,
+        SUPABASE_ANON_KEY: stagingAnonKey,
+        SUPABASE_SERVICE_ROLE_KEY: stagingServiceKey,
+        TURNSTILE_SECRET_KEY: stagingTurnstileSecret,
+        TURNSTILE_REQUIRED: 'true',
+        ALLOW_LOCALHOST: 'true',
+      };
+
+      const handler = createWorkerHandler({ fetchFn: liveSpyFetch });
+      const workerRes = await handler.fetch(
+        new Request(`${workerEnv.APP_ORIGIN}/api/auth/forgot-password`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': testIp,
+          },
+          body: JSON.stringify({
+            email: studentAEmail,
+            turnstileToken: 'fake-captcha-token-must-fail',
+          }),
+        }),
+        workerEnv
+      );
+
+      expect(workerRes.status).toBe(400);
+      const workerBody = (await workerRes.json()) as { ok?: boolean; code?: string };
+      expect(workerBody.ok).toBe(false);
+      expect(workerBody.code).toBe('CAPTCHA_FAILED');
+      // Proves /auth/v1/recover was NEVER called -> zero email sent!
+      expect(recoverCalledCount).toBe(0);
+
+      // 2. If a live deployed Staging Worker origin is configured, verify it rejects the fake token too
+      if (stagingWorkerOrigin) {
+        const deployedRes = await fetch(`${stagingWorkerOrigin.replace(/\/+$/, '')}/api/auth/forgot-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: studentAEmail,
+            turnstileToken: 'fake-captcha-token-must-fail',
+          }),
+        });
+        expect(deployedRes.status).toBe(400);
+        const deployedBody = (await deployedRes.json()) as { code?: string };
+        expect(deployedBody.code).toBe('CAPTCHA_FAILED');
+      }
+
+      // 3. Direct browser call with the anon key MUST still be rejected by Supabase Auth CAPTCHA
+      if (expectSupabaseCaptcha) {
+        const directRes = await anonClient.auth.resetPasswordForEmail(studentAEmail, {
+          redirectTo: `${workerEnv.APP_ORIGIN}/reset-password`,
+          captchaToken: 'fake-captcha-token-must-fail',
+        });
+        expect(directRes.error).not.toBeNull();
+      }
     });
   }
 );
