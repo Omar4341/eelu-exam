@@ -32,6 +32,8 @@ interface PurposePolicy {
 }
 
 const MB = 1024 * 1024;
+const USER_MAX_UPLOAD_FILES = 20;
+const USER_MAX_UPLOAD_BYTES = 20 * MB;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const PURPOSE_POLICIES: Record<FilePurpose, PurposePolicy> = {
@@ -45,7 +47,7 @@ export const PURPOSE_POLICIES: Record<FilePurpose, PurposePolicy> = {
   essay_attachment: {
     adminOnly: false,
     allowedMimes: ['image/png', 'image/jpeg', 'image/webp'],
-    maxBytes: 3 * MB,
+    maxBytes: 2 * MB,
     canAllowGuest: false,
     privateCache: true,
   },
@@ -280,10 +282,10 @@ export async function handleFileUpload(
     }
   }
 
-  // Persistent per-user rate limit: 20 uploads per 15 minutes
+  // Persistent per-user rate limit: 20 uploads per hour (L6)
   const pepper = env.RATE_LIMIT_PEPPER ?? '';
   const rlHash = await hashRateLimitKey('files:upload:user', actor.userId, pepper);
-  const rl = await rateLimiter.consume(rlHash, 20, 900);
+  const rl = await rateLimiter.consume(rlHash, 20, 3600);
   if (rl.storageError) {
     return jsonResponse(
       { ok: false, code: 'SERVICE_UNAVAILABLE', error: 'الخدمة غير متاحة مؤقتاً. حاول بعد قليل.' },
@@ -390,8 +392,16 @@ export async function handleFileUpload(
     apikey: env.SUPABASE_SERVICE_ROLE_KEY,
   };
 
-  // Verify resource ownership when student links to an existing ticket or attempt
-  if (rawPurpose === 'ticket_attachment' && ticketId && !isVerifiedAdmin) {
+  // Enforce required context binding & ownership for student upload purposes (L6)
+  if (rawPurpose === 'ticket_attachment' && !isVerifiedAdmin) {
+    if (!ticketId) {
+      return jsonResponse(
+        { ok: false, code: 'MISSING_CONTEXT', error: 'معرّف التذكرة مطلوب لإرفاق ملف.' },
+        400,
+        request,
+        env
+      );
+    }
     const tRes = await fetchFn(
       `${supabaseBase}/rest/v1/tickets?id=eq.${encodeURIComponent(ticketId)}&select=id,user_id,status&limit=1`,
       { method: 'GET', headers: serviceHeaders }
@@ -417,7 +427,15 @@ export async function handleFileUpload(
     }
   }
 
-  if (rawPurpose === 'essay_attachment' && attemptId && !isVerifiedAdmin) {
+  if (rawPurpose === 'essay_attachment' && !isVerifiedAdmin) {
+    if (!attemptId) {
+      return jsonResponse(
+        { ok: false, code: 'MISSING_CONTEXT', error: 'معرّف المحاولة مطلوب لإرفاق صورة الإجابة.' },
+        400,
+        request,
+        env
+      );
+    }
     const aRes = await fetchFn(
       `${supabaseBase}/rest/v1/attempts?id=eq.${encodeURIComponent(attemptId)}&select=id,user_id,status&limit=1`,
       { method: 'GET', headers: serviceHeaders }
@@ -431,6 +449,43 @@ export async function handleFileUpload(
         403,
         request,
         env
+      );
+    }
+  }
+
+  // Enforce per-user total file count (20 files) & storage quota (20 MB) for non-admins (L6)
+  if (!isVerifiedAdmin) {
+    const quotaRes = await fetchFn(
+      `${supabaseBase}/rest/v1/file_assets?owner_id=eq.${encodeURIComponent(actor.userId)}&select=size_bytes`,
+      { method: 'GET', headers: serviceHeaders }
+    );
+    if (!quotaRes.ok) {
+      return jsonResponse(
+        { ok: false, code: 'SERVICE_UNAVAILABLE', error: 'تعذر التحقق من حصة التخزين حالياً.' },
+        503,
+        request,
+        env
+      );
+    }
+    const existingRows = (await quotaRes.json()) as Array<{ size_bytes?: number }>;
+    const existingCount = Array.isArray(existingRows) ? existingRows.length : 0;
+    const existingBytes = Array.isArray(existingRows)
+      ? existingRows.reduce((acc, r) => acc + (typeof r.size_bytes === 'number' ? r.size_bytes : 0), 0)
+      : 0;
+    if (
+      existingCount >= USER_MAX_UPLOAD_FILES ||
+      existingBytes + uploadedFile.size > USER_MAX_UPLOAD_BYTES
+    ) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: 'QUOTA_EXCEEDED',
+          error: 'تجاوزت الحد الأقصى لعدد أو مساحة الملفات المسموح بها لحسابك.',
+        },
+        429,
+        request,
+        env,
+        { 'Retry-After': '3600' }
       );
     }
   }
@@ -560,8 +615,8 @@ async function canStudentReadAsset(
   serviceHeaders: Record<string, string>,
   fetchFn: typeof fetch
 ): Promise<boolean> {
-  // Always allow reading own uploads
-  if (asset.owner_id === actor.userId) return true;
+  // Answer images are subject to the same review rules even for a former uploader.
+  if (asset.owner_id === actor.userId && asset.purpose !== 'answer_image') return true;
 
   // Guest-enabled study content is readable by all logged-in users too
   if (
@@ -643,26 +698,31 @@ async function canStudentReadAsset(
 
   if (asset.purpose === 'answer_image') {
     if (!asset.exam_id) return false;
-    const [eRes, aRes] = await Promise.all([
-      fetchFn(
-        `${supabaseBase}/rest/v1/exams?id=eq.${encodeURIComponent(asset.exam_id)}&select=review_policy&limit=1`,
-        { method: 'GET', headers: serviceHeaders }
-      ),
-      fetchFn(
-        `${supabaseBase}/rest/v1/attempts?exam_id=eq.${encodeURIComponent(asset.exam_id)}&user_id=eq.${encodeURIComponent(actor.userId)}&select=status&limit=5`,
-        { method: 'GET', headers: serviceHeaders }
-      ),
+    const examId = encodeURIComponent(asset.exam_id);
+    const userId = encodeURIComponent(actor.userId);
+    const options = { method: 'GET', headers: serviceHeaders };
+    const [examRes, profileRes] = await Promise.all([
+      fetchFn(supabaseBase + '/rest/v1/exams?id=eq.' + examId +
+        '&select=review_policy,folders(academic_year_id,is_archived)&limit=1', options),
+      fetchFn(supabaseBase + '/rest/v1/profiles?user_id=eq.' + userId + '&select=academic_year_id&limit=1', options),
     ]);
-    const eRows = eRes.ok ? ((await eRes.json()) as Array<{ review_policy: string }>) : [];
-    const aRows = aRes.ok ? ((await aRes.json()) as Array<{ status: string }>) : [];
-    const policy = eRows[0]?.review_policy;
-    if (policy === 'after_submit') {
-      return aRows.some((a) => a.status === 'submitted' || a.status === 'graded');
-    }
-    if (policy === 'after_grading') {
-      return aRows.some((a) => a.status === 'graded');
-    }
-    return false;
+    if (!examRes.ok || !profileRes.ok) return false;
+    const exams = await examRes.json() as Array<{
+      review_policy: string; folders: { academic_year_id: number; is_archived: boolean } | null;
+    }>;
+    const profiles = await profileRes.json() as Array<{ academic_year_id: number | null }>;
+    const folder = exams[0]?.folders;
+    if (!folder || folder.is_archived !== false || !Number.isInteger(folder.academic_year_id) ||
+        profiles[0]?.academic_year_id !== folder.academic_year_id) return false;
+    const policy = exams[0].review_policy;
+    if (policy !== 'after_submit' && policy !== 'after_grading') return false;
+    const allowed = policy === 'after_submit' ? ['submitted', 'graded'] : ['graded'];
+    // Filter before limiting so a long attempt history cannot hide a qualifying review.
+    const attemptRes = await fetchFn(supabaseBase + '/rest/v1/attempts?exam_id=eq.' + examId +
+      '&user_id=eq.' + userId + '&status=in.(' + allowed.join(',') + ')&select=status&limit=1', options);
+    if (!attemptRes.ok) return false;
+    const attempts = await attemptRes.json() as Array<{ status: string }>;
+    return allowed.includes(attempts[0]?.status);
   }
 
   return false;

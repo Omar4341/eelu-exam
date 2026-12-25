@@ -385,18 +385,8 @@ export const ticketService = {
       if (!validation.ok || !validation.mime) {
         return { ok: false, error: validation.error ?? 'الصورة غير صالحة.' };
       }
-      if (isSupabaseConfigured) {
-        const uploaded = await fileService.uploadFile(input.attachmentFile, {
-          purpose: 'ticket_attachment',
-        });
-        if (!uploaded.ok || !uploaded.id) {
-          return { ok: false, error: uploaded.error ?? 'تعذر رفع الصورة إلى الخادم.' };
-        }
-        attachmentId = uploaded.id;
-        attachmentName = uploaded.originalFilename ?? input.attachmentFile.name;
-        attachmentMime = validation.mime;
-        attachmentSize = uploaded.sizeBytes ?? input.attachmentFile.size;
-      } else {
+      attachmentMime = validation.mime;
+      if (!isSupabaseConfigured) {
         const saved = await saveAttachment(input.attachmentFile, {
           name: input.attachmentFile.name,
           mime: validation.mime,
@@ -407,12 +397,12 @@ export const ticketService = {
         }
         attachmentId = saved.id;
         attachmentName = input.attachmentFile.name;
-        attachmentMime = validation.mime;
         attachmentSize = validation.size ?? input.attachmentFile.size;
       }
     }
 
     if (isSupabaseConfigured && supabase) {
+      // Create the ticket FIRST so any attachment upload binds strictly to the real ticketId (L6)
       const rpcRes = await supabase.rpc('create_ticket', {
         p_subject: subject,
         p_category: normalizeTicketCategory(input.category),
@@ -424,7 +414,7 @@ export const ticketService = {
           input.relatedAttemptId && UUID_RE.test(input.relatedAttemptId)
             ? input.relatedAttemptId
             : null,
-        p_attachment_id: attachmentId && UUID_RE.test(attachmentId) ? attachmentId : null,
+        p_attachment_id: null,
       });
 
       if (rpcRes.error || !rpcRes.data) {
@@ -442,8 +432,32 @@ export const ticketService = {
         return { ok: false, error: 'تعذر قراءة بيانات التذكرة الجديدة من الخادم.' };
       }
 
+      let messageRow = payload.message;
+      const createdTicketId = String(payload.ticket.id ?? '');
+      const createdMessageId = String(payload.message.id ?? '');
+
+      if (input.attachmentFile && UUID_RE.test(createdTicketId) && UUID_RE.test(createdMessageId)) {
+        const uploaded = await fileService.uploadFile(input.attachmentFile, {
+          purpose: 'ticket_attachment',
+          ticketId: createdTicketId,
+        });
+        if (uploaded.ok && uploaded.id && UUID_RE.test(uploaded.id)) {
+          const attachRes = await supabase.rpc('attach_file_to_ticket_message', {
+            p_ticket_id: createdTicketId,
+            p_message_id: createdMessageId,
+            p_attachment_id: uploaded.id,
+          });
+          if (!attachRes.error && attachRes.data) {
+            const attached = attachRes.data as { message?: Record<string, unknown> };
+            if (attached.message) {
+              messageRow = attached.message;
+            }
+          }
+        }
+      }
+
       const newTicket = mapRemoteTicketRow(
-        { ...payload.ticket, ticket_messages: [payload.message] },
+        { ...payload.ticket, ticket_messages: [messageRow] },
         users
       );
       persistTickets([newTicket, ...existingTickets.filter((t) => t.id !== newTicket.id)]);

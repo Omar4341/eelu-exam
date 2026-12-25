@@ -26,6 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { buildResultsCsv } from './resultsCsv';
 import { ACADEMIC_YEARS } from '../../data/academicYears';
 import type { AnnouncementType, Folder } from '../../types/domain';
 
@@ -309,38 +310,7 @@ export const AdminOverviewTab: React.FC = () => {
   };
 
   const exportCsv = (filename: string) => {
-    const headers = [
-      'اسم الطالب',
-      'البريد الإلكتروني',
-      'السنة الدراسية',
-      'الاختبار',
-      'الحالة',
-      'الدرجة',
-      'الدرجة الكلية',
-      'النسبة %',
-      'التاريخ',
-    ];
-    const rows = completedAttempts.map(({ attempt, student, exam, pct }) => {
-      const yr = ACADEMIC_YEARS.find((y) => y.id === student?.academicYearId)?.nameAr ?? '—';
-      return [
-        student?.fullName ?? 'طالب',
-        student?.email ?? '',
-        yr,
-        exam?.title ?? 'اختبار',
-        attempt.status === 'graded'
-          ? 'مكتمل'
-          : attempt.status === 'submitted'
-            ? 'بانتظار المقالي'
-            : 'مُنهى',
-        attempt.score ?? '',
-        attempt.maxScore,
-        pct !== null ? `${pct}%` : '',
-        attempt.submittedAt ?? attempt.startedAt,
-      ]
-        .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
-        .join(',');
-    });
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+    const csvContent = buildResultsCsv(completedAttempts);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

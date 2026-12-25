@@ -613,14 +613,56 @@ describe.skipIf(!hasStagingConfig)(
       expect(sub1Data.needs_manual_grading).toBe(true);
       expect(sub1Data.status).toBe('submitted');
 
-      // Double submit returns exact same result idempotently
+      // Double submit with conflicting answers returns already_submitted=true & NEVER overwrites score or answers (L7)
       const sub2 = await studentBClient.rpc('submit_attempt', {
         p_attempt_id: attemptBId,
-        p_final_answers: {},
-        p_client_seq: 2,
+        p_final_answers: {
+          [year1McqQuestionId]: { type: 'single_choice', optionId: 'a' },
+          [year1EssayQuestionId]: { type: 'essay', text: 'TAMPERED' },
+        },
+        p_client_seq: 99,
       });
       expect(sub2.error).toBeNull();
-      expect((sub2.data as { score?: number })?.score).toBe(5);
+      expect((sub2.data as { score?: number; already_submitted?: boolean })?.score).toBe(5);
+      expect((sub2.data as { already_submitted?: boolean })?.already_submitted).toBe(true);
+
+      // I4: Mismatched answer type & non-existent optionId rejected with SQLSTATE 22023 on real Staging Postgres
+      const badTypeSave = await studentAClient.rpc('save_attempt_answers', {
+        p_attempt_id: attemptAId,
+        p_answers: { [year1McqQuestionId]: { type: 'essay', text: 'wrong type' } },
+        p_client_seq: 5,
+      });
+      expect(badTypeSave.error).not.toBeNull();
+      expect(badTypeSave.error?.code).toBe('22023');
+
+      const badOptionSave = await studentAClient.rpc('save_attempt_answers', {
+        p_attempt_id: attemptAId,
+        p_answers: { [year1McqQuestionId]: { type: 'single_choice', optionId: 'nonexistent-opt' } },
+        p_client_seq: 6,
+      });
+      expect(badOptionSave.error).not.toBeNull();
+      expect(badOptionSave.error?.code).toBe('22023');
+
+      // L7: Parallel concurrent submit_attempt calls serialize atomically via FOR UPDATE
+      const [par1, par2] = await Promise.all([
+        studentAClient.rpc('submit_attempt', {
+          p_attempt_id: attemptAId,
+          p_final_answers: { [year1EssayQuestionId]: { type: 'essay', text: 'PARALLEL A' } },
+          p_client_seq: 10,
+        }),
+        studentAClient.rpc('submit_attempt', {
+          p_attempt_id: attemptAId,
+          p_final_answers: { [year1EssayQuestionId]: { type: 'essay', text: 'PARALLEL B' } },
+          p_client_seq: 10,
+        }),
+      ]);
+      expect(par1.error).toBeNull();
+      expect(par2.error).toBeNull();
+      const p1 = par1.data as { score?: number; submitted_at?: string; already_submitted?: boolean };
+      const p2 = par2.data as { score?: number; submitted_at?: string; already_submitted?: boolean };
+      expect(p1.score).toBe(p2.score);
+      expect(p1.submitted_at).toBe(p2.submitted_at);
+      expect([p1.already_submitted, p2.already_submitted].sort()).toEqual([false, true]);
 
       // Post-submit review keys work for own finished attempt (and never leak grading_instructions)
       const reviewKeys = await studentBClient.rpc('get_attempt_review_keys', {
@@ -1406,5 +1448,86 @@ describe.skipIf(!hasStagingConfig)(
         }
       }
     }, 30_000);
+
+    it('Migration 0009 SQL/RLS: refuses anon, student, and aal1 admin from all 6 atomic exam/catalog RPCs', async () => {
+      const dummyExamId = crypto.randomUUID();
+      const dummyVerId = crypto.randomUUID();
+      const dummyQId = crypto.randomUUID();
+      const dummyFolderId = crypto.randomUUID();
+      const examPayload = {
+        folder_id: year2PrivateFolderId,
+        title: 'Unauthorized Atomic Exam',
+        total_points: 10,
+        equal_weight: true,
+        max_attempts: 0,
+        review_policy: 'after_submit',
+        is_published: false,
+      };
+
+      for (const [label, client, actorId] of [
+        ['anon', anonClient, studentAId],
+        ['student', studentAClient, studentAId],
+        ['aal1 admin', adminAal1Client, adminAal1Id],
+      ] as const) {
+        const createRes = await client.rpc('admin_create_exam', {
+          p_actor_id: actorId,
+          p_exam_id: dummyExamId,
+          p_version_id: dummyVerId,
+          p_exam: examPayload,
+        });
+        expect(createRes.error, `${label} admin_create_exam`).not.toBeNull();
+
+        const appendRes = await client.rpc('admin_append_exam_questions', {
+          p_actor_id: actorId,
+          p_exam_id: year1GuestExamId,
+          p_base_version_id: dummyVerId,
+          p_version_id: crypto.randomUUID(),
+          p_items: [
+            {
+              id: dummyQId,
+              question_type: 'true_false',
+              prompt: 'Test?',
+              raw_points: 1,
+              key: { correct_answer: true },
+            },
+          ],
+        });
+        expect(appendRes.error, `${label} admin_append_exam_questions`).not.toBeNull();
+
+        const archiveRes = await client.rpc('admin_archive_question', {
+          p_actor_id: actorId,
+          p_exam_id: year1GuestExamId,
+          p_question_id: dummyQId,
+          p_base_version_id: dummyVerId,
+          p_version_id: crypto.randomUUID(),
+        });
+        expect(archiveRes.error, `${label} admin_archive_question`).not.toBeNull();
+
+        const syncRes = await client.rpc('admin_sync_question_order_and_tags', {
+          p_actor_id: actorId,
+          p_exam_id: year1GuestExamId,
+          p_base_version_id: dummyVerId,
+          p_updates: [],
+          p_ordered_ids: [],
+        });
+        expect(syncRes.error, `${label} admin_sync_question_order_and_tags`).not.toBeNull();
+
+        const delExamRes = await client.rpc('admin_delete_exam', {
+          p_actor_id: actorId,
+          p_exam_id: dummyExamId,
+        });
+        expect(delExamRes.error, `${label} admin_delete_exam`).not.toBeNull();
+
+        const delFolderRes = await client.rpc('admin_delete_folder', {
+          p_actor_id: actorId,
+          p_folder_id: dummyFolderId,
+        });
+        expect(delFolderRes.error, `${label} admin_delete_folder`).not.toBeNull();
+      }
+
+      // Confirm zero unauthorized exam rows were created
+      const checkExam = await serviceClient.from('exams').select('id').eq('id', dummyExamId);
+      expect(checkExam.data ?? []).toHaveLength(0);
+    }, 20_000);
   }
 );

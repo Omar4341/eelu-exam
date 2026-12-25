@@ -127,6 +127,60 @@ describe('Step 3 Security — Magic Bytes, Private R2 & Ownership Enforcement', 
     if (!pdfInImg.ok) expect(pdfInImg.code).toBe('DISALLOWED_FOR_PURPOSE');
   });
 
+  it.each([
+    [4, 4, false, 'after_submit', 'submitted', 200],
+    [4, 4, false, 'after_submit', 'graded', 200],
+    [4, 4, false, 'after_grading', 'graded', 200],
+    [1, 4, false, 'after_submit', 'submitted', 403],
+    [1, 4, false, 'after_grading', 'graded', 403],
+    [null, 4, false, 'after_submit', 'graded', 403],
+    [null, null, false, 'after_submit', 'graded', 403],
+    [4, 4, true, 'after_submit', 'graded', 403],
+    [4, 4, false, 'after_grading', 'submitted', 403],
+    [4, 4, false, 'after_submit', 'in_progress', 403],
+    [4, 4, false, 'never', 'graded', 403],
+  ])('answer image for student year %s, folder year %s, archived %s, %s and %s returns %s',
+    async (year, folderYear, archived, policy, status, expected) => {
+      const bucket = new MemoryR2Bucket();
+      await bucket.put('answer.png', makePngBytes());
+      const asset = {
+        id: crypto.randomUUID(), purpose: 'answer_image', allow_guest: false, owner_id: ADMIN_ID,
+        exam_id: crypto.randomUUID(), r2_key: 'answer.png', mime_type: 'image/png', original_filename: 'answer.png',
+      };
+      const env: WorkerEnv = {
+        ENVIRONMENT: 'staging', APP_ORIGIN: 'https://school.example', SUPABASE_URL: 'https://database.example',
+        SUPABASE_SERVICE_ROLE_KEY: 'test-only', RATE_LIMIT_PEPPER: 'test-only', FILES_BUCKET: bucket,
+      };
+      const fetchFn: typeof fetch = async input => {
+        const { pathname, searchParams } = new URL(String(input));
+        switch (pathname) {
+          case '/rest/v1/rpc/soc_check_ban': return Response.json({ banned: false });
+          case '/auth/v1/user': return Response.json({ id: STUDENT_A_ID });
+          case '/rest/v1/user_roles': return Response.json([{ role: 'student' }]);
+          case '/rest/v1/file_assets': return Response.json([asset]);
+          case '/rest/v1/exams':
+            expect(searchParams.get('id')).toBe('eq.' + asset.exam_id);
+            expect(searchParams.get('select')).toContain('folders(academic_year_id,is_archived)');
+            return Response.json([{ review_policy: policy, folders: { academic_year_id: folderYear, is_archived: archived } }]);
+          case '/rest/v1/profiles':
+            expect(searchParams.get('user_id')).toBe('eq.' + STUDENT_A_ID);
+            return Response.json([{ academic_year_id: year }]);
+          case '/rest/v1/attempts':
+            expect(searchParams.get('user_id')).toBe('eq.' + STUDENT_A_ID);
+            expect(searchParams.get('exam_id')).toBe('eq.' + asset.exam_id);
+            expect(searchParams.get('status')).toBe(policy === 'after_submit' ? 'in.(submitted,graded)' : 'in.(graded)');
+            return Response.json([{ status }]);
+          default: throw new Error('Unexpected fixture request');
+        }
+      };
+      const handler = createWorkerHandler({ fetchFn, rateLimiterFactory: () => new InMemoryTestRateLimiter() });
+      const reply = await handler.fetch(new Request(env.APP_ORIGIN + '/api/files/' + asset.id, {
+        headers: { Authorization: 'Bearer ' + makeFakeJwt({ sub: STUDENT_A_ID, aal: 'aal1' }) },
+      }), env);
+      expect(reply.status).toBe(expected);
+      if (expected === 200) expect(new Uint8Array(await reply.arrayBuffer())).toEqual(makePngBytes());
+    });
+
   it('rejects disguised SVG uploads, blocks students from admin uploads, and enforces download ownership', async () => {
     const bucket = new MemoryR2Bucket();
     const assetsDb = new Map<string, Record<string, unknown>>();
@@ -135,6 +189,10 @@ describe('Step 3 Security — Magic Bytes, Private R2 & Ownership Enforcement', 
     const studentBToken = makeFakeJwt({ sub: STUDENT_B_ID, aal: 'aal1' });
     const adminAal1Token = makeFakeJwt({ sub: ADMIN_ID, aal: 'aal1' });
     const adminAal2Token = makeFakeJwt({ sub: ADMIN_ID, aal: 'aal2' });
+
+    const ATTEMPT_A_ID = '44444444-4444-4444-8444-444444444444';
+    const ATTEMPT_B_ID = '55555555-5555-4555-8555-555555555555';
+    const TICKET_A_ID = '66666666-6666-4666-8666-666666666666';
 
     const mockFetch: typeof fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -156,6 +214,41 @@ describe('Step 3 Security — Magic Bytes, Private R2 & Ownership Enforcement', 
       if (url.includes('/rest/v1/user_roles?')) {
         const isAdmin = url.includes(ADMIN_ID);
         return new Response(JSON.stringify([{ role: isAdmin ? 'admin' : 'student' }]), { status: 200 });
+      }
+
+      if (url.includes('/rest/v1/attempts?id=eq.')) {
+        if (url.includes(ATTEMPT_A_ID)) {
+          return new Response(
+            JSON.stringify([{ id: ATTEMPT_A_ID, user_id: STUDENT_A_ID, status: 'in_progress' }]),
+            { status: 200 }
+          );
+        }
+        if (url.includes(ATTEMPT_B_ID)) {
+          return new Response(
+            JSON.stringify([{ id: ATTEMPT_B_ID, user_id: STUDENT_B_ID, status: 'in_progress' }]),
+            { status: 200 }
+          );
+        }
+        return new Response('[]', { status: 200 });
+      }
+
+      if (url.includes('/rest/v1/tickets?id=eq.')) {
+        if (url.includes(TICKET_A_ID)) {
+          return new Response(
+            JSON.stringify([{ id: TICKET_A_ID, user_id: STUDENT_A_ID, status: 'open' }]),
+            { status: 200 }
+          );
+        }
+        return new Response('[]', { status: 200 });
+      }
+
+      if (url.includes('/rest/v1/file_assets?owner_id=eq.')) {
+        const m = /owner_id=eq\.([^&]+)/.exec(url);
+        const ownerId = m ? decodeURIComponent(m[1]) : '';
+        const owned = Array.from(assetsDb.values()).filter((r) => r.owner_id === ownerId);
+        return new Response(JSON.stringify(owned.map((r) => ({ size_bytes: r.size_bytes }))), {
+          status: 200,
+        });
       }
 
       if (url.endsWith('/rest/v1/file_assets') && init?.method === 'POST') {
@@ -190,9 +283,55 @@ describe('Step 3 Security — Magic Bytes, Private R2 & Ownership Enforcement', 
       rateLimiterFactory: () => rl,
     });
 
+    // 0. L6: Missing context ID on essay_attachment or ticket_attachment -> 400 MISSING_CONTEXT
+    const noCtxEssay = new FormData();
+    noCtxEssay.set('purpose', 'essay_attachment');
+    noCtxEssay.set('file', new File([makePngBytes()], 'orphan.png', { type: 'image/png' }));
+    const noCtxEssayRes = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/files/upload`, {
+        method: 'POST',
+        headers: { Origin: STAGING_ORIGIN, Authorization: `Bearer ${studentAToken}` },
+        body: noCtxEssay,
+      }),
+      env
+    );
+    expect(noCtxEssayRes.status).toBe(400);
+    expect(((await noCtxEssayRes.json()) as { code?: string }).code).toBe('MISSING_CONTEXT');
+
+    const noCtxTicket = new FormData();
+    noCtxTicket.set('purpose', 'ticket_attachment');
+    noCtxTicket.set('file', new File([makePngBytes()], 'orphan.png', { type: 'image/png' }));
+    const noCtxTicketRes = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/files/upload`, {
+        method: 'POST',
+        headers: { Origin: STAGING_ORIGIN, Authorization: `Bearer ${studentAToken}` },
+        body: noCtxTicket,
+      }),
+      env
+    );
+    expect(noCtxTicketRes.status).toBe(400);
+    expect(((await noCtxTicketRes.json()) as { code?: string }).code).toBe('MISSING_CONTEXT');
+
+    // L6: Uploading essay_attachment with another student's attemptId -> 403 FORBIDDEN
+    const foreignAttemptForm = new FormData();
+    foreignAttemptForm.set('purpose', 'essay_attachment');
+    foreignAttemptForm.set('attemptId', ATTEMPT_B_ID);
+    foreignAttemptForm.set('file', new File([makePngBytes()], 'stolen.png', { type: 'image/png' }));
+    const foreignRes = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/files/upload`, {
+        method: 'POST',
+        headers: { Origin: STAGING_ORIGIN, Authorization: `Bearer ${studentAToken}` },
+        body: foreignAttemptForm,
+      }),
+      env
+    );
+    expect(foreignRes.status).toBe(403);
+    expect(bucket.objects.size).toBe(0);
+
     // 1. Disguised SVG named "fake.png" with image/png Content-Type -> REJECTED 415 and NEVER stored in R2
     const svgForm = new FormData();
     svgForm.set('purpose', 'essay_attachment');
+    svgForm.set('attemptId', ATTEMPT_A_ID);
     svgForm.set(
       'file',
       new File(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], 'fake.png', {
@@ -240,9 +379,10 @@ describe('Step 3 Security — Magic Bytes, Private R2 & Ownership Enforcement', 
     expect(aal1Res.status).toBe(403);
     expect(bucket.objects.size).toBe(0);
 
-    // 4. Student A uploads a real PNG essay_attachment -> 201 stored in R2 & file_assets
+    // 4. Student A uploads a real PNG essay_attachment bound to their in_progress attemptId -> 201 stored in R2 & file_assets
     const okForm = new FormData();
     okForm.set('purpose', 'essay_attachment');
+    okForm.set('attemptId', ATTEMPT_A_ID);
     okForm.set('file', new File([makePngBytes()], 'solution.png', { type: 'image/png' }));
     const okRes = await worker.fetch(
       new Request(`${STAGING_ORIGIN}/api/files/upload`, {
@@ -257,6 +397,26 @@ describe('Step 3 Security — Magic Bytes, Private R2 & Ownership Enforcement', 
     expect(okJson.ok).toBe(true);
     expect(okJson.file.url).toBe(`/api/files/${okJson.file.id}`);
     expect(bucket.objects.size).toBe(1);
+
+    // L6: Per-user quota enforced (max 20 files -> 21st rejected with 429 QUOTA_EXCEEDED + Retry-After)
+    for (let i = 0; i < 19; i++) {
+      assetsDb.set(`quota-fill-${i}`, { id: `quota-fill-${i}`, owner_id: STUDENT_A_ID, size_bytes: 1024 });
+    }
+    const overQuotaForm = new FormData();
+    overQuotaForm.set('purpose', 'ticket_attachment');
+    overQuotaForm.set('ticketId', TICKET_A_ID);
+    overQuotaForm.set('file', new File([makePngBytes()], 'over.png', { type: 'image/png' }));
+    const overQuotaRes = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/files/upload`, {
+        method: 'POST',
+        headers: { Origin: STAGING_ORIGIN, Authorization: `Bearer ${studentAToken}` },
+        body: overQuotaForm,
+      }),
+      env
+    );
+    expect(overQuotaRes.status).toBe(429);
+    expect(((await overQuotaRes.json()) as { code?: string }).code).toBe('QUOTA_EXCEEDED');
+    expect(Number(overQuotaRes.headers.get('Retry-After'))).toBeGreaterThan(0);
 
     // 5. Student A can download their own file with strict sandbox CSP + nosniff
     const ownDl = await worker.fetch(

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { fileService, isServerFileRef } from '../services/fileService';
+import { useImageSource } from './ProtectedImage';
 
 interface FolderCoverImageProps {
   src: string;
@@ -110,26 +110,9 @@ export const FolderCoverImage: React.FC<FolderCoverImageProps> = ({
   compact = false,
   zoomOnHover = true,
 }) => {
-  const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
-    isServerFileRef(src) ? '' : src
-  );
+  const resolvedSrc = useImageSource(src);
   const [analysis, setAnalysis] = useState<ImageAnalysis | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
-
-  useEffect(() => {
-    if (!isServerFileRef(src)) {
-      setResolvedSrc(src);
-      return;
-    }
-    let active = true;
-    setResolvedSrc('');
-    void fileService.getFileDisplayUrl(src).then((url) => {
-      if (active && url) setResolvedSrc(url);
-    });
-    return () => {
-      active = false;
-    };
-  }, [src]);
 
   useEffect(() => {
     setAnalysis(null);
@@ -197,7 +180,7 @@ export const FolderCoverImage: React.FC<FolderCoverImageProps> = ({
       {/* Seamless uncropped foreground image — zero seam when edge color matches! */}
       <img
         ref={imgRef}
-        src={src}
+        src={resolvedSrc}
         alt={alt}
         onLoad={handleLoad}
         className={`relative z-10 h-full w-full object-contain ${

@@ -189,9 +189,111 @@ describe('Step 6 Security — Worker SOC Ingestion, Edge Ban Enforcement & 3-Day
     expect(validIngest.status).toBe(201);
     expect(ingestedPayloads).toHaveLength(1);
     expect(ingestedPayloads[0].p_user_id).toBe(STUDENT_ID);
+    expect(ingestedPayloads[0].p_actor_email).toBe('stu@etqan.test');
     expect(ingestedPayloads[0].p_ip_address).toBe('198.51.100.44');
     expect(ingestedPayloads[0].p_device_info).toBe('Chrome · Windows');
     expect(ingestedPayloads[0].p_metadata).toEqual({ exam_id: 'ex-99' });
+
+    const failedLogin = await worker.fetch(new Request(STAGING_ORIGIN + '/api/soc/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.54' },
+      body: JSON.stringify({ action: 'login_failure', result: 'failure', summary: 'تعذر تسجيل الدخول',
+        actor_email: 'unverified@example.test' }),
+    }), env);
+    expect(failedLogin.status).toBe(201);
+    expect(ingestedPayloads[1]).toMatchObject({ p_actor_email: null, p_user_id: null, p_ip_address: '198.51.100.54' });
+
+    // 4b. L1 Hardening checks:
+    // - Anonymous non-login_failure action -> 401 UNAUTHORIZED
+    const unauthExamSubmit = await worker.fetch(new Request(STAGING_ORIGIN + '/api/soc/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.55' },
+      body: JSON.stringify({ action: 'exam_submit', result: 'success', summary: 'forged' }),
+    }), env);
+    expect(unauthExamSubmit.status).toBe(401);
+
+    // - Forged Bearer token -> 401 INVALID_SESSION (NEVER silently ignored!)
+    const forgedJwt = await worker.fetch(new Request(STAGING_ORIGIN + '/api/soc/events', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer forged.jwt.token',
+        'CF-Connecting-IP': '198.51.100.56',
+      },
+      body: JSON.stringify({ action: 'login_failure', result: 'failure', summary: 'forged token' }),
+    }), env);
+    expect(forgedJwt.status).toBe(401);
+
+    // - Invalid severity enum -> 400 INVALID_SEVERITY
+    const badSeverity = await worker.fetch(new Request(STAGING_ORIGIN + '/api/soc/events', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${studentJwt}`,
+        'CF-Connecting-IP': '198.51.100.57',
+      },
+      body: JSON.stringify({
+        action: 'exam_submit',
+        result: 'success',
+        severity: 'totally-made-up',
+        summary: 'valid summary',
+      }),
+    }), env);
+    expect(badSeverity.status).toBe(400);
+
+    // - Oversized summary (>300 chars) -> 400 INVALID_SUMMARY
+    const longSummary = await worker.fetch(new Request(STAGING_ORIGIN + '/api/soc/events', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${studentJwt}`,
+        'CF-Connecting-IP': '198.51.100.58',
+      },
+      body: JSON.stringify({
+        action: 'exam_submit',
+        result: 'success',
+        summary: 'a'.repeat(301),
+      }),
+    }), env);
+    expect(longSummary.status).toBe(400);
+
+    // - Oversized metadata (>2 KB) -> 400 INVALID_METADATA
+    const hugeMeta = await worker.fetch(new Request(STAGING_ORIGIN + '/api/soc/events', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${studentJwt}`,
+        'CF-Connecting-IP': '198.51.100.59',
+      },
+      body: JSON.stringify({
+        action: 'exam_submit',
+        result: 'success',
+        summary: 'valid',
+        metadata: { big: 'x'.repeat(2100) },
+      }),
+    }), env);
+    expect(hugeMeta.status).toBe(400);
+
+    // - Authenticated actor_email spoofing ignored: always uses verified JWT email
+    const spoofEmail = await worker.fetch(new Request(STAGING_ORIGIN + '/api/soc/events', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${studentJwt}`,
+        'CF-Connecting-IP': '198.51.100.60',
+      },
+      body: JSON.stringify({
+        action: 'exam_submit',
+        result: 'success',
+        summary: 'test\r\nnewline\tstripped',
+        actor_email: 'student2@test.com',
+      }),
+    }), env);
+    expect(spoofEmail.status).toBe(201);
+    expect(ingestedPayloads[2]).toMatchObject({
+      p_actor_email: 'stu@etqan.test',
+      p_summary: 'test newline stripped',
+    });
 
     // 5. Auth-ban endpoint: refuses student, refuses aal1 admin, refuses self-ban, allows aal2 admin on student
     const stuBanCall = await worker.fetch(

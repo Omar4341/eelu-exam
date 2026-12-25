@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ModalLayer } from '../components/ModalLayer';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -28,13 +28,13 @@ import { AcademicBackdrop } from '../components/AcademicBackdrop';
 import { MathBlock } from '../components/MathBlock';
 import { ProtectedImage } from '../components/ProtectedImage';
 import { useApp } from '../context/AppContext';
-import { defaultEmptyPayload, isAllowedImageUpload } from '../lib/grading';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { defaultEmptyPayload } from '../lib/grading';
+import { isQuestionAnswered, MAX_FILL_BLANK_LENGTH } from '../lib/examPayload';
 import { translateText } from '../lib/translate';
-import { fileService } from '../services/fileService';
-import type { AnswerPayload, Attempt, QuestionType } from '../types/domain';
+import type { QuestionType } from '../types/domain';
+import { useExamSession } from './useExamSession';
 
-type SyncState = 'saved' | 'syncing' | 'offline_local' | 'error';
+export { isQuestionAnswered } from '../lib/examPayload';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const ARABIC_CHOICE_LETTERS = ['أ', 'ب', 'ج', 'د', 'هـ', 'و', 'ز', 'ح'];
@@ -80,61 +80,26 @@ const QUESTION_TYPE_AR: Record<QuestionType, string> = {
   essay: 'سؤال مقالي',
 };
 
-export function isQuestionAnswered(a: AnswerPayload | undefined): boolean {
-  if (!a) return false;
-  switch (a.type) {
-    case 'single_choice':
-      return a.optionId !== null;
-    case 'multiple_choice':
-      return a.optionIds.length > 0;
-    case 'true_false':
-      return a.value !== null;
-    case 'fill_blank':
-      return a.text.trim().length > 0;
-    case 'matching':
-      return Object.values(a.pairs).some((v) => Boolean(v));
-    case 'essay':
-      return a.text.trim().length > 0 || Boolean(a.attachmentDataUrl);
-  }
-}
-
 export const ExamSessionPage: React.FC = () => {
   const { examId } = useParams<{ examId: string }>();
-  const navigate = useNavigate();
-  const {
-    currentUser,
-    isGuest,
-    exams,
-    attempts,
-    getQuestionsForExam,
-    startOrResumeAttempt,
-    saveAttemptAnswers,
-    lockAndCheckAnswer,
-    submitAttempt,
-  } = useApp();
+  const { currentUser, authLoading, catalogLoading } = useApp();
+  if (authLoading || catalogLoading) return <div role="status" className="p-10 text-center">جارٍ تحميل الاختبار…</div>;
+  if (!examId) return <div role="alert" className="p-10 text-center">الاختبار غير متاح.</div>;
+  return <ExamWorkspace key={(currentUser?.userId ?? 'guest') + '/' + examId} examId={examId} />;
+};
 
-  const [attemptId, setAttemptId] = useState<string | null>(null);
-  const [initError, setInitError] = useState<string | null>(null);
-  const [currentIndex, setCurrentIndex] = useState(0);
+const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
+  const navigate = useNavigate();
+  const { currentUser, isGuest } = useApp();
+  const {
+    exam, questions, activeAttempt, currentIndex, localAnswers, moveTo, instantCheck, pendingLocks, lockErrors,
+    initError, retryStart, syncNow, syncState, storageFailed, lastSavedTime, remainingSeconds,
+    confirmSubmitOpen, setConfirmSubmitOpen, handleSubmit, isSubmitting, submitError, savingToExit,
+    handleSaveAndExit, handleConfirmAndLock, updateAnswer, uploading, uploadError, handleEssayImageUpload,
+  } = useExamSession(examId);
   const [selectedUnit, setSelectedUnit] = useState<string>('ALL');
-  const [localAnswers, setLocalAnswers] = useState<
-    Record<string, { payload: AnswerPayload; clientSeq: number }>
-  >({});
-  const [syncState, setSyncState] = useState<SyncState>('saved');
-  const [lastSavedTime, setLastSavedTime] = useState<string>(() =>
-    new Date().toLocaleTimeString('ar-EG', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    })
-  );
-  const [justSavedFeedback, setJustSavedFeedback] = useState(false);
-  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
   const [questionMapOpen, setQuestionMapOpen] = useState(false);
 
-  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeMatchLeftId, setActiveMatchLeftId] = useState<string | null>(null);
 
   // Translation state for question prompt & instant explanation
@@ -142,77 +107,12 @@ export const ExamSessionPage: React.FC = () => {
   const [translatedExplanations, setTranslatedExplanations] = useState<Record<string, string>>({});
   const [translatingTarget, setTranslatingTarget] = useState<string | null>(null);
 
-  const seqRef = useRef<number>(1);
-  const dirtyRef = useRef<boolean>(false);
-  const latestAnswersRef = useRef<Record<string, { payload: AnswerPayload; clientSeq: number }>>({});
-
-  const exam = exams.find((e) => e.id === examId);
-  const questions = useMemo(
-    () => (examId ? getQuestionsForExam(examId) : []),
-    [examId, getQuestionsForExam]
-  );
-
-  // Start or resume attempt on mount (StrictMode-safe)
-  useEffect(() => {
-    if (!examId) return;
-    const res = startOrResumeAttempt(examId);
-    if (res.error) {
-      setInitError(res.error);
-      return;
-    }
-    if (res.attempt) {
-      setAttemptId(res.attempt.id);
-      const localKey = `etqan_draft_${res.attempt.id}`;
-      const idxKey = `etqan_idx_${res.attempt.id}`;
-      const hydrated: Record<string, { payload: AnswerPayload; clientSeq: number }> = {};
-
-      for (const [qId, ans] of Object.entries(res.attempt.answers)) {
-        hydrated[qId] = { payload: ans.payload, clientSeq: ans.clientSeq };
-        seqRef.current = Math.max(seqRef.current, ans.clientSeq + 1);
-      }
-
-      if (!isGuest) {
-        try {
-          const rawDraft = localStorage.getItem(localKey);
-          if (rawDraft) {
-            const parsed = JSON.parse(rawDraft) as Record<
-              string,
-              { payload: AnswerPayload; clientSeq: number }
-            >;
-            for (const [qId, item] of Object.entries(parsed)) {
-              // Respect locked answers from server attempt first!
-              if (res.attempt.answers[qId]?.locked) continue;
-              if (!hydrated[qId] || item.clientSeq > hydrated[qId].clientSeq) {
-                hydrated[qId] = item;
-                seqRef.current = Math.max(seqRef.current, item.clientSeq + 1);
-                dirtyRef.current = true;
-              }
-            }
-          }
-          const savedIdx = Number(localStorage.getItem(idxKey));
-          if (!Number.isNaN(savedIdx) && savedIdx >= 0 && savedIdx < res.attempt.questionOrder.length) {
-            setCurrentIndex(savedIdx);
-          }
-        } catch {
-          // Ignore storage read errors
-        }
-      }
-      latestAnswersRef.current = hydrated;
-      setLocalAnswers(hydrated);
-    }
-  }, [examId, startOrResumeAttempt, isGuest]);
-
-  const activeAttempt: Attempt | undefined = useMemo(
-    () => attempts.find((a) => a.id === attemptId),
-    [attempts, attemptId]
-  );
-
+  const assignedOrder = activeAttempt?.questionOrder;
   const orderedQuestions = useMemo(() => {
-    if (!activeAttempt) return questions;
-    return activeAttempt.questionOrder
-      .map((id) => questions.find((q) => q.id === id))
-      .filter((q): q is NonNullable<typeof q> => Boolean(q));
-  }, [activeAttempt, questions]);
+    if (!assignedOrder) return [];
+    const byId = new Map(questions.map(q => [q.id, q]));
+    return assignedOrder.map(id => byId.get(id)).filter((q): q is NonNullable<typeof q> => Boolean(q));
+  }, [assignedOrder, questions]);
 
   const unitTags = useMemo(() => {
     const tags = new Set<string>();
@@ -224,153 +124,10 @@ export const ExamSessionPage: React.FC = () => {
 
   const currentQuestion = orderedQuestions[currentIndex];
 
-  const syncNow = useCallback(
-    (force = false) => {
-      if (!attemptId) return;
-      if (!navigator.onLine) {
-        setSyncState('offline_local');
-        return;
-      }
-      if (!dirtyRef.current && !force) return;
-      setSyncState('syncing');
-      const res = saveAttemptAnswers(attemptId, latestAnswersRef.current);
-      if (res.ok) {
-        dirtyRef.current = false;
-        setSyncState('saved');
-        setLastSavedTime(
-          new Date().toLocaleTimeString('ar-EG', {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-          })
-        );
-      } else {
-        setSyncState('error');
-      }
-    },
-    [attemptId, saveAttemptAnswers]
-  );
-
-  useEffect(() => {
-    const id = window.setInterval(() => syncNow(), 12000);
-    return () => window.clearInterval(id);
-  }, [syncNow]);
-
-  useEffect(() => {
-    const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') syncNow();
-    };
-    const handleOnline = () => syncNow();
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('online', handleOnline);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('online', handleOnline);
-    };
-  }, [syncNow]);
-
-  const handleSubmit = useCallback(() => {
-    if (!attemptId || isSubmitting) return;
-    setIsSubmitting(true);
-    const res = submitAttempt(attemptId, latestAnswersRef.current);
-    if (res.attempt) {
-      localStorage.removeItem(`etqan_draft_${attemptId}`);
-      localStorage.removeItem(`etqan_idx_${attemptId}`);
-      navigate(`/results/${res.attempt.id}`, { replace: true });
-    } else {
-      setIsSubmitting(false);
-    }
-  }, [attemptId, isSubmitting, navigate, submitAttempt]);
-
-  useEffect(() => {
-    if (!activeAttempt?.endsAt || activeAttempt.status !== 'in_progress') {
-      setRemainingSeconds(null);
-      return;
-    }
-    const updateTimer = () => {
-      const diff = Math.max(
-        0,
-        Math.floor((new Date(activeAttempt.endsAt!).getTime() - Date.now()) / 1000)
-      );
-      setRemainingSeconds(diff);
-      if (diff === 0) handleSubmit();
-    };
-    updateTimer();
-    const timer = window.setInterval(updateTimer, 1000);
-    return () => window.clearInterval(timer);
-  }, [activeAttempt?.endsAt, activeAttempt?.status, handleSubmit]);
-
-  const isQuestionLocked = (questionId: string): boolean => {
-    return Boolean(activeAttempt?.answers[questionId]?.locked);
-  };
-
-  const updateAnswer = (questionId: string, payload: AnswerPayload, instantLock = false) => {
-    // STRICT LOCK ENFORCEMENT: Once a question is answered & locked, NEVER allow changing it!
-    if (isQuestionLocked(questionId)) return;
-
-    const nextSeq = seqRef.current++;
-    setUploadError(null);
-    const next = { ...latestAnswersRef.current, [questionId]: { payload, clientSeq: nextSeq } };
-    latestAnswersRef.current = next;
-    setLocalAnswers(next);
-
-    if (attemptId) {
-      try {
-        localStorage.setItem(`etqan_draft_${attemptId}`, JSON.stringify(next));
-      } catch {
-        // Ignore quota error
-      }
-    }
-
-    if (instantLock && attemptId) {
-      const res = lockAndCheckAnswer(attemptId, questionId, payload, nextSeq);
-      if (res.ok) {
-        dirtyRef.current = false;
-        setSyncState('saved');
-        setLastSavedTime(
-          new Date().toLocaleTimeString('ar-EG', {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-          })
-        );
-      }
-      return;
-    }
-
-    dirtyRef.current = true;
-    setSyncState(!navigator.onLine ? 'offline_local' : 'syncing');
-  };
-
-  const handleConfirmAndLock = (questionId: string) => {
-    if (!attemptId || isQuestionLocked(questionId)) return;
-    const item = latestAnswersRef.current[questionId];
-    if (!item || !isQuestionAnswered(item.payload)) return;
-    const res = lockAndCheckAnswer(attemptId, questionId, item.payload, item.clientSeq);
-    if (res.ok) {
-      dirtyRef.current = false;
-      setSyncState('saved');
-      setLastSavedTime(
-        new Date().toLocaleTimeString('ar-EG', {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        })
-      );
-    }
-  };
-
   const goToQuestion = (idx: number) => {
-    syncNow();
-    setCurrentIndex(idx);
     setQuestionMapOpen(false);
-    if (attemptId) {
-      try {
-        localStorage.setItem(`etqan_idx_${attemptId}`, String(idx));
-      } catch {
-        // Ignore
-      }
-    }
+    setActiveMatchLeftId(null);
+    moveTo(idx);
   };
 
   const handleUnitSelect = (unit: string) => {
@@ -378,32 +135,6 @@ export const ExamSessionPage: React.FC = () => {
     if (unit === 'ALL') return;
     const firstMatchIdx = orderedQuestions.findIndex((q) => q.unitTag === unit);
     if (firstMatchIdx >= 0) goToQuestion(firstMatchIdx);
-  };
-
-  const handleManualSave = () => {
-    if (attemptId) {
-      try {
-        localStorage.setItem(`etqan_draft_${attemptId}`, JSON.stringify(latestAnswersRef.current));
-        localStorage.setItem(`etqan_idx_${attemptId}`, String(currentIndex));
-      } catch {
-        // Ignore
-      }
-    }
-    syncNow(true);
-    setJustSavedFeedback(true);
-    window.setTimeout(() => setJustSavedFeedback(false), 2200);
-  };
-
-  const handleSaveAndExit = () => {
-    syncNow(true);
-    if (attemptId) {
-      try {
-        localStorage.setItem(`etqan_idx_${attemptId}`, String(currentIndex));
-      } catch {
-        // Ignore
-      }
-    }
-    navigate('/');
   };
 
   const handleTranslatePrompt = async (qId: string, text: string) => {
@@ -434,47 +165,6 @@ export const ExamSessionPage: React.FC = () => {
     const translated = await translateText(text);
     setTranslatedExplanations((prev) => ({ ...prev, [qId]: translated }));
     setTranslatingTarget(null);
-  };
-
-  const handleEssayImageUpload = async (questionId: string, file: File) => {
-    const check = isAllowedImageUpload(file);
-    if (!check.ok) {
-      setUploadError(check.reason ?? 'ملف غير مسموح.');
-      return;
-    }
-    setUploadError(null);
-    if (isSupabaseConfigured) {
-      const uploaded = await fileService.uploadFile(file, {
-        purpose: 'essay_attachment',
-        attemptId: attemptId ?? undefined,
-        examId: examId ?? undefined,
-      });
-      if (!uploaded.ok || !uploaded.url) {
-        setUploadError(uploaded.error ?? 'تعذر رفع الصورة إلى الخادم.');
-        return;
-      }
-      const prevPayload = latestAnswersRef.current[questionId]?.payload;
-      const currentText = prevPayload?.type === 'essay' ? prevPayload.text : '';
-      updateAnswer(questionId, {
-        type: 'essay',
-        text: currentText,
-        attachmentDataUrl: uploaded.url,
-        attachmentName: uploaded.originalFilename ?? file.name,
-      });
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const prevPayload = latestAnswersRef.current[questionId]?.payload;
-      const currentText = prevPayload?.type === 'essay' ? prevPayload.text : '';
-      updateAnswer(questionId, {
-        type: 'essay',
-        text: currentText,
-        attachmentDataUrl: String(reader.result),
-        attachmentName: file.name,
-      });
-    };
-    reader.readAsDataURL(file);
   };
 
   if (initError) {
@@ -523,6 +213,9 @@ export const ExamSessionPage: React.FC = () => {
             <>
               <AlertTriangle className="mx-auto h-10 w-10 text-amber-500" />
               <h1 className="mt-3 font-heading text-xl font-bold">{displayMsg}</h1>
+              <button type="button" onClick={retryStart} className="touch-target mt-5 rounded-xl px-5 font-bold text-[#0080FF]">
+                إعادة المحاولة
+              </button>
               <button
                 type="button"
                 onClick={() => navigate(-1)}
@@ -537,7 +230,7 @@ export const ExamSessionPage: React.FC = () => {
     );
   }
 
-  if (!exam || !currentQuestion) {
+  if (!exam || !activeAttempt || !currentQuestion) {
     return <div className="p-10 text-center text-sm text-slate-500">جاري تجهيز الاختبار...</div>;
   }
 
@@ -545,6 +238,10 @@ export const ExamSessionPage: React.FC = () => {
     localAnswers[currentQuestion.id]?.payload ?? defaultEmptyPayload(currentQuestion.questionType);
   const currentServerAnswer = activeAttempt?.answers[currentQuestion.id];
   const isLocked = Boolean(currentServerAnswer?.locked);
+  const checking = pendingLocks.has(currentQuestion.id);
+  const checkError = lockErrors[currentQuestion.id];
+  const busy = isSubmitting || savingToExit || remainingSeconds === 0;
+  const saved = syncState === 'saved' && Boolean(lastSavedTime);
   const feedback = currentServerAnswer?.instantFeedback;
 
   const formatTimer = (sec: number) => {
@@ -585,6 +282,41 @@ export const ExamSessionPage: React.FC = () => {
     return null;
   })();
 
+  const submitPanel = confirmSubmitOpen && (
+    <div className="app-card w-full max-w-md rounded-3xl p-6 text-center">
+      <h3 className="shrink-0 font-heading text-xl font-black">تأكيد تسليم الاختبار</h3>
+      <div data-scroll-lock-allow className="modal-scroll pb-2">
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          أجبت على {answeredCount} من أصل {orderedQuestions.length} أسئلة. بعد التسليم لا يمكنك
+          تعديل الإجابات.
+        </p>
+        {remainingSeconds === 0 && <p className="mt-3 font-bold">انتهى وقت الاختبار.</p>}
+        {uploading && <p role="status">{remainingSeconds === 0
+          ? 'انتهى الوقت. يتم تسليم الإجابات المكتملة فقط.'
+          : 'جارٍ رفع الصورة. تأكد من ظهور المرفق قبل التسليم.'}</p>}
+        {submitError && <p role="alert" className="mt-3 font-bold text-rose-600">{submitError}</p>}
+      </div>
+      <div className="modal-actions mt-4 flex gap-3">
+        <button
+          type="button"
+          disabled={isSubmitting}
+          onClick={() => setConfirmSubmitOpen(false)}
+          className="touch-target flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-bold dark:border-slate-700"
+        >
+          رجوع للأسئلة
+        </button>
+        <button
+          type="button"
+          disabled={isSubmitting || uploading || savingToExit}
+          onClick={handleSubmit}
+          className="touch-target flex-1 rounded-xl bg-[#10B981] py-2.5 text-sm font-extrabold text-white hover:bg-[#059669] disabled:opacity-50"
+        >
+          {isSubmitting ? 'جارٍ التسليم…' : submitError ? 'إعادة محاولة التسليم' : 'تأكيد التسليم'}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="relative min-h-screen bg-[#D8ECFA] pb-16 dark:bg-[#0B111E]">
       <AcademicBackdrop subtle />
@@ -599,7 +331,8 @@ export const ExamSessionPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleSaveAndExit}
-                title="العودة للرئيسية (مع حفظ التقدم)"
+                disabled={savingToExit || isSubmitting || uploading || pendingLocks.size > 0}
+                title={isGuest ? 'الخروج من التدريب' : 'حفظ التقدم والعودة للرئيسية'}
                 aria-label="العودة للرئيسية"
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
               >
@@ -629,16 +362,17 @@ export const ExamSessionPage: React.FC = () => {
                 </span>
               )}
 
-              <button
+              {!isGuest && <button
                 type="button"
-                onClick={handleManualSave}
+                disabled={busy || syncState === 'syncing' || uploading}
+                onClick={() => void syncNow()}
                 className={`touch-target inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-extrabold transition ${
-                  justSavedFeedback
+                  saved
                     ? 'border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                 }`}
               >
-                {justSavedFeedback ? (
+                {saved ? (
                   <>
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                     <span>تم الحفظ</span>
@@ -649,7 +383,7 @@ export const ExamSessionPage: React.FC = () => {
                     <span>حفظ التقدم</span>
                   </>
                 )}
-              </button>
+              </button>}
 
               <button
                 type="button"
@@ -665,7 +399,6 @@ export const ExamSessionPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  syncNow();
                   setConfirmSubmitOpen(true);
                 }}
                 className="touch-target inline-flex items-center gap-1.5 rounded-full bg-[#10B981] px-5 py-2 font-heading text-xs font-extrabold text-white shadow-sm transition hover:bg-[#059669] sm:text-sm"
@@ -685,18 +418,14 @@ export const ExamSessionPage: React.FC = () => {
               />
             </div>
             <span className="shrink-0 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-              {syncState === 'offline_local' ? (
+              {isGuest ? 'تدريب مؤقت' : syncState === 'offline_local' ? (
                 <span className="inline-flex items-center gap-1 text-amber-600">
-                  <CloudOff className="h-3 w-3" />
-                  محفوظ على جهازك (بدون نت) — {lastSavedTime}
+                  <CloudOff className="h-3 w-3" /> مسودة على الجهاز
                 </span>
-              ) : syncState === 'syncing' ? (
-                'جاري الحفظ...'
-              ) : (
-                <span className={justSavedFeedback ? 'text-emerald-600 dark:text-emerald-400' : ''}>
-                  آخر حفظ: {lastSavedTime}
-                </span>
-              )}
+              ) : syncState === 'error' ? 'لم يتأكد الحفظ'
+                : syncState === 'syncing' ? 'جارٍ الحفظ…'
+                : syncState === 'pending' ? 'تغييرات في انتظار الحفظ'
+                : saved ? 'آخر حفظ ' + lastSavedTime : 'جاهز'}
             </span>
           </div>
         </div>
@@ -707,15 +436,22 @@ export const ExamSessionPage: React.FC = () => {
         {isGuest && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
             <span>
-              أنت تمتحن الآن في <strong>وضع الزائر</strong> — إجاباتك ودرجتك مؤقتة وتُمسح فوراً بعد الخروج أو تحديث الصفحة.
+              أنت تمتحن الآن في <strong>وضع الزائر</strong> — إجاباتك ودرجتك مؤقتة، ولن تنتقل لحسابك عند تسجيل الدخول.
             </span>
             <button
               type="button"
               onClick={() => navigate('/login')}
               className="rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-extrabold text-white transition hover:bg-amber-700"
             >
-              سجّل دخولك لحفظ تقدمك
+              سجّل دخولك لبدء محاولة محفوظة
             </button>
+          </div>
+        )}
+        {!isGuest && (storageFailed || syncState === 'error' || syncState === 'offline_local') && (
+          <div role="alert" className="rounded-2xl bg-amber-50 p-3 text-sm font-bold text-amber-900">
+            {storageFailed && <p>تعذّر حفظ نسخة على الجهاز. انتظر تأكيد الخادم قبل الخروج.</p>}
+            {syncState === 'error' && <p>لم يؤكّد الخادم الحفظ. تأكد من الاتصال واضغط «حفظ التقدم» مرة أخرى.</p>}
+            {syncState === 'offline_local' && <p>إجاباتك محفوظة على هذا الجهاز. هنحاول رفعها عند رجوع الاتصال.</p>}
           </div>
         )}
         {/* Unit Filter Pills */}
@@ -805,7 +541,7 @@ export const ExamSessionPage: React.FC = () => {
             </button>
 
             {currentQuestion.imageUrl && (
-              <img
+              <ProtectedImage
                 src={currentQuestion.imageUrl}
                 alt="صورة السؤال"
                 className="mt-4 max-h-72 rounded-xl border border-slate-200 object-contain dark:border-slate-700"
@@ -822,13 +558,13 @@ export const ExamSessionPage: React.FC = () => {
           </div>
 
           {/* Answer Input Area (Single-Column Stacked Options + Permanent Lock on Check) */}
-          <div className="mt-6">
+          <fieldset disabled={busy || checking} className="mt-6 min-w-0">
             {currentQuestion.questionType === 'single_choice' && (
               <div className="space-y-3">
                 {currentQuestion.options?.map((opt, idx) => {
                   const selected =
                     currentPayload.type === 'single_choice' && currentPayload.optionId === opt.id;
-                  const isCorrectOpt = isLocked && feedback?.correctAnswer === opt.id;
+                  const isCorrectOpt = isLocked && (feedback?.correctAnswer === opt.id || (selected && feedback?.isCorrect));
                   const isWrongSelected = isLocked && selected && !isCorrectOpt;
 
                   const cardCls = isCorrectOpt
@@ -883,14 +619,12 @@ export const ExamSessionPage: React.FC = () => {
                   const selectedIds =
                     currentPayload.type === 'multiple_choice' ? currentPayload.optionIds : [];
                   const checked = selectedIds.includes(opt.id);
-                  const isCorrectOpt =
-                    isLocked &&
-                    Array.isArray(feedback?.correctAnswer) &&
-                    feedback.correctAnswer.includes(opt.id);
+                  const key = feedback?.correctAnswer;
+                  const isCorrectOpt = isLocked && (Array.isArray(key) ? key.includes(opt.id) : checked && feedback?.isCorrect);
 
                   const cardCls = isCorrectOpt
                     ? 'border-emerald-500 bg-emerald-50 text-emerald-950 dark:border-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-100'
-                    : isLocked && checked && !isCorrectOpt
+                    : isLocked && checked && Array.isArray(key) && !isCorrectOpt
                       ? 'border-rose-400 bg-rose-50 text-rose-950 dark:border-rose-600 dark:bg-rose-950/40 dark:text-rose-100'
                       : checked
                         ? 'border-[#0080FF] bg-blue-50 text-[#0080FF] dark:bg-blue-950/50 dark:text-blue-200'
@@ -929,7 +663,7 @@ export const ExamSessionPage: React.FC = () => {
                   );
                 })}
 
-                {!isLocked && (
+                {instantCheck && !isLocked && (
                   <button
                     type="button"
                     disabled={!isQuestionAnswered(currentPayload)}
@@ -952,7 +686,7 @@ export const ExamSessionPage: React.FC = () => {
                   const Icon = item.icon;
                   const selected =
                     currentPayload.type === 'true_false' && currentPayload.value === item.value;
-                  const isCorrectOpt = isLocked && feedback?.correctAnswer === item.value;
+                  const isCorrectOpt = isLocked && (feedback?.correctAnswer === item.value || (selected && feedback?.isCorrect));
                   const isWrongSelected = isLocked && selected && !isCorrectOpt;
 
                   const cls = isCorrectOpt
@@ -989,6 +723,7 @@ export const ExamSessionPage: React.FC = () => {
               <div className="space-y-3">
                 <input
                   type="text"
+                  maxLength={MAX_FILL_BLANK_LENGTH}
                   disabled={isLocked}
                   value={currentPayload.type === 'fill_blank' ? currentPayload.text : ''}
                   onChange={(e) =>
@@ -1000,7 +735,7 @@ export const ExamSessionPage: React.FC = () => {
                   placeholder="اكتب إجابتك هنا..."
                   className="touch-target w-full rounded-2xl border-2 border-slate-200 bg-white px-4 py-3.5 text-base font-bold focus:border-[#0080FF] focus:outline-none disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-900"
                 />
-                {!isLocked && (
+                {instantCheck && !isLocked && (
                   <button
                     type="button"
                     disabled={!isQuestionAnswered(currentPayload)}
@@ -1299,7 +1034,7 @@ export const ExamSessionPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {!isLocked && (
+                    {instantCheck && !isLocked && (
                       <button
                         type="button"
                         disabled={!allMatched}
@@ -1332,18 +1067,19 @@ export const ExamSessionPage: React.FC = () => {
                         currentPayload.type === 'essay' ? currentPayload.attachmentName : undefined,
                     })
                   }
-                  placeholder="اكتب إجابتك المقالية هنا بوضوح (يصححها المدرّس بعد التسليم)..."
+                  placeholder={isGuest ? 'إجابة تدريبية فقط، لا تُرسل للتصحيح.' : 'اكتب إجابتك المقالية هنا ليصححها المدرّس بعد التسليم.'}
                   className="w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-sm leading-relaxed focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-slate-300 p-3 dark:border-slate-700">
+                {!isGuest && <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-slate-300 p-3 dark:border-slate-700">
                   <div className="text-xs text-slate-500">
                     إرفاق صورة للحل (PNG/JPG/WebP حتى 3MB — يُمنع SVG)
                   </div>
                   <label className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-blue-50 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300">
                     <Upload className="h-4 w-4" />
-                    رفع صورة
+                    {uploading ? 'جارٍ رفع الصورة…' : 'رفع صورة'}
                     <input
                       type="file"
+                      disabled={uploading}
                       accept="image/png,image/jpeg,image/webp"
                       className="hidden"
                       onChange={(e) => {
@@ -1352,7 +1088,7 @@ export const ExamSessionPage: React.FC = () => {
                       }}
                     />
                   </label>
-                </div>
+                </div>}
                 {uploadError && <p className="text-xs font-bold text-rose-600">{uploadError}</p>}
                 {currentPayload.type === 'essay' && currentPayload.attachmentDataUrl && (
                   <div className="rounded-2xl border border-slate-200 p-2 dark:border-slate-700">
@@ -1368,12 +1104,22 @@ export const ExamSessionPage: React.FC = () => {
                 )}
               </div>
             )}
-          </div>
+          </fieldset>
 
-          {/* Helper Line Before Answering */}
-          {!isLocked && currentQuestion.questionType !== 'essay' && (
-            <p className="mt-5 text-xs font-bold text-slate-400">
-              اختر إجابة وهنقولك صح ولا غلط على طول (لا يمكن تعديل الإجابة بعد اختيارها)
+          {checking && <p role="status" className="mt-4 text-sm">جارٍ تثبيت الإجابة…</p>}
+          {checkError && !isLocked && (
+            <p role="alert" className="mt-4 text-sm text-rose-600">
+              {checkError}{' '}
+              <button type="button" disabled={busy} className="font-bold underline"
+                onClick={() => void handleConfirmAndLock(currentQuestion.id)}>أعد التحقق</button>
+            </p>
+          )}
+          {!isLocked && !checking && currentQuestion.questionType !== 'essay' && (
+            <p className="mt-5 text-xs font-bold text-slate-500 dark:text-slate-400">
+              {!instantCheck ? 'يمكنك تعديل الإجابة حتى التسليم.'
+                : ['single_choice', 'true_false'].includes(currentQuestion.questionType)
+                  ? 'يتم التحقق من الإجابة وتثبيتها فور اختيارها.'
+                  : 'يمكنك تعديل الإجابة حتى تضغط على زر التأكيد.'}
             </p>
           )}
 
@@ -1465,7 +1211,6 @@ export const ExamSessionPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  syncNow();
                   setConfirmSubmitOpen(true);
                 }}
                 className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-6 py-2.5 text-sm font-extrabold text-white hover:bg-[#059669]"
@@ -1606,37 +1351,12 @@ export const ExamSessionPage: React.FC = () => {
       })()}
 
       {/* Confirm Submit Modal */}
-      {confirmSubmitOpen && (
+      {typeof document === 'undefined' ? submitPanel : submitPanel && (
         <ModalLayer
           onDismiss={() => { if (!isSubmitting) setConfirmSubmitOpen(false); }}
           className="z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
         >
-          <div className="app-card w-full max-w-md rounded-3xl p-6 text-center">
-            <h3 className="shrink-0 font-heading text-xl font-black">تأكيد تسليم الاختبار</h3>
-            <div data-scroll-lock-allow className="modal-scroll pb-2">
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                أجبت على {answeredCount} من أصل {orderedQuestions.length} أسئلة. بعد التسليم لا يمكنك
-                تعديل الإجابات.
-              </p>
-            </div>
-            <div className="modal-actions mt-4 flex gap-3">
-              <button
-                type="button"
-                onClick={() => setConfirmSubmitOpen(false)}
-                className="touch-target flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-bold dark:border-slate-700"
-              >
-                رجوع للأسئلة
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleSubmit}
-                className="touch-target flex-1 rounded-xl bg-[#10B981] py-2.5 text-sm font-extrabold text-white hover:bg-[#059669] disabled:opacity-50"
-              >
-                {isSubmitting ? 'جاري التسليم...' : 'تأكيد التسليم'}
-              </button>
-            </div>
-          </div>
+          {submitPanel}
         </ModalLayer>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { csvCell } from '../lib/csv';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   SocAlert,
@@ -332,9 +333,9 @@ async function syncAuthBanWithWorker(
 export const socService = {
   async recordEvent(input: RecordSocEventInput): Promise<SocActionResult<SocEvent>> {
     if (isSupabaseConfigured && supabase) {
-      // Only forward client-reportable telemetry; server RPCs already log admin_action & data_export
+      // Only the server can confirm administrative events and exports.
       if (!CLIENT_TELEMETRY_ACTIONS.has(input.action)) {
-        return { ok: true };
+        return { ok: false, error: 'This action is server-only and cannot be recorded from the client.' };
       }
       try {
         const token = await getAccessToken();
@@ -352,7 +353,6 @@ export const socService = {
             result: input.result,
             severity: input.severity,
             summary: input.summary,
-            actor_email: input.actor_email ?? undefined,
             metadata: sanitizeSocMetadata(input.metadata),
           }),
         });
@@ -985,10 +985,6 @@ export const socService = {
     actor: SocActor
   ): Promise<string> {
     const res = await this.listEvents({ ...filter, page: 1, pageSize: 10000 });
-    const escapeCell = (val: unknown) => {
-      const str = String(val ?? '');
-      return `"${str.replace(/"/g, '""')}"`;
-    };
     const headers = [
       'id',
       'created_at',
@@ -1016,7 +1012,7 @@ export const socService = {
           e.severity,
           e.summary,
         ]
-          .map(escapeCell)
+          .map(csvCell)
           .join(',')
       ),
     ];
@@ -1037,5 +1033,64 @@ export const socService = {
     }
 
     return '\uFEFF' + lines.join('\n');
+  },
+
+  async clearRecords(
+    scope: 'events_and_alerts' | 'all' = 'events_and_alerts'
+  ): Promise<
+    SocActionResult<{
+      deleted_events: number;
+      deleted_alerts: number;
+      deleted_bans: number;
+    }>
+  > {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.rpc('soc_clear_records', {
+        p_scope: scope,
+      });
+      if (error) {
+        return { ok: false, error: mapSocRpcError(error.message) };
+      }
+      const res = (data ?? {}) as {
+        deleted_events?: number;
+        deleted_alerts?: number;
+        deleted_bans?: number;
+        unbanned_user_ids?: string[];
+      };
+      if (scope === 'all' && Array.isArray(res.unbanned_user_ids)) {
+        for (const uid of res.unbanned_user_ids) {
+          if (typeof uid === 'string' && uid) {
+            void syncAuthBanWithWorker(uid, 'none');
+          }
+        }
+      }
+      return {
+        ok: true,
+        data: {
+          deleted_events: Number(res.deleted_events ?? 0),
+          deleted_alerts: Number(res.deleted_alerts ?? 0),
+          deleted_bans: Number(res.deleted_bans ?? 0),
+        },
+      };
+    }
+
+    const store = readStore();
+    const deleted_events = store.soc_events.length;
+    const deleted_alerts = store.soc_alerts.length;
+    const deleted_bans = scope === 'all' ? store.soc_bans.length : 0;
+
+    const saved = writeStore({
+      ...store,
+      soc_events: [],
+      soc_alerts: [],
+      soc_bans: scope === 'all' ? [] : store.soc_bans,
+    });
+    if (!saved.ok) {
+      return { ok: false, error: saved.error };
+    }
+    return {
+      ok: true,
+      data: { deleted_events, deleted_alerts, deleted_bans },
+    };
   },
 };

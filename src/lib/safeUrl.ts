@@ -28,6 +28,23 @@ export function safeHttpsUrl(raw: string | undefined | null): string | null {
   }
 }
 
+// Keep the image preview policy in sync with the Worker. External study
+// resources outside the list are still available as explicit HTTPS links.
+export const AVATAR_ORIGIN = 'https://lh3.googleusercontent.com';
+
+export function inlineImageUrl(raw: string | undefined | null): string | null {
+  const src = safeMediaPreviewUrl(raw);
+  if (!src) return null;
+  if (src.startsWith('blob:') || src.startsWith('data:')) return src;
+  try {
+    const origin = globalThis.location?.origin ?? 'https://app.invalid';
+    const url = new URL(src, origin);
+    return url.origin === origin || url.origin === AVATAR_ORIGIN ? src : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Validates a YouTube URL (watch, short, or embed) and normalizes it strictly
  * to `https://www.youtube-nocookie.com/embed/<id>`. Rejects all non-YouTube URLs.

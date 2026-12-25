@@ -40,6 +40,7 @@ import { ProtectedImage } from '../components/ProtectedImage';
 import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import { AdminSocTab } from '../components/admin/AdminSocTab';
 import { AdminTestsTab } from '../components/admin/AdminTestsTab';
+import { useAdminSave } from '../components/admin/useAdminSave';
 import { AdminUserProfileModal } from '../components/admin/AdminUserProfileModal';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/academicYears';
@@ -75,6 +76,7 @@ export const AdminPage: React.FC = () => {
     addUser,
   } = useApp();
 
+  const save = useAdminSave();
   const [searchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as AdminTab) || 'overview';
   const [tab, setTab] = useState<AdminTab>(initialTab);
@@ -268,6 +270,7 @@ export const AdminPage: React.FC = () => {
     setFldDesc('');
     setFldCoverFit('auto');
     setFldAllowGuest(false);
+    save.clearError();
     setFolderModalOpen(true);
   };
 
@@ -280,10 +283,16 @@ export const AdminPage: React.FC = () => {
     setFldDesc(f.description);
     setFldCoverFit(f.coverFit ?? 'auto');
     setFldAllowGuest(Boolean(f.allowGuest));
+    save.clearError();
     setFolderModalOpen(true);
   };
 
-  const handleSaveFolder = (e: React.FormEvent) => {
+  const openFolderExam = () => {
+    save.clearError();
+    setFolderExamModalOpen(true);
+  };
+
+  const handleSaveFolder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fldTitle.trim()) return;
     if (editingFolder) {
@@ -296,7 +305,7 @@ export const AdminPage: React.FC = () => {
         allowGuest: fldAllowGuest,
       });
     } else {
-      createFolder({
+      const saved = await save.run(() => createFolder({
         parentId: fldParentId,
         title: fldTitle.trim(),
         code: fldCode.trim() || (fldParentId ? 'SUB' : 'NEW'),
@@ -305,7 +314,8 @@ export const AdminPage: React.FC = () => {
         coverFit: fldCoverFit,
         allowGuest: fldAllowGuest,
         icon: fldParentId ? 'layers' : 'book',
-      });
+      }));
+      if (!saved) return;
     }
     setFolderModalOpen(false);
   };
@@ -504,11 +514,11 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  const handleCreateExamInFolder = (e: React.FormEvent) => {
+  const handleCreateExamInFolder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFolderId || !feTitle.trim()) return;
     const mins = feTimeLimit.trim() === '' ? null : Math.max(1, Number(feTimeLimit) || 30);
-    createExam({
+    const saved = await save.run(() => createExam({
       folderId: selectedFolderId,
       title: feTitle.trim(),
       description: feDesc.trim() || 'اختبار جديد داخل المادة',
@@ -521,7 +531,8 @@ export const AdminPage: React.FC = () => {
       allowGuest: feAllowGuest,
       shuffleQuestions: false,
       allowInstantCheck: true,
-    });
+    }));
+    if (!saved) return;
     setFeTitle('');
     setFeDesc('');
     setFeTimeLimit('30');
@@ -833,7 +844,7 @@ export const AdminPage: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => setFolderExamModalOpen(true)}
+                      onClick={openFolderExam}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -1031,7 +1042,7 @@ export const AdminPage: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setFolderExamModalOpen(true)}
+                    onClick={openFolderExam}
                     className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-sky-300 dark:hover:bg-[#0080FF] dark:hover:text-white"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -1046,7 +1057,7 @@ export const AdminPage: React.FC = () => {
                     </p>
                     <button
                       type="button"
-                      onClick={() => setFolderExamModalOpen(true)}
+                      onClick={openFolderExam}
                       className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -1814,291 +1825,297 @@ export const AdminPage: React.FC = () => {
 
       {/* MODAL: Create / Edit Folder (Root or Nested Subfolder) */}
       {folderModalOpen && (
-        <ModalLayer onDismiss={() => setFolderModalOpen(false)} className="z-50 flex items-center justify-center bg-slate-950/65 p-3 sm:p-4">
+        <ModalLayer onDismiss={() => !save.pending && setFolderModalOpen(false)} className="z-50 flex items-center justify-center bg-slate-950/65 p-3 sm:p-4">
           <form onSubmit={handleSaveFolder} className="app-card w-full max-w-md rounded-3xl p-6">
-            <div className="flex shrink-0 items-center justify-between">
-              <div>
-                <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
-                  {editingFolder
-                    ? 'تعديل المجلد'
-                    : fldParentId
-                      ? 'إضافة مجلد فرعي'
-                      : 'إضافة مجلد جديد'}
-                </h3>
-                {fldParentId && !editingFolder && (
-                  <p className="mt-0.5 text-[11px] font-bold text-[#0080FF] dark:text-sky-400">
-                    داخل: {getFolderPathLabel(fldParentId)}
-                  </p>
-                )}
-              </div>
-              <button
-                aria-label="إغلاق"
-                type="button"
-                onClick={() => setFolderModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div data-scroll-lock-allow className="modal-scroll space-y-4 py-4">
-              <input
-                required
-                type="text"
-                placeholder="اسم المادة / المجلد"
-                value={fldTitle}
-                onChange={(e) => setFldTitle(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  placeholder="الكود (مثال: CS201)"
-                  value={fldCode}
-                  onChange={(e) => setFldCode(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                />
-                <select
-                  value={fldYear}
-                  onChange={(e) => setFldYear(Number(e.target.value))}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+            <fieldset disabled={save.pending} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+              <div className="flex shrink-0 items-center justify-between">
+                <div>
+                  <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                    {editingFolder
+                      ? 'تعديل المجلد'
+                      : fldParentId
+                        ? 'إضافة مجلد فرعي'
+                        : 'إضافة مجلد جديد'}
+                  </h3>
+                  {fldParentId && !editingFolder && (
+                    <p className="mt-0.5 text-[11px] font-bold text-[#0080FF] dark:text-sky-400">
+                      داخل: {getFolderPathLabel(fldParentId)}
+                    </p>
+                  )}
+                </div>
+                <button
+                  aria-label="إغلاق"
+                  type="button"
+                  onClick={() => setFolderModalOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 >
-                  {ACADEMIC_YEARS.map((y) => (
-                    <option key={y.id} value={y.id}>
-                      {y.nameAr}
-                    </option>
-                  ))}
-                </select>
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <textarea
-                rows={2}
-                placeholder="وصف مختصر..."
-                value={fldDesc}
-                onChange={(e) => setFldDesc(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-              />
-              {editingFolder && (() => {
-                const liveFolder = folders.find((f) => f.id === editingFolder.id) ?? editingFolder;
-                return (
-                  <div className="space-y-2.5 rounded-2xl border border-slate-200/85 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-[#111B2E]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
-                        صورة غلاف المجلد
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#0080FF] transition hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:bg-slate-800">
-                          <ImageIcon className="h-3.5 w-3.5" />
-                          <span>{liveFolder.coverImageUrl ? 'تغيير' : 'رفع صورة'}</span>
-                          <input
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) handleFolderCoverUpload(liveFolder.id, file);
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                        {liveFolder.coverImageUrl && (
-                          <button
-                            type="button"
-                            onClick={() => updateFolderCover(liveFolder.id, undefined)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                            حذف
-                          </button>
-                        )}
+              <div data-scroll-lock-allow className="modal-scroll space-y-4 py-4">
+                <input
+                  required
+                  type="text"
+                  placeholder="اسم المادة / المجلد"
+                  value={fldTitle}
+                  onChange={(e) => setFldTitle(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    placeholder="الكود (مثال: CS201)"
+                    value={fldCode}
+                    onChange={(e) => setFldCode(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                  />
+                  <select
+                    value={fldYear}
+                    onChange={(e) => setFldYear(Number(e.target.value))}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    {ACADEMIC_YEARS.map((y) => (
+                      <option key={y.id} value={y.id}>
+                        {y.nameAr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <textarea
+                  rows={2}
+                  placeholder="وصف مختصر..."
+                  value={fldDesc}
+                  onChange={(e) => setFldDesc(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                />
+                {editingFolder && (() => {
+                  const liveFolder = folders.find((f) => f.id === editingFolder.id) ?? editingFolder;
+                  return (
+                    <div className="space-y-2.5 rounded-2xl border border-slate-200/85 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-[#111B2E]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                          صورة غلاف المجلد
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#0080FF] transition hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:bg-slate-800">
+                            <ImageIcon className="h-3.5 w-3.5" />
+                            <span>{liveFolder.coverImageUrl ? 'تغيير' : 'رفع صورة'}</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) handleFolderCoverUpload(liveFolder.id, file);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                          {liveFolder.coverImageUrl && (
+                            <button
+                              type="button"
+                              onClick={() => updateFolderCover(liveFolder.id, undefined)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              حذف
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {liveFolder.coverImageUrl && (
+                        <>
+                          <div className="h-32 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
+                            <FolderCoverImage
+                              src={liveFolder.coverImageUrl}
+                              alt={liveFolder.title}
+                              fit={fldCoverFit}
+                              zoomOnHover={false}
+                            />
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setFldCoverFit('auto')}
+                              className={`rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+                                fldCoverFit === 'auto'
+                                  ? 'bg-[#0080FF] text-white'
+                                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              تلقائي ذكي
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFldCoverFit('contain')}
+                              className={`rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+                                fldCoverFit === 'contain'
+                                  ? 'bg-[#0080FF] text-white'
+                                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              عرض كامل
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFldCoverFit('cover')}
+                              className={`rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+                                fldCoverFit === 'cover'
+                                  ? 'bg-[#0080FF] text-white'
+                                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              ملء الإطار
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-800/50">
+                  <div className="flex items-center gap-2">
+                    {fldAllowGuest ? (
+                      <Globe className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Lock className="h-4 w-4 shrink-0 text-slate-400" />
+                    )}
+                    <div>
+                      <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                        إتاحة المجلد للزوار (بدون تسجيل)
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        لو مقفول هيظهر للزائر «سجّل دخولك لمشاهدة المادة»
                       </div>
                     </div>
-
-                    {liveFolder.coverImageUrl && (
-                      <>
-                        <div className="h-32 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
-                          <FolderCoverImage
-                            src={liveFolder.coverImageUrl}
-                            alt={liveFolder.title}
-                            fit={fldCoverFit}
-                            zoomOnHover={false}
-                          />
-                        </div>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setFldCoverFit('auto')}
-                            className={`rounded-xl py-1.5 text-[11px] font-extrabold transition ${
-                              fldCoverFit === 'auto'
-                                ? 'bg-[#0080FF] text-white'
-                                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            تلقائي ذكي
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setFldCoverFit('contain')}
-                            className={`rounded-xl py-1.5 text-[11px] font-extrabold transition ${
-                              fldCoverFit === 'contain'
-                                ? 'bg-[#0080FF] text-white'
-                                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            عرض كامل
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setFldCoverFit('cover')}
-                            className={`rounded-xl py-1.5 text-[11px] font-extrabold transition ${
-                              fldCoverFit === 'cover'
-                                ? 'bg-[#0080FF] text-white'
-                                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            ملء الإطار
-                          </button>
-                        </div>
-                      </>
-                    )}
                   </div>
-                );
-              })()}
-              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-800/50">
-                <div className="flex items-center gap-2">
-                  {fldAllowGuest ? (
-                    <Globe className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                  ) : (
-                    <Lock className="h-4 w-4 shrink-0 text-slate-400" />
-                  )}
-                  <div>
-                    <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                      إتاحة المجلد للزوار (بدون تسجيل)
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      لو مقفول هيظهر للزائر «سجّل دخولك لمشاهدة المادة»
-                    </div>
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={fldAllowGuest}
-                  onChange={(e) => setFldAllowGuest(e.target.checked)}
-                  className="h-4 w-4 accent-[#0080FF]"
-                />
-              </label>
-            </div>
-            <div className="modal-actions flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setFolderModalOpen(false)}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
-              >
-                إلغاء
-              </button>
-              <button
-                type="submit"
-                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
-              >
-                حفظ
-              </button>
-            </div>
+                  <input
+                    type="checkbox"
+                    checked={fldAllowGuest}
+                    onChange={(e) => setFldAllowGuest(e.target.checked)}
+                    className="h-4 w-4 accent-[#0080FF]"
+                  />
+                </label>
+              </div>
+              {save.feedback}
+              <div className="modal-actions flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFolderModalOpen(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+                >
+                  حفظ
+                </button>
+              </div>
+            </fieldset>
           </form>
         </ModalLayer>
       )}
 
       {/* MODAL: Quick Create Exam Inside Selected Folder */}
       {folderExamModalOpen && selectedFolderId && (
-        <ModalLayer onDismiss={() => setFolderExamModalOpen(false)} className="z-50 flex items-center justify-center bg-slate-950/65 p-3 sm:p-4">
+        <ModalLayer onDismiss={() => !save.pending && setFolderExamModalOpen(false)} className="z-50 flex items-center justify-center bg-slate-950/65 p-3 sm:p-4">
           <form onSubmit={handleCreateExamInFolder} className="app-card w-full max-w-md rounded-3xl p-6">
-            <div className="flex shrink-0 items-center justify-between">
-              <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
-                إنشاء اختبار جديد داخل المجلد
-              </h3>
-              <button
-                aria-label="إغلاق"
-                type="button"
-                onClick={() => setFolderExamModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div data-scroll-lock-allow className="modal-scroll space-y-4 py-4">
-              <input
-                required
-                type="text"
-                placeholder="عنوان الاختبار (مثال: كويز الفصل الثاني)"
-                value={feTitle}
-                onChange={(e) => setFeTitle(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-              />
-              <textarea
-                rows={2}
-                placeholder="وصف مختصر للاختبار (اختياري)..."
-                value={feDesc}
-                onChange={(e) => setFeDesc(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    المدة بالدقائق (فارغ = مفتوح)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    placeholder="مفتوح"
-                    value={feTimeLimit}
-                    onChange={(e) => setFeTimeLimit(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    الدرجة النهائية
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={feMaxScore}
-                    onChange={(e) => setFeMaxScore(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  />
-                </div>
+            <fieldset disabled={save.pending} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+              <div className="flex shrink-0 items-center justify-between">
+                <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                  إنشاء اختبار جديد داخل المجلد
+                </h3>
+                <button
+                  aria-label="إغلاق"
+                  type="button"
+                  onClick={() => setFolderExamModalOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+              <div data-scroll-lock-allow className="modal-scroll space-y-4 py-4">
                 <input
-                  type="checkbox"
-                  checked={fePublished}
-                  onChange={(e) => setFePublished(e.target.checked)}
-                  className="h-4 w-4 rounded accent-[#0080FF]"
+                  required
+                  type="text"
+                  placeholder="عنوان الاختبار (مثال: كويز الفصل الثاني)"
+                  value={feTitle}
+                  onChange={(e) => setFeTitle(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
                 />
-                <span>نشر الاختبار للطلاب فور الإنشاء</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={feAllowGuest}
-                  onChange={(e) => setFeAllowGuest(e.target.checked)}
-                  className="h-4 w-4 rounded accent-emerald-600"
+                <textarea
+                  rows={2}
+                  placeholder="وصف مختصر للاختبار (اختياري)..."
+                  value={feDesc}
+                  onChange={(e) => setFeDesc(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
                 />
-                <span>إتاحة الاختبار للزوار (تجربة بدون تسجيل دخول)</span>
-              </label>
-            </div>
-            <div className="modal-actions flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setFolderExamModalOpen(false)}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
-              >
-                إلغاء
-              </button>
-              <button
-                type="submit"
-                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
-              >
-                إنشاء الاختبار
-              </button>
-            </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                      المدة بالدقائق (فارغ = مفتوح)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="مفتوح"
+                      value={feTimeLimit}
+                      onChange={(e) => setFeTimeLimit(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                      الدرجة النهائية
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={feMaxScore}
+                      onChange={(e) => setFeMaxScore(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </div>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={fePublished}
+                    onChange={(e) => setFePublished(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[#0080FF]"
+                  />
+                  <span>نشر الاختبار للطلاب فور الإنشاء</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={feAllowGuest}
+                    onChange={(e) => setFeAllowGuest(e.target.checked)}
+                    className="h-4 w-4 rounded accent-emerald-600"
+                  />
+                  <span>إتاحة الاختبار للزوار (تجربة بدون تسجيل دخول)</span>
+                </label>
+              </div>
+              {save.feedback}
+              <div className="modal-actions flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFolderExamModalOpen(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+                >
+                  إنشاء الاختبار
+                </button>
+              </div>
+            </fieldset>
           </form>
         </ModalLayer>
       )}

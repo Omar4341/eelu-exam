@@ -1,8 +1,15 @@
-import { defineConfig } from 'vite';
+import { publicDefinitions, publicNames } from './config/publicEnv';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-export default defineConfig({
+export default defineConfig(({ mode, command, isPreview }) => ({
+  // Disable prefix-based forwarding. Only these three public constants reach the app.
+  envPrefix: [],
+  define: publicDefinitions(
+    mode === 'test' || isPreview ? {} : loadEnv(mode, process.cwd(), publicNames),
+    command === 'build' && mode !== 'test'
+  ),
   plugins: [react(), tailwindcss()],
   build: {
     rollupOptions: {
@@ -36,4 +43,4 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts'],
   },
-});
+}));

@@ -1,3 +1,5 @@
+import { isRecord } from '../../src/lib/examPayload';
+import { readJsonObject } from './request';
 import { detectValidatedFileType } from './files';
 import {
   extractBearerToken,
@@ -18,6 +20,10 @@ const MB = 1024 * 1024;
 const MAX_EXTRACT_PDF_BYTES = 10 * MB;
 const MAX_EXTRACT_IMAGE_BYTES = 5 * MB;
 const MAX_EXTRACT_TEXT_CHARS = 60_000;
+// Include JSON framing and up to six bytes per escaped UTF-16 code unit.
+const MAX_CHAT_JSON_BYTES = 32 * 1024;
+const MAX_TRANSLATION_JSON_BYTES = 24 * 1024;
+const MAX_EXTRACTION_JSON_BYTES = 384 * 1024;
 
 // ============================================================================
 // Hardcoded Server-Side System Prompts (NEVER sent from or editable by clients)
@@ -259,22 +265,8 @@ export async function handleAiSupportChat(
     );
   }
 
-  let body: {
-    message?: string;
-    history?: Array<{ sender?: string; text?: string }>;
-    context?: {
-      academicYearName?: string;
-      pendingEssayCount?: number;
-      inProgressCount?: number;
-    };
-  };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    return jsonResponse({ ok: false, error: 'بيانات الرسالة غير صالحة.' }, 400, request, env);
-  }
-
-  const message = String(body.message ?? '').trim();
+  const body = await readJsonObject(request, MAX_CHAT_JSON_BYTES);
+  const message = typeof body.message === 'string' ? body.message.trim() : '';
   if (!message || message.length > 1000) {
     return jsonResponse(
       { ok: false, error: 'يرجى كتابة رسالة صالحة (بحد أقصى 1000 حرف).' },
@@ -288,7 +280,8 @@ export async function handleAiSupportChat(
   if (Array.isArray(body.history)) {
     const recent = body.history.slice(-8);
     for (const item of recent) {
-      const text = String(item?.text ?? '').trim().slice(0, 500);
+      if (!isRecord(item) || typeof item.text !== 'string') continue;
+      const text = item.text.trim().slice(0, 500);
       if (!text) continue;
       if (item.sender === 'user') {
         contents.push({ role: 'user', parts: [{ text }] });
@@ -298,15 +291,16 @@ export async function handleAiSupportChat(
     }
   }
 
+  const context = isRecord(body.context) ? body.context : {};
   const ctxBits: string[] = [];
-  if (body.context?.academicYearName) {
-    ctxBits.push(`الفرقة الدراسية المسجلة: ${String(body.context.academicYearName).slice(0, 40)}`);
+  if (typeof context.academicYearName === 'string' && context.academicYearName) {
+    ctxBits.push(`الفرقة الدراسية المسجلة: ${context.academicYearName.slice(0, 40)}`);
   }
-  if (typeof body.context?.pendingEssayCount === 'number' && body.context.pendingEssayCount > 0) {
-    ctxBits.push(`عدد الاختبارات ذات المقالي المعلق: ${Math.min(50, Math.max(0, body.context.pendingEssayCount))}`);
+  if (typeof context.pendingEssayCount === 'number' && context.pendingEssayCount > 0) {
+    ctxBits.push(`عدد الاختبارات ذات المقالي المعلق: ${Math.min(50, Math.max(0, context.pendingEssayCount))}`);
   }
-  if (typeof body.context?.inProgressCount === 'number' && body.context.inProgressCount > 0) {
-    ctxBits.push(`عدد المحاولات المفتوحة حالياً: ${Math.min(50, Math.max(0, body.context.inProgressCount))}`);
+  if (typeof context.inProgressCount === 'number' && context.inProgressCount > 0) {
+    ctxBits.push(`عدد المحاولات المفتوحة حالياً: ${Math.min(50, Math.max(0, context.inProgressCount))}`);
   }
 
   const promptText =
@@ -408,14 +402,8 @@ export async function handleAiTranslateQuestion(
     }
   }
 
-  let body: { text?: string; targetLang?: 'ar' | 'en' };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    return jsonResponse({ ok: false, error: 'بيانات النص غير صالحة.' }, 400, request, env);
-  }
-
-  const text = String(body.text ?? '').trim();
+  const body = await readJsonObject(request, MAX_TRANSLATION_JSON_BYTES);
+  const text = typeof body.text === 'string' ? body.text.trim() : '';
   if (!text || text.length > 3000) {
     return jsonResponse(
       { ok: false, error: 'النص المطلوب ترجمته غير صالح أو طويل جداً.' },
@@ -541,12 +529,12 @@ export async function handleAiExtractQuestions(
     );
   }
 
-  const contentType = (request.headers.get('Content-Type') ?? '').toLowerCase();
+  const contentType = request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
   const parts: GeminiPart[] = [];
   let defaultUnitTag = '';
   let sourceKind: 'text' | 'pdf' | 'image' = 'text';
 
-  if (contentType.includes('multipart/form-data')) {
+  if (contentType === 'multipart/form-data') {
     let form: FormData;
     try {
       form = await request.formData();
@@ -620,15 +608,9 @@ export async function handleAiExtractQuestions(
       parts.push({ text: extraText });
     }
   } else {
-    let body: { text?: string; defaultUnitTag?: string };
-    try {
-      body = (await request.json()) as typeof body;
-    } catch {
-      return jsonResponse({ ok: false, error: 'بيانات الطلب غير صالحة.' }, 400, request, env);
-    }
-
-    defaultUnitTag = String(body.defaultUnitTag ?? '').trim().slice(0, 80);
-    const text = String(body.text ?? '').trim();
+    const body = await readJsonObject(request, MAX_EXTRACTION_JSON_BYTES);
+    defaultUnitTag = typeof body.defaultUnitTag === 'string' ? body.defaultUnitTag.trim().slice(0, 80) : '';
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
     if (text.length > MAX_EXTRACT_TEXT_CHARS) {
       return jsonResponse(
         { ok: false, error: 'النص طويل جداً (الحد الأقصى 60,000 حرف في المرة الواحدة).' },

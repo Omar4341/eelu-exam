@@ -8,6 +8,7 @@ import {
   InMemoryTestRateLimiter,
   isAllowedOrigin,
   normalizeExactOrigin,
+  verifySupabaseActor,
   type WorkerEnv,
 } from '../worker/src/security';
 import {
@@ -59,10 +60,27 @@ describe('Step 1 Security — Origin, CSP, No-Wildcard & Staging Guard Rules', (
     expect(isAllowedOrigin(STAGING_ENV.APP_ORIGIN, STAGING_ENV)).toBe(true);
 
     const csp = buildCspHeader(STAGING_ENV);
+    expect(csp.split('; ').find(directive => directive.startsWith('img-src ')))
+      .toBe("img-src 'self' data: blob: https://lh3.googleusercontent.com");
     expect(csp).toContain('https://stagingprojref.supabase.co');
     expect(csp).toContain('https://challenges.cloudflare.com');
     expect(csp).not.toContain('*.workers.dev');
     expect(csp).not.toContain('*.supabase.co');
+  });
+
+  it('checks the expiry of a verified session before requesting its role', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const verify = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith('/auth/v1/user')
+      ? Response.json({ id: STUDENT_ID }) : Response.json([{ role: 'student' }]));
+    const actor = (exp: number | string) => verifySupabaseActor(new Request(STAGING_ENV.APP_ORIGIN, {
+      headers: { Authorization: 'Bearer ' + makeFakeJwt({ sub: STUDENT_ID, aal: 'aal1', exp }) },
+    }), STAGING_ENV, verify);
+    for (const exp of [now - 3600, now, 0, 'not-a-time']) {
+      expect(await actor(exp)).toMatchObject({ ok: false, status: 401, code: 'INVALID_SESSION' });
+    }
+    expect(verify).toHaveBeenCalledTimes(4);
+    expect(await actor(now + 3600)).toMatchObject({ ok: true, actor: { role: 'student' } });
+    expect(verify).toHaveBeenCalledTimes(6);
   });
 
   it('allows localhost on staging ONLY and refuses localhost on production', () => {
@@ -454,11 +472,99 @@ describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Ch
     // Rate-limit keys are hashed (no raw IP or email stored)
     expect(testLimiter.seenHashes.every((h) => /^[0-9a-f]{64}$/.test(h))).toBe(true);
 
-    // 4th request from same IP within an hour returns 429
-    await postForgot('a@etqan.app', '198.51.100.9');
-    await postForgot('b@etqan.app', '198.51.100.9');
-    await postForgot('c@etqan.app', '198.51.100.9');
-    expect((await postForgot('d@etqan.app', '198.51.100.9')).status).toBe(429);
+    // L5: 3 failed Turnstile attempts return 400 CAPTCHA_FAILED and do NOT consume the reset quota!
+    const failIp = '198.51.100.77';
+    const fakeFailFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes('turnstile/v0/siteverify')) {
+        const bodyText = String(init?.body ?? '');
+        const ok = bodyText.includes('valid-4th-token');
+        return new Response(
+          JSON.stringify(
+            ok
+              ? { success: true, hostname: 'etqan-staging.example-user.workers.dev' }
+              : { success: false, 'error-codes': ['invalid-input-response'] }
+          ),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/auth/v1/recover')) {
+        // Also simulate L2/L3 upstream GoTrue 429 — Worker MUST still map it to neutral 200
+        return new Response(
+          JSON.stringify({ code: 429, error_code: 'over_email_send_rate_limit' }),
+          { status: 429 }
+        );
+      }
+      return new Response('unexpected', { status: 500 });
+    };
+    const l5Limiter = new InMemoryTestRateLimiter();
+    const l5Handler = createWorkerHandler({
+      fetchFn: fakeFailFetch,
+      rateLimiterFactory: () => l5Limiter,
+    });
+    for (let i = 0; i < 3; i++) {
+      const failRes = await l5Handler.fetch(
+        new Request(`${STAGING_ENV.APP_ORIGIN}/api/auth/forgot-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': failIp },
+          body: JSON.stringify({ email: 'student1@etqan.app' }),
+        }),
+        STAGING_ENV
+      );
+      expect(failRes.status).toBe(400);
+      expect(((await failRes.json()) as { code?: string }).code).toBe('CAPTCHA_FAILED');
+    }
+    // 4th request with a valid token MUST be accepted (200), NOT 429, even if upstream GoTrue returns 429!
+    const fourthValid = await l5Handler.fetch(
+      new Request(`${STAGING_ENV.APP_ORIGIN}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': failIp },
+        body: JSON.stringify({ email: 'student1@etqan.app', turnstileToken: 'valid-4th-token' }),
+      }),
+      STAGING_ENV
+    );
+    expect(fourthValid.status).toBe(200);
+
+    // 11th valid request from same IP within an hour returns 429 with Retry-After (limit raised to 10/hr/IP)
+    for (let i = 0; i < 10; i++) {
+      expect((await postForgot(`u${i}@etqan.app`, '198.51.100.9')).status).toBe(200);
+    }
+    const eleventhRes = await postForgot('u10@etqan.app', '198.51.100.9');
+    expect(eleventhRes.status).toBe(429);
+    expect(Number(eleventhRes.headers.get('Retry-After'))).toBeGreaterThan(0);
+  });
+
+  it('redirects plaintext http:// to https:// with 301 and applies full security headers on /api and HTML responses (I2, I3)', async () => {
+    const worker = createWorkerHandler({
+      rateLimiterFactory: () => new InMemoryTestRateLimiter(),
+    });
+
+    // I2: Plain HTTP redirects permanently to HTTPS (non-localhost)
+    const httpRes = await worker.fetch(
+      new Request('http://etqan-staging.example-user.workers.dev/welcome'),
+      STAGING_ENV
+    );
+    expect(httpRes.status).toBe(301);
+    expect(httpRes.headers.get('Location')).toBe('https://etqan-staging.example-user.workers.dev/welcome');
+
+    // I3: /api/* carries HSTS, Permissions-Policy, and strict default-src 'none' CSP
+    const apiRes = await worker.fetch(
+      new Request(`${STAGING_ENV.APP_ORIGIN}/api/health`),
+      STAGING_ENV
+    );
+    expect(apiRes.status).toBe(200);
+    expect(apiRes.headers.get('Strict-Transport-Security')).toContain('preload');
+    expect(apiRes.headers.get('Permissions-Policy')).toContain('camera=()');
+    expect(apiRes.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
+
+    // I3: HTML carries COOP + CORP + HSTS preload
+    const htmlRes = await worker.fetch(
+      new Request(`${STAGING_ENV.APP_ORIGIN}/welcome`),
+      { ...STAGING_ENV, ASSETS: { fetch: async () => new Response('<html></html>') } }
+    );
+    expect(htmlRes.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
+    expect(htmlRes.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
+    expect(htmlRes.headers.get('Strict-Transport-Security')).toContain('preload');
   });
 });
 

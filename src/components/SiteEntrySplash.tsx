@@ -5,43 +5,20 @@ const MascotIntro = lazy(() =>
   import('./MascotIntro').then((mod) => ({ default: mod.MascotIntro }))
 );
 
-const SPLASH_SESSION_KEY = 'etqan_splash_seen';
-
 type SplashPhase = 'intro' | 'intro_exit' | 'done';
 
-function shouldSkipSplash(): boolean {
-  try {
-    if (typeof window === 'undefined') return true;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
-    return sessionStorage.getItem(SPLASH_SESSION_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Full-Screen Graduate Mascot Intro — plays once per browser session so
- * repeat refreshes and navigations are instant (and GSAP is lazy-loaded only when needed).
+ * Full-Screen Graduate Mascot Intro on site load.
+ * Lazy-loads MascotIntro (GSAP) in its own chunk so main app JS stays lightweight.
  */
 export const SiteEntrySplash: React.FC = () => {
-  const [phase, setPhase] = useState<SplashPhase>(() => {
-    const skip = shouldSkipSplash();
-    if (skip && typeof window !== 'undefined') {
-      (window as unknown as { __etqanSplashDone?: boolean }).__etqanSplashDone = true;
-    }
-    return skip ? 'done' : 'intro';
-  });
+  const [phase, setPhase] = useState<SplashPhase>('intro');
 
   useBodyScrollLock(phase !== 'done');
 
   // Smooth fade from Mascot Intro -> Site Content
   useEffect(() => {
     if (phase !== 'intro_exit') return;
-    try {
-      sessionStorage.setItem(SPLASH_SESSION_KEY, '1');
-    } catch {
-      // Ignore storage errors
-    }
     (window as unknown as { __etqanSplashDone?: boolean }).__etqanSplashDone = true;
     window.dispatchEvent(new Event('etqan:splash-done'));
     const t = window.setTimeout(() => setPhase('done'), 320);

@@ -53,7 +53,7 @@ pnpm dev
   ```bash
   pnpm test
   ```
-  *(ملاحظة: اختبارات `tests/stagingRls.integration.test.ts` تتخطى نفسها تلقائياً لو مفيش `.env.staging.test` على جهازك، فباقي اختبارات الوحدات تشتغل وتنجح بسلاسة).*
+  *(اختبار Staging منفصل عن الاختبارات المحلية، ويحتاج إعداداته الخاصة).*
 - **التأكد من البناء وTypeScript قبل أي Push:**
   ```bash
   pnpm build

@@ -10,21 +10,7 @@
       html { background-color: #d8ecfa; color: #0f172a; }
       html.dark, html.dark body { background-color: #0b111e; color: #f3f4f6; }
     </style>
-    <script>
-      (function () {
-        try {
-          var isDark = localStorage.getItem('etqan_theme') === 'dark';
-          var root = document.documentElement;
-          if (isDark) {
-            root.classList.add('dark');
-            root.style.colorScheme = 'dark';
-          } else {
-            root.classList.remove('dark');
-            root.style.colorScheme = 'light';
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

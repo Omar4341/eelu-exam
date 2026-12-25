@@ -25,7 +25,8 @@ enabled = true
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
+# Apply the Worker's response policy to HTML and SPA fallbacks. Hashed files stay on static assets.
+run_worker_first = ["/*", "!/assets/*", "!/team/*", "!/etqan-logo.png", "!/admin-mascot.png", "!/student-mascot.jpg", "!/theme-init.js"]
 
 [env.staging]
 name = "etqan-staging"

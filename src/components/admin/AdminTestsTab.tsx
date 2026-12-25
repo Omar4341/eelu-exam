@@ -39,6 +39,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useAdminSave } from './useAdminSave';
 import { FolderCoverImage } from '../FolderCoverImage';
 import { useApp } from '../../context/AppContext';
 import { ACADEMIC_YEARS } from '../../data/academicYears';
@@ -53,6 +54,7 @@ import {
 import type {
   AnnouncementType,
   Exam,
+  QuestionKey,
   QuestionType,
   StudentQuestion,
 } from '../../types/domain';
@@ -125,6 +127,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     assignQuestionsUnitTag,
     renameExamUnitTag,
   } = useApp();
+
+  const save = useAdminSave();
 
   // Sub-view: null = Test Cards Grid, examId = Manage Questions View
   const [managingExamId, setManagingExamId] = useState<string | null>(initialExamId);
@@ -304,6 +308,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setExShuffle(false);
     setExInstantCheck(true);
     setAdvancedOpen(false);
+    save.clearError();
     setExamModalOpen(true);
   };
 
@@ -324,10 +329,11 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setExInstantCheck(exam.allowInstantCheck !== false);
     setAdvancedOpen(false);
     setOpenMenuExamId(null);
+    save.clearError();
     setExamModalOpen(true);
   };
 
-  const handleSaveExam = (e: React.FormEvent) => {
+  const handleSaveExam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!exTitle.trim()) return;
     const payload = {
@@ -351,7 +357,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     if (editingExamId) {
       updateExam(editingExamId, payload);
     } else {
-      createExam(payload);
+      const saved = await save.run(() => createExam(payload));
+      if (!saved) return;
     }
     setExamModalOpen(false);
   };
@@ -421,11 +428,11 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     return Array.from(map.entries());
   }, [filteredQuestions]);
 
-  const handleAddSingleQuestion = (e: React.FormEvent) => {
+  const handleAddSingleQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!managingExamId || !qPrompt.trim()) return;
 
-    const base = {
+    const question: Omit<StudentQuestion, 'id' | 'sortOrder'> = {
       examId: managingExamId,
       questionType: qType,
       prompt: qPrompt.trim(),
@@ -433,41 +440,29 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       unitTag: qUnitTag.trim() || 'عام',
     };
 
+    const key: Omit<QuestionKey, 'questionId'> = {
+      correctAnswer: null,
+      explanation: qExplanation.trim() || undefined,
+    };
     if (qType === 'single_choice' || qType === 'multiple_choice') {
-      const opts = [
+      question.options = [
         { id: 'a', text: qOptA.trim() || 'الخيار الأول' },
         { id: 'b', text: qOptB.trim() || 'الخيار الثاني' },
         ...(qOptC.trim() ? [{ id: 'c', text: qOptC.trim() }] : []),
         ...(qOptD.trim() ? [{ id: 'd', text: qOptD.trim() }] : []),
       ];
-      addQuestionWithKey(
-        { ...base, options: opts },
-        {
-          correctAnswer: qType === 'single_choice' ? qCorrectSingle : qCorrectMulti,
-          explanation: qExplanation.trim() || undefined,
-        }
-      );
+      key.correctAnswer = qType === 'single_choice' ? qCorrectSingle : qCorrectMulti;
     } else if (qType === 'true_false') {
-      addQuestionWithKey(base, {
-        correctAnswer: qCorrectTF,
-        explanation: qExplanation.trim() || undefined,
-      });
+      key.correctAnswer = qCorrectTF;
     } else if (qType === 'fill_blank') {
       const accepted = qFillAccepted
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-      addQuestionWithKey(base, {
-        correctAnswer: accepted[0] ?? '',
-        acceptedAnswers: accepted,
-        explanation: qExplanation.trim() || undefined,
-      });
+      key.correctAnswer = accepted[0] ?? '';
+      key.acceptedAnswers = accepted;
     } else if (qType === 'essay') {
-      addQuestionWithKey(base, {
-        correctAnswer: null,
-        explanation: qExplanation.trim() || undefined,
-        gradingInstructions: qExplanation.trim() || 'تقييم شامل بواسطة AI / الأدمن',
-      });
+      key.gradingInstructions = qExplanation.trim() || 'تقييم شامل بواسطة AI / الأدمن';
     } else {
       const validPairs = qMatchPairs
         .map((p, idx) => ({
@@ -488,19 +483,13 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       finalPairs.forEach((_, idx) => {
         correctPairs[`l${idx + 1}`] = `r${idx + 1}`;
       });
-      addQuestionWithKey(
-        {
-          ...base,
-          matchingLeft,
-          matchingRight,
-        },
-        {
-          correctAnswer: correctPairs,
-          explanation: qExplanation.trim() || undefined,
-        }
-      );
+      question.matchingLeft = matchingLeft;
+      question.matchingRight = matchingRight;
+      key.correctAnswer = correctPairs;
     }
 
+    const saved = await save.run(() => addQuestionWithKey(question, key));
+    if (!saved) return;
     setQPrompt('');
     setQOptA('');
     setQOptB('');
@@ -708,9 +697,9 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const examModalNode =
     examModalOpen && typeof document !== 'undefined'
       ? (
-          <ModalLayer onDismiss={() => setExamModalOpen(false)}
+          <ModalLayer onDismiss={() => !save.pending && setExamModalOpen(false)}
             dir="rtl"
-            onClick={() => setExamModalOpen(false)}
+            onClick={() => !save.pending && setExamModalOpen(false)}
             className="z-[60] flex items-center justify-center bg-slate-950/65 p-3 sm:p-4 backdrop-blur-xs"
           >
             <form
@@ -729,6 +718,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 <button
                   aria-label="إغلاق"
                   type="button"
+                  disabled={save.pending}
                   onClick={() => setExamModalOpen(false)}
                   className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 >
@@ -737,7 +727,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
               </div>
 
               {/* Scrollable Form Body */}
-              <div data-scroll-lock-allow className="modal-scroll tickets-scroll space-y-4 p-6">
+              <fieldset disabled={save.pending} data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 space-y-4 p-6">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
                     عنوان الامتحان *
@@ -1026,12 +1016,14 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     </div>
                   )}
                 </div>
-              </div>
+              </fieldset>
 
+              {save.feedback}
               {/* Pinned Footer */}
               <div className="flex shrink-0 bg-[var(--surface-card)] justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
                 <button
                   type="button"
+                  disabled={save.pending}
                   onClick={() => setExamModalOpen(false)}
                   className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
                 >
@@ -1039,6 +1031,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 </button>
                 <button
                   type="submit"
+                  disabled={save.pending}
                   className="rounded-xl bg-[#0080FF] px-6 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#0861C5]"
                 >
                   {editingExamId ? 'تحديث الامتحان' : 'إنشاء الامتحان'}
@@ -1162,6 +1155,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 setExtractFileName(null);
                 setExtractMsg(null);
                 setExtractUnitTag(allUnitTags[0] ?? 'الوحدة الأولى');
+                save.clearError();
                 setExtractModalOpen(true);
               }}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-sky-500/35 dark:bg-sky-500/12 dark:text-sky-300 dark:hover:bg-sky-500 dark:hover:text-white"
@@ -1176,6 +1170,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 setQUnitTag(
                   qUnitFilter !== 'ALL' ? qUnitFilter : (allUnitTags[0] ?? 'الوحدة الأولى')
                 );
+                save.clearError();
                 setAddQModalOpen(true);
               }}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
@@ -1999,9 +1994,9 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
         {addQModalOpen &&
           typeof document !== 'undefined' &&
           (
-            <ModalLayer onDismiss={() => setAddQModalOpen(false)}
+            <ModalLayer onDismiss={() => !save.pending && setAddQModalOpen(false)}
               dir="rtl"
-              onClick={() => setAddQModalOpen(false)}
+              onClick={() => !save.pending && setAddQModalOpen(false)}
               className="z-[70] flex items-center justify-center bg-slate-950/65 p-3 sm:p-4 backdrop-blur-xs"
             >
               <form
@@ -2016,6 +2011,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   <button
                     aria-label="إغلاق"
                     type="button"
+                    disabled={save.pending}
                     onClick={() => setAddQModalOpen(false)}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                   >
@@ -2023,7 +2019,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   </button>
                 </div>
 
-                <div data-scroll-lock-allow className="modal-scroll tickets-scroll space-y-4 p-6">
+                <fieldset disabled={save.pending} data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 space-y-4 p-6">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
                       <label className="mb-1 block text-xs font-bold text-slate-500">نوع السؤال</label>
@@ -2284,11 +2280,13 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                       className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
                     />
                   </div>
-                </div>
+                </fieldset>
 
+                {save.feedback}
                 <div className="flex shrink-0 bg-[var(--surface-card)] justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
                   <button
                     type="button"
+                    disabled={save.pending}
                     onClick={() => setAddQModalOpen(false)}
                     className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                   >
@@ -2296,6 +2294,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   </button>
                   <button
                     type="submit"
+                    disabled={save.pending}
                     className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#0861C5]"
                   >
                     حفظ السؤال
@@ -2321,9 +2320,9 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
             });
 
             return (
-              <ModalLayer onDismiss={() => setExtractModalOpen(false)}
+              <ModalLayer onDismiss={() => !save.pending && setExtractModalOpen(false)}
                 dir="rtl"
-                onClick={() => setExtractModalOpen(false)}
+                onClick={() => !save.pending && setExtractModalOpen(false)}
                 className="z-[70] flex items-center justify-center bg-slate-950/65 p-3 sm:p-4 backdrop-blur-xs"
               >
                 <div
@@ -2347,6 +2346,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     <button
                       aria-label="إغلاق"
                       type="button"
+                      disabled={save.pending}
                       onClick={() => setExtractModalOpen(false)}
                       className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
@@ -2354,7 +2354,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     </button>
                   </div>
 
-                  <div data-scroll-lock-allow className="modal-scroll tickets-scroll space-y-4 p-5 sm:p-6">
+                  {save.feedback}
+                  <fieldset disabled={save.pending} data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 space-y-4 p-5 sm:p-6">
                     {/* Live AI Extractor & Lenient Importer Info */}
                     <div className="flex items-start gap-2.5 rounded-2xl border border-blue-200/75 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700 dark:border-sky-500/25 dark:bg-sky-950/30 dark:text-slate-200">
                       <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
@@ -2459,14 +2460,10 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                       {commitReadyItems.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => {
-                            importQuestionsBulk(
-                              managingExam.id,
-                              commitReadyItems.map((item) => ({
-                                question: item.question,
-                                key: item.key,
-                              }))
-                            );
+                          disabled={save.pending || extractParsing}
+                          onClick={async () => {
+                            const saved = await save.run(() => importQuestionsBulk(managingExam.id, commitReadyItems));
+                            if (!saved) return;
                             setExtractModalOpen(false);
                             setExtractText('');
                             setExtractFileName(null);
@@ -2637,7 +2634,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                         </div>
                       </div>
                     )}
-                  </div>
+                  </fieldset>
                 </div>
               </ModalLayer>
             );
