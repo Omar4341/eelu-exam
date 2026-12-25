@@ -13,19 +13,7 @@
     <script>
       (function () {
         try {
-          var isDark = false;
-          var saved = localStorage.getItem('etqan_theme');
-          if (saved === 'dark') {
-            isDark = true;
-          } else if (saved === 'light') {
-            isDark = false;
-          } else {
-            var raw = localStorage.getItem('etqan_state_v2');
-            if (raw) {
-              var parsed = JSON.parse(raw);
-              if (parsed && parsed.darkMode === true) isDark = true;
-            }
-          }
+          var isDark = localStorage.getItem('etqan_theme') === 'dark';
           var root = document.documentElement;
           if (isDark) {
             root.classList.add('dark');
@@ -40,7 +28,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Outfit:wght@700;800;900&family=Space+Grotesk:wght@700&family=Tajawal:wght@400;500;700;800;900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Outfit:wght@700;800&family=Tajawal:wght@500;700;800;900&display=swap"
       rel="stylesheet"
     />
   </head>

@@ -360,6 +360,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           createdAt: profileRes.data?.created_at ?? authUser.created_at ?? new Date().toISOString(),
         };
 
+        // Phase 1: Immediately commit authenticated user & unblock UI routes (~150ms)
+        // while catalog, tickets, notifications, and admin data load in parallel!
+        commitState((prev) => ({
+          ...prev,
+          currentUserId: profile.userId,
+          users: prev.users.some((u) => u.userId === profile.userId)
+            ? prev.users.map((u) => (u.userId === profile.userId ? profile : u))
+            : [profile, ...prev.users],
+        }));
+        setAuthLoading(false);
+
         let adminUsersList: UserProfile[] | null = null;
         let isVerifiedAdmin = false;
         if (role === 'admin') {
@@ -2414,74 +2425,143 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   }, [commitState]);
 
-  const value: AppContextValue = {
-    currentUser,
-    authLoading,
-    darkMode: state.darkMode,
-    searchQuery,
-    setSearchQuery,
-    toggleDarkMode: () =>
-      commitState((p) => {
-        const nextDark = !p.darkMode;
-        const root = document.documentElement;
-        root.classList.toggle('dark', nextDark);
-        root.style.colorScheme = nextDark ? 'dark' : 'light';
-        return { ...p, darkMode: nextDark };
-      }),
-    users: state.users,
-    folders: state.folders,
-    resources: state.resources,
-    exams: state.exams,
-    versions: state.versions,
-    attempts: state.attempts,
-    tickets: state.tickets,
-    notifications: state.notifications.filter((n) => n.userId === currentUser?.userId),
-    auditLogs: state.auditLogs,
-    getQuestionsForExam,
-    getReviewKeyForAttempt,
-    getAdminQuestionKey,
-    isGuest: !currentUser,
-    signInWithEmail,
-    signOut,
-    updateAcademicYear,
-    autoChangeStudentAcademicYear,
-    updateUserRole,
-    startOrResumeAttempt,
-    saveAttemptAnswers,
-    lockAndCheckAnswer,
-    submitAttempt,
-    announcement: state.announcement ?? null,
-    setAnnouncement,
-    refreshAuditLogs,
-    addUser,
-    updateUserProfile,
-    createFolder,
-    updateFolder,
-    deleteFolder,
-    updateFolderCover,
-    addFolderResource,
-    archiveFolderResource,
-    createExam,
-    updateExam,
-    deleteExam,
-    reorderExamUnitTag,
-    reorderQuestionInExam,
-    assignQuestionsUnitTag,
-    renameExamUnitTag,
-    addQuestionWithKey,
-    archiveQuestion,
-    importQuestionsBulk,
-    gradeEssayAnswer,
-    terminateAttempt,
-    refreshTickets,
-    listTickets,
-    createTicket,
-    replyToTicket,
-    setTicketStatus,
-    getTicketAttachmentUrl,
-    markNotificationRead,
-    markAllNotificationsRead,
-  };
+  const toggleDarkMode = useCallback(() => {
+    commitState((p) => {
+      const nextDark = !p.darkMode;
+      const root = document.documentElement;
+      root.classList.toggle('dark', nextDark);
+      root.style.colorScheme = nextDark ? 'dark' : 'light';
+      return { ...p, darkMode: nextDark };
+    });
+  }, [commitState]);
+
+  const userNotifications = useMemo(
+    () => state.notifications.filter((n) => n.userId === currentUser?.userId),
+    [state.notifications, currentUser?.userId]
+  );
+
+  const value: AppContextValue = useMemo(
+    () => ({
+      currentUser,
+      authLoading,
+      darkMode: state.darkMode,
+      searchQuery,
+      setSearchQuery,
+      toggleDarkMode,
+      users: state.users,
+      folders: state.folders,
+      resources: state.resources,
+      exams: state.exams,
+      versions: state.versions,
+      attempts: state.attempts,
+      tickets: state.tickets,
+      notifications: userNotifications,
+      auditLogs: state.auditLogs,
+      getQuestionsForExam,
+      getReviewKeyForAttempt,
+      getAdminQuestionKey,
+      isGuest: !currentUser,
+      signInWithEmail,
+      signOut,
+      updateAcademicYear,
+      autoChangeStudentAcademicYear,
+      updateUserRole,
+      startOrResumeAttempt,
+      saveAttemptAnswers,
+      lockAndCheckAnswer,
+      submitAttempt,
+      announcement: state.announcement ?? null,
+      setAnnouncement,
+      refreshAuditLogs,
+      addUser,
+      updateUserProfile,
+      createFolder,
+      updateFolder,
+      deleteFolder,
+      updateFolderCover,
+      addFolderResource,
+      archiveFolderResource,
+      createExam,
+      updateExam,
+      deleteExam,
+      reorderExamUnitTag,
+      reorderQuestionInExam,
+      assignQuestionsUnitTag,
+      renameExamUnitTag,
+      addQuestionWithKey,
+      archiveQuestion,
+      importQuestionsBulk,
+      gradeEssayAnswer,
+      terminateAttempt,
+      refreshTickets,
+      listTickets,
+      createTicket,
+      replyToTicket,
+      setTicketStatus,
+      getTicketAttachmentUrl,
+      markNotificationRead,
+      markAllNotificationsRead,
+    }),
+    [
+      currentUser,
+      authLoading,
+      state.darkMode,
+      searchQuery,
+      toggleDarkMode,
+      state.users,
+      state.folders,
+      state.resources,
+      state.exams,
+      state.versions,
+      state.attempts,
+      state.tickets,
+      userNotifications,
+      state.auditLogs,
+      state.announcement,
+      getQuestionsForExam,
+      getReviewKeyForAttempt,
+      getAdminQuestionKey,
+      signInWithEmail,
+      signOut,
+      updateAcademicYear,
+      autoChangeStudentAcademicYear,
+      updateUserRole,
+      startOrResumeAttempt,
+      saveAttemptAnswers,
+      lockAndCheckAnswer,
+      submitAttempt,
+      setAnnouncement,
+      refreshAuditLogs,
+      addUser,
+      updateUserProfile,
+      createFolder,
+      updateFolder,
+      deleteFolder,
+      updateFolderCover,
+      addFolderResource,
+      archiveFolderResource,
+      createExam,
+      updateExam,
+      deleteExam,
+      reorderExamUnitTag,
+      reorderQuestionInExam,
+      assignQuestionsUnitTag,
+      renameExamUnitTag,
+      addQuestionWithKey,
+      archiveQuestion,
+      importQuestionsBulk,
+      gradeEssayAnswer,
+      terminateAttempt,
+      refreshTickets,
+      listTickets,
+      createTicket,
+      replyToTicket,
+      setTicketStatus,
+      getTicketAttachmentUrl,
+      markNotificationRead,
+      markAllNotificationsRead,
+    ]
+  );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };

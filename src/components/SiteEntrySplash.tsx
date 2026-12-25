@@ -1,13 +1,35 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { MascotIntro } from './MascotIntro';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+
+const MascotIntro = lazy(() =>
+  import('./MascotIntro').then((mod) => ({ default: mod.MascotIntro }))
+);
+
+const SPLASH_SESSION_KEY = 'etqan_splash_seen';
 
 type SplashPhase = 'intro' | 'intro_exit' | 'done';
 
+function shouldSkipSplash(): boolean {
+  try {
+    if (typeof window === 'undefined') return true;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+    return sessionStorage.getItem(SPLASH_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Full-screen Graduate Mascot Intro on initial site load.
+ * Full-Screen Graduate Mascot Intro — plays once per browser session so
+ * repeat refreshes and navigations are instant (and GSAP is lazy-loaded only when needed).
  */
 export const SiteEntrySplash: React.FC = () => {
-  const [phase, setPhase] = useState<SplashPhase>('intro');
+  const [phase, setPhase] = useState<SplashPhase>(() => {
+    const skip = shouldSkipSplash();
+    if (skip && typeof window !== 'undefined') {
+      (window as unknown as { __etqanSplashDone?: boolean }).__etqanSplashDone = true;
+    }
+    return skip ? 'done' : 'intro';
+  });
 
   // Lock body scroll while intro is covering the screen
   useEffect(() => {
@@ -22,10 +44,14 @@ export const SiteEntrySplash: React.FC = () => {
   // Smooth fade from Mascot Intro -> Site Content
   useEffect(() => {
     if (phase !== 'intro_exit') return;
-    // Notify drawn wordmarks (navbar & hero) to start drawing as splash reveals the site
+    try {
+      sessionStorage.setItem(SPLASH_SESSION_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
     (window as unknown as { __etqanSplashDone?: boolean }).__etqanSplashDone = true;
     window.dispatchEvent(new Event('etqan:splash-done'));
-    const t = window.setTimeout(() => setPhase('done'), 380);
+    const t = window.setTimeout(() => setPhase('done'), 320);
     return () => window.clearTimeout(t);
   }, [phase]);
 
@@ -53,15 +79,17 @@ export const SiteEntrySplash: React.FC = () => {
 
   return (
     <div
-      className={`fixed inset-0 z-[9999] flex items-center justify-center bg-[#D8ECFA] transition-opacity duration-400 dark:bg-[#0B111E] ${
+      className={`fixed inset-0 z-[9999] flex items-center justify-center bg-[#D8ECFA] transition-opacity duration-300 dark:bg-[#0B111E] ${
         isExitingSite ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
-      <MascotIntro
-        onComplete={finishIntro}
-        onSkip={skipAll}
-        fadingOut={isExitingSite}
-      />
+      <Suspense fallback={null}>
+        <MascotIntro
+          onComplete={finishIntro}
+          onSkip={skipAll}
+          fadingOut={isExitingSite}
+        />
+      </Suspense>
     </div>
   );
 };

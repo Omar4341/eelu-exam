@@ -67,6 +67,13 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
           headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
           headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
           headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+          if (pathname.startsWith('/assets/')) {
+            headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (/\.(png|jpe?g|webp|svg|ico|woff2?)$/i.test(pathname)) {
+            headers.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+          } else {
+            headers.set('Cache-Control', 'no-cache');
+          }
           return new Response(assetRes.body, {
             status: assetRes.status,
             statusText: assetRes.statusText,

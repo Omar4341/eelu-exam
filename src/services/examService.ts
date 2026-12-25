@@ -168,12 +168,31 @@ export const examService = {
     if (!isSupabaseConfigured || !supabase) return null;
     const client = supabase;
 
-    const [foldersRes, resourcesRes, examsRes, versionsRes, questionsRes] = await Promise.all([
+    const [
+      foldersRes,
+      resourcesRes,
+      examsRes,
+      versionsRes,
+      questionsRes,
+      attRes,
+      ansRes,
+      keysRes,
+    ] = await Promise.all([
       client.from('folders').select('*').order('sort_order', { ascending: true }),
       client.from('folder_resources').select('*').order('sort_order', { ascending: true }),
       client.from('exams').select('*').order('created_at', { ascending: false }),
       client.from('exam_versions').select('*'),
       client.from('questions').select('*').order('sort_order', { ascending: true }),
+      options.isAuthenticated
+        ? client.from('attempts').select('*').order('started_at', { ascending: false })
+        : Promise.resolve({ data: null, error: null }),
+      options.isAuthenticated
+        ? client.from('attempt_answers').select('*')
+        : Promise.resolve({ data: null, error: null }),
+      // NEVER fetch question_keys for students or guests — ONLY verified aal2 admins!
+      options.isVerifiedAdmin
+        ? client.from('question_keys').select('*')
+        : Promise.resolve({ data: null, error: null }),
     ]);
 
     const folders = ((foldersRes.data ?? []) as Record<string, unknown>[]).map(mapFolder);
@@ -184,36 +203,28 @@ export const examService = {
 
     let attempts: Attempt[] = [];
     if (options.isAuthenticated) {
-      const [attRes, ansRes] = await Promise.all([
-        client.from('attempts').select('*').order('started_at', { ascending: false }),
-        client.from('attempt_answers').select('*'),
-      ]);
       const ansRows = (ansRes.data ?? []) as Record<string, unknown>[];
       attempts = ((attRes.data ?? []) as Record<string, unknown>[]).map((r) =>
         mapAttempt(r, ansRows)
       );
     }
 
-    // NEVER fetch question_keys for students or guests — ONLY verified aal2 admins!
     let adminQuestionKeys: Record<string, QuestionKey> | undefined;
-    if (options.isVerifiedAdmin) {
-      const keysRes = await client.from('question_keys').select('*');
-      if (!keysRes.error && Array.isArray(keysRes.data)) {
-        adminQuestionKeys = {};
-        for (const row of keysRes.data as Record<string, unknown>[]) {
-          const qid = String(row.question_id);
-          adminQuestionKeys[qid] = {
-            questionId: qid,
-            correctAnswer: (row.correct_answer as QuestionKey['correctAnswer']) ?? null,
-            acceptedAnswers: Array.isArray(row.accepted_answers)
-              ? row.accepted_answers.map(String)
-              : undefined,
-            answerImage: typeof row.answer_image === 'string' ? row.answer_image : undefined,
-            explanation: typeof row.explanation === 'string' ? row.explanation : undefined,
-            gradingInstructions:
-              typeof row.grading_instructions === 'string' ? row.grading_instructions : undefined,
-          };
-        }
+    if (options.isVerifiedAdmin && !keysRes.error && Array.isArray(keysRes.data)) {
+      adminQuestionKeys = {};
+      for (const row of keysRes.data as Record<string, unknown>[]) {
+        const qid = String(row.question_id);
+        adminQuestionKeys[qid] = {
+          questionId: qid,
+          correctAnswer: (row.correct_answer as QuestionKey['correctAnswer']) ?? null,
+          acceptedAnswers: Array.isArray(row.accepted_answers)
+            ? row.accepted_answers.map(String)
+            : undefined,
+          answerImage: typeof row.answer_image === 'string' ? row.answer_image : undefined,
+          explanation: typeof row.explanation === 'string' ? row.explanation : undefined,
+          gradingInstructions:
+            typeof row.grading_instructions === 'string' ? row.grading_instructions : undefined,
+        };
       }
     }
 

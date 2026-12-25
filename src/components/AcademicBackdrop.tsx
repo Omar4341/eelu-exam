@@ -20,16 +20,10 @@ const MOTIFS: FloatingMotif[] = [
   { id: 'm2', kind: 'gradCap', top: '14%', left: '84%', size: 52, rotate: 14, anim: 'drift-b', duration: '21s', delay: '-6s' },
   { id: 'm3', kind: 'lightbulb', top: '26%', left: '22%', size: 40, rotate: 8, anim: 'drift-c', duration: '16s', delay: '-4s', hideOnMobile: true },
   { id: 'm4', kind: 'atom', top: '24%', left: '72%', size: 46, rotate: -8, anim: 'drift-a', duration: '23s', delay: '-11s', hideOnMobile: true },
-  { id: 'm5', kind: 'bookStack', top: '42%', left: '4%', size: 48, rotate: 10, anim: 'drift-b', duration: '19s', delay: '-9s' },
   { id: 'm6', kind: 'openBook', top: '46%', left: '90%', size: 56, rotate: -15, anim: 'drift-c', duration: '22s', delay: '-3s' },
   { id: 'm7', kind: 'code', top: '58%', left: '16%', size: 42, rotate: -6, anim: 'drift-a', duration: '17s', delay: '-13s', hideOnMobile: true },
-  { id: 'm8', kind: 'pen', top: '62%', left: '78%', size: 44, rotate: 18, anim: 'drift-b', duration: '20s', delay: '-5s', hideOnMobile: true },
-  { id: 'm9', kind: 'sigma', top: '34%', left: '48%', size: 38, rotate: -10, anim: 'drift-c', duration: '24s', delay: '-8s', hideOnMobile: true },
   { id: 'm10', kind: 'gradCap', top: '76%', left: '8%', size: 50, rotate: -14, anim: 'drift-b', duration: '21s', delay: '-15s' },
   { id: 'm11', kind: 'openBook', top: '80%', left: '86%', size: 52, rotate: 11, anim: 'drift-a', duration: '19s', delay: '-7s' },
-  { id: 'm12', kind: 'lightbulb', top: '86%', left: '34%', size: 42, rotate: -8, anim: 'drift-c', duration: '18s', delay: '-12s', hideOnMobile: true },
-  { id: 'm13', kind: 'bookStack', top: '72%', left: '58%', size: 44, rotate: 9, anim: 'drift-a', duration: '25s', delay: '-1s', hideOnMobile: true },
-  { id: 'm14', kind: 'atom', top: '12%', left: '44%', size: 36, rotate: 12, anim: 'drift-b', duration: '20s', delay: '-10s', hideOnMobile: true },
 ];
 
 const MotifSvg: React.FC<{ kind: MotifKind; size: number }> = ({ kind, size }) => {
@@ -124,6 +118,7 @@ export const AcademicBackdrop: React.FC<{ subtle?: boolean }> = ({ subtle = fals
   return (
     <div
       aria-hidden="true"
+      style={{ contain: 'strict' }}
       className={`pointer-events-none fixed inset-0 z-0 overflow-hidden select-none ${
         subtle
           ? 'text-[#0855B8]/[0.08] dark:text-sky-300/[0.06]'
@@ -133,7 +128,7 @@ export const AcademicBackdrop: React.FC<{ subtle?: boolean }> = ({ subtle = fals
       {MOTIFS.map((m) => (
         <div
           key={m.id}
-          className={`absolute will-change-transform ${
+          className={`absolute ${
             m.hideOnMobile ? 'hidden sm:block' : 'block'
           } academic-${m.anim}`}
           style={{
