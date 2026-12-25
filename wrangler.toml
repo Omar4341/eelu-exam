@@ -27,7 +27,7 @@ name = "etqan-staging"
 [env.staging.vars]
 ENVIRONMENT = "staging"
 APP_ORIGIN = "https://etqan-staging.REPLACE_WITH_SUBDOMAIN.workers.dev"
-SUPABASE_URL = "https://REPLACE_WITH_STAGING_REF.supabase.co"
+SUPABASE_URL = "https://ocnbcnhtuygpezbtdyoa.supabase.co"
 ALLOW_LOCALHOST = "true"
 TURNSTILE_REQUIRED = "true"
 

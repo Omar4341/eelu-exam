@@ -380,6 +380,9 @@ $$;
 -- 6. Revoke PUBLIC / anon EXECUTE on All Sensitive Functions (Audit H2)
 -- ============================================================================
 
+revoke all on function public.handle_new_auth_user() from public, anon, authenticated;
+revoke all on function public.sync_auth_user_email() from public, anon, authenticated;
+
 revoke all on function public.is_admin(uuid) from public, anon, authenticated;
 revoke all on function public.has_admin_role() from public, anon;
 grant execute on function public.has_admin_role() to authenticated;
