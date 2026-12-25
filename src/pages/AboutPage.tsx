@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, Sparkles } from 'lucide-react';
+import { ArrowLeft, ExternalLink } from 'lucide-react';
 import {
   BentoDiscussionCapArt,
   BentoExamsLibraryArt,
@@ -31,11 +31,6 @@ export const AboutPage: React.FC = () => {
       {/* 1. "إزاي ETQAN بتشتغل؟" — Dedicated Walkthrough */}
       <section className="mx-auto max-w-6xl px-4 sm:px-6">
         <div className="mb-10 text-center md:text-right">
-          <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-sky-200/90 bg-sky-50 px-3.5 py-1 text-xs font-extrabold text-[#0073E6] dark:border-sky-500/30 dark:bg-sky-950/60 dark:text-sky-300">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>عن منصة إتقان</span>
-          </div>
-
           <h1 className="font-heading text-3xl leading-[1.55] font-black text-slate-900 sm:text-5xl dark:text-white">
             إزاي{' '}
             <span className="relative mx-2.5 inline-block px-6 py-2 align-middle sm:mx-3.5 sm:px-7 sm:py-2.5">
@@ -73,8 +68,8 @@ export const AboutPage: React.FC = () => {
             </span>{' '}
             بتشتغل؟
           </h1>
-          <p className="mx-auto mt-3 max-w-xl text-base font-medium text-slate-600 sm:text-lg md:mx-0 dark:text-slate-300">
-            كل خطوة في المنصة مصممة علشان تخلّي رحلتك في المذاكرة وحل الامتحانات أسهل وأوضح وأسرع:
+          <p className="mx-auto mt-3 max-w-lg text-base font-medium text-slate-600 sm:text-lg md:mx-0 dark:text-slate-300">
+            كل خطوة في المنصة معمولة علشان تخلّي رحلتك الدراسية والامتحانية أسهل وأوضح:
           </p>
         </div>
 

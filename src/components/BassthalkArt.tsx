@@ -529,50 +529,105 @@ export const BentoDiscussionCapArt: React.FC = () => (
  * 6. Subject Picker Framed Card Illustration ("موادك الدراسية منظمة مخصوص ليك")
  */
 export const SubjectPickerArt: React.FC = () => (
-  <div className="rounded-3xl border border-[#D6F3FF] bg-white p-4 shadow-sm sm:p-6 dark:border-[#1E3A5F] dark:bg-[#132038]">
+  <div className="rounded-3xl border border-[#AED3F2] bg-gradient-to-br from-[#D6EAFC] via-[#E5F2FE] to-[#CBE4FA] p-4 shadow-[0_14px_34px_-18px_rgba(14,51,93,0.22)] sm:p-6 dark:border-[#1E3A5F] dark:from-[#0F1B31] dark:via-[#142542] dark:to-[#0C172B]">
     <svg viewBox="0 0 480 250" className="w-full select-none" aria-hidden="true">
-      {/* Grid of pastel subject circles */}
+      {/* Subtle Inner Board Panel for Depth */}
+      <rect
+        x="48"
+        y="12"
+        width="276"
+        height="226"
+        rx="24"
+        fill="#FFFFFF"
+        fillOpacity="0.48"
+        stroke="#93C5FD"
+        strokeOpacity="0.65"
+        strokeWidth="1.5"
+      />
+
+      {/* Grid of crisp subject circles */}
       {[0, 1, 2].map((row) =>
         [0, 1, 2].map((col) => {
           const cx = 100 + col * 86;
           const cy = 54 + row * 72;
           const isSelected = row === 1 && col === 1;
           return (
-            <circle
-              key={`${row}-${col}`}
-              cx={cx}
-              cy={cy}
-              r="28"
-              fill={isSelected ? '#7CC4FF' : '#D9ECFF'}
-              stroke={isSelected ? '#0080FF' : 'none'}
-              strokeWidth="3"
-            />
+            <g key={`${row}-${col}`}>
+              {isSelected && (
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r="34"
+                  fill="#0080FF"
+                  fillOpacity="0.16"
+                />
+              )}
+              <circle
+                cx={cx}
+                cy={cy}
+                r="27"
+                fill={isSelected ? '#0080FF' : '#B5DAFC'}
+                stroke={isSelected ? '#08489C' : '#7CB8F5'}
+                strokeWidth={isSelected ? '3' : '1.8'}
+              />
+              {isSelected ? (
+                <path
+                  d={`M${cx - 9} ${cy} L${cx - 2} ${cy + 7} L${cx + 10} ${cy - 7}`}
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : (
+                <rect
+                  x={cx - 10}
+                  y={cy - 3}
+                  width="20"
+                  height="6"
+                  rx="3"
+                  fill="#0E478B"
+                  fillOpacity="0.22"
+                />
+              )}
+            </g>
           );
         })
       )}
 
       {/* Bold Blue 3D Pointer Hand Clicking Center Subject */}
-      <g transform="translate(184, 108) rotate(-24)">
+      <g transform="translate(190, 114) rotate(-24)">
         <path
           d="M0 16 C0 8 12 8 14 16 L16 42 L26 36 C32 34 38 40 36 48 L46 46 C52 46 56 52 54 60 L62 60 C68 62 70 70 66 78 L58 104 C52 118 32 124 16 116 L-8 98 C-18 90 -16 74 -4 72 L4 74 Z"
-          fill="#0080FF"
-          stroke="#0A3977"
+          fill="#006CE0"
+          stroke="#072B5E"
           strokeWidth="2.8"
           strokeLinejoin="round"
         />
       </g>
 
       {/* Standing Student Character on Right */}
-      <g transform="translate(332, 74)">
-        <circle cx="46" cy="26" r="16" fill="#FDE2C4" stroke="#111827" strokeWidth="2" />
-        <path d="M32 22 C32 8 58 8 60 22 C52 18 40 18 32 22 Z" fill="#1E293B" />
+      <g transform="translate(336, 70)">
+        {/* Ground Shadow */}
+        <ellipse cx="46" cy="177" rx="34" ry="5.5" fill="#0E335D" fillOpacity="0.18" />
+        {/* Head & Hair */}
+        <circle cx="46" cy="26" r="16" fill="#FCD9B6" stroke="#0F172A" strokeWidth="2" />
+        <path d="M31 23 C31 8 59 8 61 23 C53 18 39 18 31 23 Z" fill="#0F172A" />
+        <circle cx="41" cy="26" r="1.5" fill="#0F172A" />
+        <circle cx="51" cy="26" r="1.5" fill="#0F172A" />
+        <path d="M42 33 Q46 36 50 33" fill="none" stroke="#0F172A" strokeWidth="1.6" strokeLinecap="round" />
+        {/* Rich Royal-Blue Sweater (instead of white-on-white) */}
         <path
-          d="M20 62 C22 48 34 44 46 44 C58 44 70 48 74 64 L82 126 L14 126 Z"
-          fill="#F8FAFC"
-          stroke="#111827"
+          d="M20 62 C22 48 34 44 46 44 C58 44 70 48 74 64 L81 125 L14 125 Z"
+          fill="#1B66D8"
+          stroke="#0F172A"
           strokeWidth="2.2"
+          strokeLinejoin="round"
         />
-        <path d="M26 126 L22 176 H42 L45 138 L50 176 H70 L66 126 Z" fill="#0E335D" />
+        {/* Crisp Collar */}
+        <path d="M37 44 L46 55 L55 44" fill="#E0F2FE" stroke="#0F172A" strokeWidth="1.8" strokeLinejoin="round" />
+        {/* Navy Trousers */}
+        <path d="M26 125 L22 175 H42 L45 138 L50 175 H70 L66 125 Z" fill="#0C2A52" stroke="#0F172A" strokeWidth="1.6" strokeLinejoin="round" />
       </g>
     </svg>
   </div>
