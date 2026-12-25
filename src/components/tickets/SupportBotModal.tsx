@@ -378,7 +378,7 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
                 <span>•</span>
                 <span>
                   {step === 'chat'
-                    ? 'مساعد فوري (جاهز للربط مع Gemini)'
+                    ? 'مساعد ذكي فوري لخدمة طلاب إتقان'
                     : 'اختر الطريقة الأنسب لحل مشكلتك'}
                 </span>
               </div>

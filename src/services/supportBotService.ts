@@ -1,4 +1,5 @@
 import { ACADEMIC_YEARS } from '../data/academicYears';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { TicketCategory, UserProfile } from '../types/domain';
 
 export type SupportBotMode = 'general' | 'change_year';
@@ -559,7 +560,72 @@ export const supportBotService = {
       };
     }
 
-    // 6. Weighted Local RAG Retrieval over Platform Knowledge Chunks
+    // 5.5 Live Server-Side AI Support Assistant (via Worker `/api/ai/support-chat` when online & signed in)
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { data: sess } = await supabase.auth.getSession();
+        const token = sess.session?.access_token;
+        if (token) {
+          const res = await fetch('/api/ai/support-chat', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              message: trimmed,
+              history: history.slice(-8).map((m) => ({
+                sender: m.sender,
+                text: m.text.slice(0, 500),
+              })),
+              context: {
+                academicYearName: getYearNameAr(user.academicYearId),
+                pendingEssayCount: ctx.pendingEssayAttempts.length,
+                inProgressCount: ctx.inProgressAttempts.length,
+              },
+            }),
+          });
+
+          if (res.ok) {
+            const payload = (await res.json().catch(() => ({}))) as {
+              ok?: boolean;
+              reply?: string;
+              suggestEscalation?: boolean;
+            };
+            if (payload.ok && payload.reply?.trim()) {
+              const aiReply: SupportBotReply = {
+                text: payload.reply.trim(),
+                sourceLabel: 'المساعد الذكي',
+                suggestedEscalation: Boolean(payload.suggestEscalation),
+              };
+              if (payload.suggestEscalation) {
+                aiReply.action = {
+                  type: 'escalate_human',
+                  label: 'فتح تذكرة لأدمن المنصة',
+                  prefill: buildHandoffDraft(
+                    [
+                      ...history,
+                      {
+                        id: 'tmp',
+                        sender: 'user',
+                        text: trimmed,
+                        createdAt: new Date().toISOString(),
+                      },
+                    ],
+                    user
+                  ),
+                };
+              }
+              return aiReply;
+            }
+          }
+        }
+      } catch {
+        // Gracefully fall back to local Arabic RAG knowledge chunks if offline
+      }
+    }
+
+    // 6. Weighted Local RAG Retrieval over Platform Knowledge Chunks (Offline Fallback)
     let bestChunk: KnowledgeChunk | null = null;
     let bestScore = 0;
     for (const chunk of SUPPORT_KB_CHUNKS) {

@@ -40,6 +40,8 @@ export interface WorkerEnv {
   GMAIL_USER?: string;
   /** Secret: Gmail App Password (Worker ONLY, never committed) */
   GMAIL_APP_PASSWORD?: string;
+  /** Secret: Google AI Studio Gemini API Key (Worker ONLY, never in frontend) */
+  GEMINI_API_KEY?: string;
   /** Must be "true" ONLY on staging; always "false" on production */
   ALLOW_LOCALHOST?: string;
 }

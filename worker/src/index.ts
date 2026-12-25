@@ -1,3 +1,8 @@
+import {
+  handleAiExtractQuestions,
+  handleAiSupportChat,
+  handleAiTranslateQuestion,
+} from './ai';
 import { handleFileDownload, handleFileUpload } from './files';
 import { sendGmailSmtp, type EmailMessage, type GmailSmtpConfig } from './gmailSmtp';
 import {
@@ -893,6 +898,19 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
           rateLimiter,
           fetchFn
         );
+      }
+
+      // 11. Step 6.5: Server-Side Google AI Studio (Gemini) Endpoints
+      // - API key strictly in Worker secret (`GEMINI_API_KEY`)
+      // - System prompts hardcoded on server, NEVER exposes model names or token counts
+      if (pathname === '/api/ai/support-chat' && request.method === 'POST') {
+        return handleAiSupportChat(request, env, rateLimiter, fetchFn);
+      }
+      if (pathname === '/api/ai/translate-question' && request.method === 'POST') {
+        return handleAiTranslateQuestion(request, env, rateLimiter, fetchFn);
+      }
+      if (pathname === '/api/ai/extract-questions' && request.method === 'POST') {
+        return handleAiExtractQuestions(request, env, rateLimiter, fetchFn);
       }
 
       // NO general /api/send-email endpoint exists

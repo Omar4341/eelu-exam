@@ -1,3 +1,5 @@
+import { isSupabaseConfigured, supabase } from './supabase';
+
 const translationCache = new Map<string, string>();
 
 function isMostlyArabic(text: string): boolean {
@@ -7,8 +9,9 @@ function isMostlyArabic(text: string): boolean {
 }
 
 /**
- * Translates question prompts or explanations between Arabic and English.
- * Uses an in-memory cache + MyMemory public API with graceful offline fallback.
+ * Translates question prompts or explanations between English and Arabic
+ * via our server-side Worker AI endpoint (`POST /api/ai/translate-question`).
+ * Preserves KaTeX math and code identifiers; caches results in memory.
  */
 export async function translateText(text: string): Promise<string> {
   const trimmed = text.trim();
@@ -18,20 +21,39 @@ export async function translateText(text: string): Promise<string> {
   }
 
   const fromArabic = isMostlyArabic(trimmed);
-  const langPair = fromArabic ? 'ar|en' : 'en|ar';
+  const targetLang = fromArabic ? 'en' : 'ar';
 
   try {
-    const res = await fetch(
-      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(trimmed)}&langpair=${langPair}`
-    );
-    if (!res.ok) throw new Error('Translation service unavailable');
-    const data = (await res.json()) as {
-      responseData?: { translatedText?: string };
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
     };
-    const translated = data.responseData?.translatedText?.trim();
-    if (translated) {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.access_token) {
+        headers.Authorization = `Bearer ${data.session.access_token}`;
+      }
+    }
+
+    const res = await fetch('/api/ai/translate-question', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ text: trimmed, targetLang }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      translatedText?: string;
+      error?: string;
+    };
+
+    if (res.ok && data.ok && data.translatedText?.trim()) {
+      const translated = data.translatedText.trim();
       translationCache.set(trimmed, translated);
       return translated;
+    }
+
+    if (data.error) {
+      return data.error;
     }
   } catch {
     // Graceful fallback when offline or blocked

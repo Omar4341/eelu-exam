@@ -42,7 +42,7 @@ import {
 import { FolderCoverImage } from '../FolderCoverImage';
 import { useApp } from '../../context/AppContext';
 import { ACADEMIC_YEARS } from '../../data/academicYears';
-import { isSupabaseConfigured } from '../../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { fileService } from '../../services/fileService';
 import { isAllowedImageUpload } from '../../lib/grading';
 import {
@@ -519,7 +519,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setExtractMsg(null);
     const trimmed = (overrideText ?? extractText).trim();
     if (!trimmed) {
-      setExtractMsg('الصق نص الأسئلة أو ارفع ملف JSON / TXT أولاً.');
+      setExtractMsg('الصق نص الأسئلة أو ارفع ملف JSON / TXT / PDF / صورة أولاً.');
       return;
     }
 
@@ -534,9 +534,83 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       setExtractExcludedIdxs([]);
       if (result.items.length === 0) {
         setExtractMsg(
-          'لم يتم العثور على أسئلة صالحة. تأكد من تنسيق JSON أو فصل كل سؤال بسطر فارغ.'
+          'لم يتم العثور على أسئلة منسّقة محلياً — اضغط «استخراج ذكي بالـ AI» لتحليل النص غير المنسّق تلقائياً.'
         );
       }
+    } finally {
+      setExtractParsing(false);
+    }
+  };
+
+  const handleWorkerAiExtract = async (opts?: { file?: File; text?: string }) => {
+    setExtractMsg(null);
+    const targetFile = opts?.file;
+    const rawText = (opts?.text ?? extractText).trim();
+    if (!targetFile && !rawText) {
+      setExtractMsg('الصق نصاً غير منسّق أو ارفع ملف PDF أو صورة لاستخراج الأسئلة بالذكاء الاصطناعي.');
+      return;
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      setExtractMsg('استخراج الأسئلة بالذكاء الاصطناعي يتطلب الاتصال بالخادم.');
+      return;
+    }
+
+    setExtractParsing(true);
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) {
+        setExtractMsg('يرجى تسجيل الدخول بحساب الأدمن المفعّل عليه التحقق بخطوتين (MFA) أولاً.');
+        return;
+      }
+
+      let res: Response;
+      if (targetFile) {
+        const form = new FormData();
+        form.set('file', targetFile);
+        if (extractUnitTag.trim()) form.set('defaultUnitTag', extractUnitTag.trim());
+        if (rawText) form.set('text', rawText);
+        res = await fetch('/api/ai/extract-questions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: form,
+        });
+      } else {
+        res = await fetch('/api/ai/extract-questions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            text: rawText,
+            defaultUnitTag: extractUnitTag.trim() || undefined,
+          }),
+        });
+      }
+
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        rawJson?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok || !payload.rawJson) {
+        setExtractMsg(payload.error ?? 'تعذر استخراج الأسئلة بالذكاء الاصطناعي حالياً.');
+        return;
+      }
+
+      const existing = managingExamId ? getQuestionsForExam(managingExamId) : [];
+      const result = await parseQuestionImport(payload.rawJson, {
+        defaultUnitTag: extractUnitTag.trim() || 'عام',
+        existingQuestions: existing,
+      });
+      setExtractResult(result);
+      setExtractExcludedIdxs([]);
+      if (result.items.length === 0) {
+        setExtractMsg('لم يتمكن الذكاء الاصطناعي من استخراج أسئلة صالحة من هذا المحتوى.');
+      }
+    } catch {
+      setExtractMsg('تعذر الاتصال بخادم استخراج الأسئلة. تأكد من اتصالك بالإنترنت.');
     } finally {
       setExtractParsing(false);
     }
@@ -545,14 +619,45 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const handleImportFileUpload = (file: File | undefined) => {
     if (!file) return;
     setExtractMsg(null);
+    const lower = file.name.toLowerCase();
+
+    if (lower.endsWith('.svg') || lower.endsWith('.html') || lower.endsWith('.htm')) {
+      setExtractMsg('ملفات SVG و HTML غير مسموح برفعها لأسباب أمنية.');
+      return;
+    }
+
+    const isPdf = lower.endsWith('.pdf') || file.type === 'application/pdf';
+    const isRasterImage =
+      lower.endsWith('.png') ||
+      lower.endsWith('.jpg') ||
+      lower.endsWith('.jpeg') ||
+      lower.endsWith('.webp') ||
+      file.type === 'image/png' ||
+      file.type === 'image/jpeg' ||
+      file.type === 'image/webp';
+
+    if (isPdf || isRasterImage) {
+      const maxBytes = isPdf ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        setExtractMsg(
+          isPdf
+            ? 'الحد الأقصى لحجم ملف PDF هو 10 ميجابايت.'
+            : 'الحد الأقصى لحجم الصورة هو 5 ميجابايت.'
+        );
+        return;
+      }
+      setExtractFileName(file.name);
+      void handleWorkerAiExtract({ file });
+      return;
+    }
+
     if (file.size > 5 * 1024 * 1024) {
       setExtractMsg('حجم الملف كبير جداً (الحد الأقصى 5 ميجابايت لملفات النصوص وJSON).');
       return;
     }
-    const lower = file.name.toLowerCase();
     if (!lower.endsWith('.json') && !lower.endsWith('.txt') && !lower.endsWith('.md')) {
       setExtractMsg(
-        'حالياً يُدعم رفع ملفات .json و .txt و .md محلياً. استخراج ملفات PDF والصور بالـ AI يتفعّل تلقائياً عند ربط Supabase و Gemini.'
+        'الصيغ المدعومة: PDF، صور PNG/JPG/WebP (بالذكاء الاصطناعي)، أو ملفات JSON / TXT / MD.'
       );
       return;
     }
@@ -2255,15 +2360,15 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   </div>
 
                   <div className="tickets-scroll flex-1 space-y-4 overflow-y-auto overscroll-y-contain p-5 sm:p-6">
-                    {/* Honest Local Engine / Gemini Readiness Notice */}
+                    {/* Live AI Extractor & Lenient Importer Info */}
                     <div className="flex items-start gap-2.5 rounded-2xl border border-blue-200/75 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700 dark:border-sky-500/25 dark:bg-sky-950/30 dark:text-slate-200">
                       <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
                       <span>
-                        <strong>محرك الاستيراد المرن (مبني على معمارية quiz-engine):</strong> ارفع
-                        ملف <code className="font-mono">.json</code> أو{' '}
-                        <code className="font-mono">.txt</code> أو الصق الأسئلة مباشرة (مع دعم
-                        التوصيل والمعادلات وإنقاذ الـ JSON المقطوع). استخراج ملفات PDF والصور
-                        تلقائياً يتفعل فور ربط Supabase + Gemini API.
+                        <strong>استخراج ذكي بالـ AI + محرك استيراد مرن:</strong> ارفع ملف{' '}
+                        <code className="font-mono">.pdf</code> أو صورة{' '}
+                        <code className="font-mono">PNG / JPG</code> أو الصق أي نص غير منسّق
+                        لاستخراج الأسئلة تلقائياً بالذكاء الاصطناعي ومعاينتها قبل الاعتماد، أو ارفع{' '}
+                        <code className="font-mono">.json / .txt</code> للتحليل الفوري مع كشف المكرر.
                       </span>
                     </div>
 
@@ -2284,16 +2389,18 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
                       <div>
                         <label className="mb-1 block text-xs font-extrabold text-slate-600 dark:text-slate-300">
-                          رفع ملف أسئلة مباشر (JSON / TXT / MD)
+                          رفع ملف مباشر (PDF / صورة / JSON / TXT)
                         </label>
                         <label className="touch-target flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:bg-blue-50/60 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-200 dark:hover:border-sky-400 dark:hover:text-sky-300">
                           <Upload className="h-4 w-4 shrink-0" />
                           <span className="truncate">
-                            {extractFileName ? `الملف: ${extractFileName}` : 'اختر ملف JSON أو TXT'}
+                            {extractFileName
+                              ? `الملف: ${extractFileName}`
+                              : 'اختر PDF أو صورة أو JSON / TXT'}
                           </span>
                           <input
                             type="file"
-                            accept=".json,.txt,.md,application/json,text/plain"
+                            accept=".pdf,.png,.jpg,.jpeg,.webp,.json,.txt,.md,application/pdf,image/png,image/jpeg,image/webp,application/json,text/plain"
                             className="hidden"
                             onChange={(e) => {
                               const f = e.target.files?.[0];
@@ -2331,15 +2438,28 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
                     {/* Action Buttons Row */}
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
-                      <button
-                        type="button"
-                        disabled={extractParsing}
-                        onClick={() => void handleParseAiExtract()}
-                        className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0E335D] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#0080FF] disabled:opacity-50"
-                      >
-                        <Sparkles className="h-4 w-4" />
-                        <span>{extractParsing ? 'جاري التحليل...' : 'تحليل ومعاينة الأسئلة'}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={extractParsing}
+                          onClick={() => void handleWorkerAiExtract()}
+                          className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#0861C5] disabled:opacity-50"
+                        >
+                          <Sparkles className="h-4 w-4" />
+                          <span>
+                            {extractParsing ? 'جاري الاستخراج بالـ AI...' : 'استخراج ذكي بالـ AI'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={extractParsing}
+                          onClick={() => void handleParseAiExtract()}
+                          className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-sky-400 dark:hover:text-sky-300"
+                        >
+                          <span>تحليل محلي سريع (JSON / نص منسّق)</span>
+                        </button>
+                      </div>
 
                       {commitReadyItems.length > 0 && (
                         <button
