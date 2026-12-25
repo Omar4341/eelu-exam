@@ -874,5 +874,129 @@ describe.skipIf(!hasStagingConfig)(
         }
       }
     });
+
+    it('Step 5 SQL/RLS: protects platform_announcements, enforces append-only aal2-only audit_logs, and restricts terminate_attempt to aal2 admins', async () => {
+      const activeAnnId = crypto.randomUUID();
+      const inactiveAnnId = crypto.randomUUID();
+
+      try {
+        // 1. Anon, Student A, and aal1 Admin are ALL refused from set_platform_announcement
+        const anonAnn = await anonClient.rpc('set_platform_announcement', {
+          p_title: 'Anon spoof',
+          p_message: '',
+          p_type: 'critical',
+          p_clear: false,
+        });
+        expect(anonAnn.error).not.toBeNull();
+
+        const stuAnn = await studentAClient.rpc('set_platform_announcement', {
+          p_title: 'Student spoof',
+          p_message: '',
+          p_type: 'critical',
+          p_clear: false,
+        });
+        expect(stuAnn.error).not.toBeNull();
+
+        const aal1Ann = await adminAal1Client.rpc('set_platform_announcement', {
+          p_title: 'Unverified admin spoof',
+          p_message: '',
+          p_type: 'warning',
+          p_clear: false,
+        });
+        expect(aal1Ann.error).not.toBeNull();
+
+        // Direct INSERT into platform_announcements is REVOKED
+        const directAnn = await studentAClient.from('platform_announcements').insert({
+          title: 'Direct insert attempt',
+          message: '',
+          type: 'info',
+          is_active: true,
+        });
+        expect(directAnn.error).not.toBeNull();
+
+        // 2. Active announcement is readable by BOTH Guests (anon) and Students, while inactive is hidden
+        const insAnns = await serviceClient.from('platform_announcements').insert([
+          {
+            id: activeAnnId,
+            title: 'إعلان تجريبي نشط',
+            message: 'تفاصيل الإعلان',
+            type: 'info',
+            is_active: true,
+          },
+          {
+            id: inactiveAnnId,
+            title: 'إعلان مخفي',
+            message: '',
+            type: 'warning',
+            is_active: false,
+          },
+        ]);
+        expect(insAnns.error).toBeNull();
+
+        const anonActive = await anonClient
+          .from('platform_announcements')
+          .select('id, title')
+          .eq('id', activeAnnId);
+        expect(anonActive.error).toBeNull();
+        expect(anonActive.data ?? []).toHaveLength(1);
+
+        const anonHidden = await anonClient
+          .from('platform_announcements')
+          .select('id')
+          .eq('id', inactiveAnnId);
+        expect(anonHidden.data ?? []).toHaveLength(0);
+
+        const stuActive = await studentAClient
+          .from('platform_announcements')
+          .select('id, title')
+          .eq('id', activeAnnId);
+        expect(stuActive.error).toBeNull();
+        expect(stuActive.data ?? []).toHaveLength(1);
+
+        const stuHidden = await studentAClient
+          .from('platform_announcements')
+          .select('id')
+          .eq('id', inactiveAnnId);
+        expect(stuHidden.data ?? []).toHaveLength(0);
+
+        // 3. audit_logs: Student & aal1 Admin get 0 rows on SELECT, refused on RPC, refused on direct INSERT
+        const stuAuditSelect = await studentAClient.from('audit_logs').select('id').limit(5);
+        expect(stuAuditSelect.data ?? []).toHaveLength(0);
+
+        const stuAuditRpc = await studentAClient.rpc('admin_list_audit_logs', { p_limit: 10 });
+        expect(stuAuditRpc.error).not.toBeNull();
+
+        const stuAuditInsert = await studentAClient.from('audit_logs').insert({
+          actor_id: studentAId,
+          action: 'SPOOFED_LOG',
+          target_type: 'platform',
+          target_id: 'fake',
+        });
+        expect(stuAuditInsert.error).not.toBeNull();
+
+        const aal1AuditSelect = await adminAal1Client.from('audit_logs').select('id').limit(5);
+        expect(aal1AuditSelect.data ?? []).toHaveLength(0);
+
+        const aal1AuditRpc = await adminAal1Client.rpc('admin_list_audit_logs', { p_limit: 10 });
+        expect(aal1AuditRpc.error).not.toBeNull();
+
+        // 4. terminate_attempt: Student & aal1 Admin are strictly refused
+        const fakeAttemptId = crypto.randomUUID();
+        const stuTerm = await studentAClient.rpc('terminate_attempt', {
+          p_attempt_id: fakeAttemptId,
+        });
+        expect(stuTerm.error).not.toBeNull();
+
+        const aal1Term = await adminAal1Client.rpc('terminate_attempt', {
+          p_attempt_id: fakeAttemptId,
+        });
+        expect(aal1Term.error).not.toBeNull();
+      } finally {
+        await serviceClient
+          .from('platform_announcements')
+          .delete()
+          .in('id', [activeAnnId, inactiveAnnId]);
+      }
+    });
   }
 );

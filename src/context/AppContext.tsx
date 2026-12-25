@@ -7,8 +7,6 @@ import {
   sanitizeQuestionForStudent,
 } from '../lib/grading';
 import {
-  migrateTicketsOnce,
-  STATE_STORAGE_KEY,
   ticketService,
   type CreateTicketInput,
   type CreateTicketResult,
@@ -20,6 +18,7 @@ import {
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { safeHttpsUrl, safeYouTubeEmbedUrl } from '../lib/safeUrl';
 import { examService } from '../services/examService';
+import { platformService } from '../services/platformService';
 import { socService } from '../services/socService';
 import type { SocEventAction } from '../types/soc';
 import type {
@@ -61,13 +60,20 @@ interface PersistedState {
   auditLogs: AuditLogEntry[];
 }
 
-const STORAGE_KEY = STATE_STORAGE_KEY;
 export const GUEST_USER_ID = 'guest';
+
+function readInitialDarkMode(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem('etqan_theme') === 'dark';
+  } catch {
+    return false;
+  }
+}
 
 function createEmptyState(): PersistedState {
   return {
     currentUserId: null,
-    darkMode: false,
+    darkMode: readInitialDarkMode(),
     announcement: null,
     users: [],
     folders: [],
@@ -82,29 +88,6 @@ function createEmptyState(): PersistedState {
     revisions: [],
     auditLogs: [],
   };
-}
-
-function loadInitialState(): { state: PersistedState; migrationWarning: string | null } {
-  const migration = migrateTicketsOnce();
-  const migrationWarning = !migration.ok ? (migration.error ?? null) : null;
-
-  // On Staging & Production (Supabase configured), ALWAYS start clean and hydrate from Supabase
-  if (isSupabaseConfigured) {
-    return {
-      state: createEmptyState(),
-      migrationWarning,
-    };
-  }
-
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      return { state: JSON.parse(raw) as PersistedState, migrationWarning };
-    }
-  } catch {
-    // Fallback to clean empty state
-  }
-  return { state: createEmptyState(), migrationWarning };
 }
 
 interface AppContextValue {
@@ -166,7 +149,10 @@ interface AppContextValue {
 
   // Admin Operations
   announcement: PlatformAnnouncement | null;
-  setAnnouncement: (ann: PlatformAnnouncement | null) => void;
+  setAnnouncement: (
+    ann: PlatformAnnouncement | null
+  ) => Promise<{ ok: boolean; error?: string }>;
+  refreshAuditLogs: () => Promise<void>;
   addUser: (data: {
     fullName: string;
     email: string;
@@ -234,31 +220,11 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [{ state: initialState, migrationWarning }] = useState(loadInitialState);
-  const [state, setStateRaw] = useState<PersistedState>(initialState);
-  const [ticketMigrationWarning] = useState<string | null>(migrationWarning);
-  const migrationBlockedRef = useRef<boolean>(Boolean(migrationWarning));
+  const [state, setStateRaw] = useState<PersistedState>(createEmptyState);
+  const ticketMigrationWarning: string | null = null;
   const stateRef = useRef<PersistedState>(state);
   const [searchQuery, setSearchQuery] = useState('');
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
-
-  const setAnnouncement = useCallback(
-    (ann: PlatformAnnouncement | null) => {
-      commitState((prev) => ({
-        ...prev,
-        announcement: ann,
-        auditLogs: appendAudit(
-          prev,
-          ann ? 'ANNOUNCEMENT_PUBLISHED' : 'ANNOUNCEMENT_CLEARED',
-          'platform',
-          'announcement',
-          ann ? `نشر تنبيه (${ann.type}): ${ann.title}` : 'إخفاء إعلان المنصة'
-        ),
-      }));
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
-  );
 
   const commitState = useCallback((updater: (prev: PersistedState) => PersistedState) => {
     const next = updater(stateRef.current);
@@ -267,20 +233,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return next;
   }, []);
 
+  const refreshAuditLogs = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) return;
+    const logs = await platformService.fetchAdminAuditLogs(100);
+    if (logs) {
+      commitState((prev) => ({ ...prev, auditLogs: logs }));
+    }
+  }, [commitState]);
+
+  const setAnnouncement = useCallback(
+    async (ann: PlatformAnnouncement | null): Promise<{ ok: boolean; error?: string }> => {
+      const res = await platformService.saveAnnouncement(ann);
+      if (!res.ok) {
+        return { ok: false, error: res.error };
+      }
+      commitState((prev) => ({
+        ...prev,
+        announcement: res.announcement,
+        auditLogs: isSupabaseConfigured
+          ? prev.auditLogs
+          : appendAudit(
+              prev,
+              res.announcement ? 'ANNOUNCEMENT_PUBLISHED' : 'ANNOUNCEMENT_CLEARED',
+              'platform',
+              'announcement',
+              res.announcement
+                ? `نشر تنبيه (${res.announcement.type}): ${res.announcement.title}`
+                : 'إخفاء إعلان المنصة'
+            ),
+      }));
+      if (isSupabaseConfigured) {
+        void refreshAuditLogs();
+      }
+      return { ok: true };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [commitState, refreshAuditLogs]
+  );
+
   useEffect(() => {
     stateRef.current = state;
-    // Never persist authoritative user/role/key state to localStorage when Supabase Auth is active
-    if (isSupabaseConfigured || migrationBlockedRef.current) return;
-    try {
-      // Guest attempts are strictly ephemeral in-memory and NEVER persisted to storage
-      const persistedCopy: PersistedState = {
-        ...state,
-        attempts: state.attempts.filter((a) => a.userId !== GUEST_USER_ID),
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(persistedCopy));
-    } catch {
-      // Ignore passive sync errors; explicit ticket operations verify persistence directly
-    }
   }, [state]);
 
   // Step 1: Hydrate live Supabase Auth session, profile, and authoritative role from Postgres
@@ -303,14 +295,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ) => {
       if (!active) return;
       if (!authUser) {
-        const guestCatalog = await examService.fetchCatalogAndAttempts({
-          isAuthenticated: false,
-          isVerifiedAdmin: false,
-        });
+        const [guestCatalog, activeAnnouncement] = await Promise.all([
+          examService.fetchCatalogAndAttempts({
+            isAuthenticated: false,
+            isVerifiedAdmin: false,
+          }),
+          platformService.fetchActiveAnnouncement(),
+        ]);
         if (!active) return;
         commitState((prev) => ({
           ...prev,
           currentUserId: null,
+          announcement: activeAnnouncement,
           folders: guestCatalog?.folders ?? prev.folders,
           resources: guestCatalog?.resources ?? prev.resources,
           exams: guestCatalog?.exams ?? prev.exams,
@@ -376,13 +372,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         const usersForMerge = adminUsersList ?? [profile];
-        const [remoteCatalog, remoteTickets, remoteNotifications] = await Promise.all([
+        const [
+          remoteCatalog,
+          remoteTickets,
+          remoteNotifications,
+          activeAnnouncement,
+          remoteAuditLogs,
+        ] = await Promise.all([
           examService.fetchCatalogAndAttempts({
             isAuthenticated: true,
             isVerifiedAdmin,
           }),
           ticketService.fetchRemoteTickets(usersForMerge),
           ticketService.fetchRemoteNotifications(),
+          platformService.fetchActiveAnnouncement(),
+          isVerifiedAdmin ? platformService.fetchAdminAuditLogs(100) : Promise.resolve(null),
         ]);
 
         if (!active) return;
@@ -394,7 +398,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return {
             ...prev,
             currentUserId: profile.userId,
+            announcement: activeAnnouncement,
             users: mergedUsers,
+            auditLogs: isVerifiedAdmin ? (remoteAuditLogs ?? prev.auditLogs) : [],
             ...(remoteTickets ? { tickets: remoteTickets } : {}),
             ...(remoteNotifications ? { notifications: remoteNotifications } : {}),
             ...(remoteCatalog
@@ -1960,6 +1966,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (actor?.role !== 'admin') return;
       const now = new Date().toISOString();
 
+      if (isSupabaseConfigured) {
+        void platformService
+          .gradeEssayAnswer({ attemptId, questionId, manualRawScore, feedback, reason })
+          .then((res) => {
+            if (res.ok) void refreshAuditLogs();
+          });
+      }
+
       commitState((prev) => {
         const attempt = prev.attempts.find((a) => a.id === attemptId);
         if (!attempt) return prev;
@@ -2043,7 +2057,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
     },
-    [commitState]
+    [commitState, refreshAuditLogs]
   );
 
   const terminateAttempt = useCallback(
@@ -2051,6 +2065,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
       if (actor?.role !== 'admin') return;
       const now = new Date().toISOString();
+      if (isSupabaseConfigured) {
+        void platformService.terminateAttempt(attemptId).then((res) => {
+          if (res.ok) void refreshAuditLogs();
+        });
+      }
       commitState((prev) => {
         const target = prev.attempts.find((a) => a.id === attemptId);
         if (!target || target.status !== 'in_progress') return prev;
@@ -2083,7 +2102,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
     },
-    [commitState]
+    [commitState, refreshAuditLogs]
   );
 
   const tryPersistStateWithTickets = useCallback(
@@ -2100,20 +2119,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           extraNotifs.length > 0 ? [...extraNotifs, ...prev.notifications] : prev.notifications,
         auditLogs: extraAudit ? [extraAudit, ...prev.auditLogs] : prev.auditLogs,
       };
-      try {
-        const persistedCopy: PersistedState = {
-          ...next,
-          attempts: next.attempts.filter((a) => a.userId !== GUEST_USER_ID),
-        };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(persistedCopy));
-      } catch {
-        return {
-          ok: false,
-          error:
-            'تعذر الحفظ لأن مساحة التخزين في المتصفح ممتلئة. تم الاحتفاظ بنص رسالتك دون فقدانه.',
-        };
-      }
-      migrationBlockedRef.current = false;
       stateRef.current = next;
       setStateRaw(next);
       return { ok: true };
@@ -2298,6 +2303,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     submitAttempt,
     announcement: state.announcement ?? null,
     setAnnouncement,
+    refreshAuditLogs,
     addUser,
     updateUserProfile,
     createFolder,

@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertCircle,
   BarChart3,
   BookOpen,
   Calendar,
+  CheckCircle2,
   ClipboardCheck,
   Clock,
   Code2,
@@ -12,16 +14,20 @@ import {
   ExternalLink,
   FileSpreadsheet,
   FileText,
+  History,
   Layers,
+  Megaphone,
   Network,
+  RefreshCw,
   Search,
   Sigma,
+  Trash2,
   Users,
   Zap,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ACADEMIC_YEARS } from '../../data/academicYears';
-import type { Folder } from '../../types/domain';
+import type { AnnouncementType, Folder } from '../../types/domain';
 
 const FOLDER_ICONS: Record<
   Folder['icon'],
@@ -85,7 +91,17 @@ function getArabicInitials(name: string | undefined): string {
 }
 
 export const AdminOverviewTab: React.FC = () => {
-  const { exams, folders, attempts, users, terminateAttempt } = useApp();
+  const {
+    exams,
+    folders,
+    attempts,
+    users,
+    announcement,
+    auditLogs,
+    setAnnouncement,
+    refreshAuditLogs,
+    terminateAttempt,
+  } = useApp();
 
   const [examSearch, setExamSearch] = useState('');
   const [liveStudentFilter, setLiveStudentFilter] = useState<string>('ALL');
@@ -93,6 +109,82 @@ export const AdminOverviewTab: React.FC = () => {
   const [resultsSearch, setResultsSearch] = useState('');
   const [resultsExamFilter, setResultsExamFilter] = useState<string>('ALL');
   const [resultsLimit, setResultsLimit] = useState<number>(25);
+
+  // Platform Announcement Publisher State
+  const [annType, setAnnType] = useState<AnnouncementType>(announcement?.type ?? 'info');
+  const [annTitle, setAnnTitle] = useState(announcement?.title ?? '');
+  const [annMessage, setAnnMessage] = useState(announcement?.message ?? '');
+  const [annSaving, setAnnSaving] = useState(false);
+  const [annStatus, setAnnStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Audit Log Filter State
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditRefreshing, setAuditRefreshing] = useState(false);
+
+  useEffect(() => {
+    if (announcement) {
+      setAnnType(announcement.type);
+      setAnnTitle(announcement.title);
+      setAnnMessage(announcement.message);
+    }
+  }, [announcement?.updatedAt]);
+
+  const filteredAuditLogs = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    return auditLogs
+      .filter((entry) => {
+        if (!q) return true;
+        return (
+          entry.actorName.toLowerCase().includes(q) ||
+          entry.action.toLowerCase().includes(q) ||
+          entry.summary.toLowerCase().includes(q) ||
+          entry.targetType.toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 40);
+  }, [auditLogs, auditSearch]);
+
+  const handlePublishAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!annTitle.trim()) return;
+    setAnnSaving(true);
+    setAnnStatus(null);
+    const res = await setAnnouncement({
+      title: annTitle.trim(),
+      message: annMessage.trim(),
+      type: annType,
+      updatedAt: new Date().toISOString(),
+    });
+    setAnnSaving(false);
+    setAnnStatus(
+      res.ok
+        ? { ok: true, text: 'تم نشر الإعلان لجميع المستخدمين وحفظه في قاعدة البيانات.' }
+        : { ok: false, text: res.error ?? 'تعذر نشر الإعلان.' }
+    );
+  };
+
+  const handleClearAnnouncement = async () => {
+    setAnnSaving(true);
+    setAnnStatus(null);
+    const res = await setAnnouncement(null);
+    setAnnSaving(false);
+    if (res.ok) {
+      setAnnTitle('');
+      setAnnMessage('');
+      setAnnStatus({ ok: true, text: 'تم إخفاء إعلان المنصة العلوي.' });
+    } else {
+      setAnnStatus({ ok: false, text: res.error ?? 'تعذر إخفاء الإعلان.' });
+    }
+  };
+
+  const handleRefreshAudit = async () => {
+    setAuditRefreshing(true);
+    try {
+      await refreshAuditLogs();
+    } finally {
+      setAuditRefreshing(false);
+    }
+  };
 
   const todayAttemptsCount = useMemo(
     () => attempts.filter((a) => isToday(a.startedAt)).length,
@@ -839,6 +931,199 @@ export const AdminOverviewTab: React.FC = () => {
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* 5. Platform Top Announcement Manager (Saved in Postgres `platform_announcements` via aal2 Admin RPC) */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-[#0D1526]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <Megaphone className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
+            <h2 className="font-heading text-sm font-black text-slate-900 sm:text-base dark:text-white">
+              إعلان المنصة العلوي
+            </h2>
+            {announcement && (
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400">
+                نشط حالياً
+              </span>
+            )}
+          </div>
+          {announcement && (
+            <button
+              type="button"
+              disabled={annSaving}
+              onClick={() => void handleClearAnnouncement()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-extrabold text-rose-700 transition hover:bg-rose-600 hover:text-white disabled:opacity-50 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              إخفاء الإعلان الحالي
+            </button>
+          )}
+        </div>
+
+        <form onSubmit={(e) => void handlePublishAnnouncement(e)} className="space-y-4 p-5">
+          {annStatus && (
+            <div
+              className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold ${
+                annStatus.ok
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300'
+              }`}
+            >
+              {annStatus.ok ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              ) : (
+                <AlertCircle className="h-4 w-4 shrink-0" />
+              )}
+              <span>{annStatus.text}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(
+              [
+                { id: 'info', label: 'تنويه هام', cls: 'border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-500/40 dark:bg-blue-500/15 dark:text-sky-300' },
+                { id: 'event', label: 'حدث بالمنصة', cls: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300' },
+                { id: 'warning', label: 'تحذير', cls: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300' },
+                { id: 'critical', label: 'تنبيه عاجل', cls: 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setAnnType(opt.id)}
+                className={`cursor-pointer rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                  annType === opt.id
+                    ? `${opt.cls} ring-2 ring-[#0080FF]/40`
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-[#131E33] dark:text-slate-300'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                عنوان الإعلان *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={200}
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="مثال: موعد اختبار منتصف الفصل غداً الساعة 8 مساءً"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#131E33] dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                تفاصيل إضافية (اختياري)
+              </label>
+              <input
+                type="text"
+                maxLength={1000}
+                value={annMessage}
+                onChange={(e) => setAnnMessage(e.target.value)}
+                placeholder="تفاصيل قصيرة تظهر بجوار العنوان (تُخفى تلقائياً إن تُركت فارغة)"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#131E33] dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={annSaving || !annTitle.trim()}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0080FF] px-5 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#0861C5] disabled:opacity-50"
+            >
+              <Megaphone className="h-3.5 w-3.5" />
+              <span>{annSaving ? 'جاري النشر...' : 'نشر الإعلان الآن'}</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* 6. Server-Enforced Audit Logs (`public.audit_logs` — Verified Admin aal2 Read Only) */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-[#0D1526]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <History className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
+            <h2 className="font-heading text-sm font-black text-slate-900 sm:text-base dark:text-white">
+              سجل التدقيق الإداري ({filteredAuditLogs.length})
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 right-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                placeholder="بحث في سجل التدقيق..."
+                className="w-48 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-3 text-xs font-semibold text-slate-900 focus:border-[#0080FF] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#131E33] dark:text-white"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={auditRefreshing}
+              onClick={() => void handleRefreshAudit()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-[#131E33] dark:text-slate-200"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${auditRefreshing ? 'animate-spin' : ''}`} />
+              تحديث
+            </button>
+          </div>
+        </div>
+
+        {filteredAuditLogs.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+            لا توجد سجلات تدقيق مطابقة حالياً.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-xs">
+              <thead className="border-b border-slate-100 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-[#111B2E] dark:text-slate-400">
+                <tr>
+                  <th className="p-3.5 font-bold">الوقت</th>
+                  <th className="p-3.5 font-bold">المنفّذ</th>
+                  <th className="p-3.5 font-bold">الإجراء</th>
+                  <th className="p-3.5 font-bold">التفاصيل</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {filteredAuditLogs.map((entry) => (
+                  <tr
+                    key={entry.id}
+                    className="transition hover:bg-slate-50/70 dark:hover:bg-[#121D32]"
+                  >
+                    <td className="p-3.5 whitespace-nowrap text-slate-500 dark:text-slate-400">
+                      {formatDateTime(entry.createdAt)}
+                    </td>
+                    <td className="p-3.5 font-bold text-slate-900 dark:text-white">
+                      {entry.actorName}
+                    </td>
+                    <td className="p-3.5">
+                      <span
+                        dir="ltr"
+                        className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600 dark:border-slate-700 dark:bg-[#19263F] dark:text-slate-300"
+                      >
+                        {entry.action}
+                      </span>
+                    </td>
+                    <td className="p-3.5 text-slate-700 dark:text-slate-200">
+                      {entry.summary}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
