@@ -1,22 +1,47 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Eye, EyeOff, GraduationCap, Lock, Mail, ShieldCheck, User, UserCheck } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  GraduationCap,
+  KeyRound,
+  Lock,
+  Mail,
+  ShieldCheck,
+  User,
+  UserCheck,
+} from 'lucide-react';
+import { TurnstileWidget } from '../components/auth/TurnstileWidget';
 import { EeluMascotLogo, LoginKeyholeArt } from '../components/BassthalkArt';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
+import { isSupabaseConfigured, turnstileSiteKey } from '../lib/supabase';
+import { authService, MIN_PASSWORD_LENGTH } from '../services/authService';
 
 export const LoginPage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { currentUser, signInAsDemo, signInWithEmail, updateAcademicYear } = useApp();
+  const { currentUser, darkMode, signInAsDemo, signInWithEmail, updateAcademicYear } = useApp();
 
   const isRegisterRoute = location.pathname === '/register';
-  const [isRegister, setIsRegister] = useState(isRegisterRoute);
+  const [view, setView] = useState<'login' | 'register' | 'forgot'>(
+    isRegisterRoute ? 'register' : 'login'
+  );
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [selectedYear, setSelectedYear] = useState<number>(2);
   const [showPassword, setShowPassword] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  const showDevDemoShortcuts = !isSupabaseConfigured && import.meta.env.DEV;
 
   // First-time onboarding: pick academic year if user signed in without one
   if (currentUser && !currentUser.academicYearId) {
@@ -39,7 +64,7 @@ export const LoginPage: React.FC = () => {
                   updateAcademicYear(currentUser.userId, y.id);
                   navigate('/');
                 }}
-                className="touch-target rounded-2xl border-2 border-slate-200 bg-white px-4 py-4 font-heading text-base font-extrabold text-slate-800 transition hover:border-[#0080FF] hover:bg-blue-50 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="touch-target cursor-pointer rounded-2xl border-2 border-slate-200 bg-white px-4 py-4 font-heading text-base font-extrabold text-slate-800 transition hover:border-[#0080FF] hover:bg-blue-50 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               >
                 {y.nameAr}
               </button>
@@ -50,17 +75,107 @@ export const LoginPage: React.FC = () => {
     );
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const switchView = (next: 'login' | 'register' | 'forgot') => {
+    setView(next);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setTurnstileReset((n) => n + 1);
+  };
+
+  const handleGoogleLogin = async () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (!isSupabaseConfigured) {
+      if (showDevDemoShortcuts) {
+        signInAsDemo('stu-ahmed-1');
+        navigate('/');
+      } else {
+        setErrorMsg('تسجيل الدخول بحساب Google غير مفعّل بعد في هذه البيئة.');
+      }
+      return;
+    }
+    setSubmitting(true);
+    const res = await authService.signInWithGoogle();
+    setSubmitting(false);
+    if (!res.ok) {
+      setErrorMsg(res.error ?? 'تعذر بدء تسجيل الدخول بحساب Google.');
+    }
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (turnstileSiteKey && !turnstileToken) {
+      setErrorMsg('يرجى إتمام التحقق الأمني أولاً.');
+      return;
+    }
+    setSubmitting(true);
+    const res = await authService.requestPasswordReset(email, turnstileToken || undefined);
+    setSubmitting(false);
+    setTurnstileReset((n) => n + 1);
+    if (!res.ok) {
+      setErrorMsg(res.error ?? 'تعذر معالجة الطلب حالياً.');
+      return;
+    }
+    // Always shows the exact same neutral Arabic message whether the email exists or not
+    setInfoMsg(res.message ?? '');
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
     if (!email.trim()) return;
-    signInWithEmail(email, fullName, isRegister ? selectedYear : undefined);
+
+    if (!isSupabaseConfigured) {
+      if (!showDevDemoShortcuts) {
+        setErrorMsg('خدمة المصادقة غير مهيأة حالياً.');
+        return;
+      }
+      signInWithEmail(email, fullName, view === 'register' ? selectedYear : undefined);
+      navigate('/');
+      return;
+    }
+
+    if (turnstileSiteKey && !turnstileToken) {
+      setErrorMsg('يرجى إتمام التحقق الأمني أولاً.');
+      return;
+    }
+
+    setSubmitting(true);
+    if (view === 'register') {
+      const res = await authService.signUpWithPassword({
+        email,
+        password,
+        fullName,
+        academicYearId: selectedYear,
+        captchaToken: turnstileToken || undefined,
+      });
+      setSubmitting(false);
+      setTurnstileReset((n) => n + 1);
+      if (!res.ok) {
+        setErrorMsg(res.error ?? 'تعذر إنشاء الحساب.');
+        return;
+      }
+      setInfoMsg(res.message ?? 'تم إنشاء حسابك بنجاح.');
+      return;
+    }
+
+    const res = await authService.signInWithPassword(email, password, turnstileToken || undefined);
+    setSubmitting(false);
+    setTurnstileReset((n) => n + 1);
+    if (!res.ok) {
+      setErrorMsg(res.error ?? 'البريد الإلكتروني أو كلمة السر غير صحيحة.');
+      return;
+    }
     navigate('/');
   };
 
   return (
     <div className="min-h-screen bg-white p-3 sm:p-6 dark:bg-[#0B111E]">
       <div className="mx-auto grid min-h-[calc(100vh-3rem)] max-w-7xl grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Right Column (in RTL): Form Card (#F2F4F7 like Bassthalk /login) */}
+        {/* Right Column (in RTL): Form Card */}
         <div className="relative flex flex-col items-center justify-center rounded-3xl bg-[#F2F4F7] px-6 py-12 sm:px-12 lg:col-span-6 dark:bg-[#131C2E]">
           <Link
             to="/welcome"
@@ -74,158 +189,261 @@ export const LoginPage: React.FC = () => {
             <div className="flex flex-col items-center text-center">
               <EeluMascotLogo theme="on-light" size="lg" />
               <h1 className="mt-6 font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
-                {isRegister ? 'أنشئ حسابك الدراسي الآن' : 'أهلاً تاني! جاهز للمذاكرة؟'}
+                {view === 'forgot'
+                  ? 'استعادة كلمة السر'
+                  : view === 'register'
+                    ? 'أنشئ حسابك الدراسي الآن'
+                    : 'أهلاً بك في EELU EXAMS'}
               </h1>
               <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                {isRegister
-                  ? 'سجّل بياناتك واختر فرقتك الدراسية للوصول الفوري لكل المواد والامتحانات.'
-                  : 'ادخل على حسابك بالبريد الجامعي أو باستخدام حساب Google.'}
+                {view === 'forgot'
+                  ? 'أدخل بريدك الإلكتروني وسنرسل لك رابطاً ورمزاً صالحين لمرة واحدة لإعادة تعيين كلمة السر.'
+                  : view === 'register'
+                    ? 'سجّل بحساب Google أو بريدك الإلكتروني واختر فرقتك الدراسية للوصول لكل المواد والامتحانات.'
+                    : 'دخول Google هو الطريقة الأسرع والأكثر أماناً، أو استخدم البريد الإلكتروني وكلمة السر.'}
               </p>
             </div>
 
-            <form onSubmit={handleSubmit} className="mt-7 space-y-3.5">
-              {isRegister && (
-                <>
+            {errorMsg && (
+              <div className="mt-5 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            {infoMsg && (
+              <div className="mt-5 flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs leading-relaxed font-bold text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>{infoMsg}</span>
+              </div>
+            )}
+
+            {view === 'forgot' ? (
+              <form onSubmit={(e) => void handleForgotSubmit(e)} className="mt-6 space-y-3.5">
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute top-1/2 right-4 h-4 w-4 -translate-y-1/2 text-[#06B6D4]" />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="البريد الإلكتروني المسجّل"
+                    className="touch-target w-full rounded-2xl border border-slate-200 bg-white py-3.5 pr-11 pl-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <TurnstileWidget
+                  darkMode={darkMode}
+                  onToken={setTurnstileToken}
+                  resetSignal={turnstileReset}
+                />
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="touch-target w-full cursor-pointer rounded-2xl bg-[#0861C5] py-3.5 font-heading text-base font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-[#0080FF] disabled:opacity-50"
+                >
+                  {submitting ? 'جاري الإرسال...' : 'إرسال رابط إعادة تعيين كلمة السر'}
+                </button>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => switchView('login')}
+                    className="cursor-pointer text-[#0080FF] hover:underline"
+                  >
+                    العودة لتسجيل الدخول
+                  </button>
+                  <Link
+                    to="/reset-password"
+                    className="inline-flex items-center gap-1 text-slate-600 hover:text-[#0080FF] dark:text-slate-300"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    <span>لدي رمز تحقق بالفعل</span>
+                  </Link>
+                </div>
+              </form>
+            ) : (
+              <>
+                {/* MAIN PRIMARY OPTION: Google Sign-In */}
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleGoogleLogin()}
+                  className="touch-target mt-7 flex w-full cursor-pointer items-center justify-center gap-3 rounded-2xl bg-[#0861C5] py-3.5 font-heading text-base font-extrabold text-white shadow-md shadow-blue-600/25 transition hover:bg-[#0080FF] disabled:opacity-55"
+                >
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-xs font-black text-[#0861C5]">
+                    G
+                  </span>
+                  <span>المتابعة بحساب Google (الطريقة الرئيسية)</span>
+                </button>
+
+                <div className="my-5 flex items-center gap-3">
+                  <div className="h-px flex-1 bg-slate-300/80 dark:bg-slate-700" />
+                  <span className="text-xs font-bold text-slate-400">
+                    أو بالبريد الإلكتروني وكلمة السر
+                  </span>
+                  <div className="h-px flex-1 bg-slate-300/80 dark:bg-slate-700" />
+                </div>
+
+                <form onSubmit={(e) => void handleAuthSubmit(e)} className="space-y-3.5">
+                  {view === 'register' && (
+                    <>
+                      <div className="relative">
+                        <User className="pointer-events-none absolute top-1/2 right-4 h-4 w-4 -translate-y-1/2 text-[#06B6D4]" />
+                        <input
+                          type="text"
+                          required
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder="الاسم الثلاثي"
+                          className="touch-target w-full rounded-2xl border border-slate-200 bg-white py-3.5 pr-11 pl-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        />
+                      </div>
+
+                      <div className="relative">
+                        <GraduationCap className="pointer-events-none absolute top-1/2 right-4 h-4 w-4 -translate-y-1/2 text-[#06B6D4]" />
+                        <select
+                          value={selectedYear}
+                          onChange={(e) => setSelectedYear(Number(e.target.value))}
+                          className="touch-target w-full rounded-2xl border border-slate-200 bg-white py-3.5 pr-11 pl-4 text-sm font-bold text-slate-800 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        >
+                          {ACADEMIC_YEARS.map((y) => (
+                            <option key={y.id} value={y.id}>
+                              {y.nameAr}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  )}
+
                   <div className="relative">
-                    <User className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#06B6D4]" />
+                    <Mail className="pointer-events-none absolute top-1/2 right-4 h-4 w-4 -translate-y-1/2 text-[#06B6D4]" />
                     <input
-                      type="text"
+                      type="email"
                       required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="الاسم الثلاثي"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="البريد الإلكتروني الجامعي أو الشخصي"
                       className="touch-target w-full rounded-2xl border border-slate-200 bg-white py-3.5 pr-11 pl-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                     />
                   </div>
 
                   <div className="relative">
-                    <GraduationCap className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#06B6D4]" />
-                    <select
-                      value={selectedYear}
-                      onChange={(e) => setSelectedYear(Number(e.target.value))}
-                      className="touch-target w-full rounded-2xl border border-slate-200 bg-white py-3.5 pr-11 pl-4 text-sm font-bold text-slate-800 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    <Lock className="pointer-events-none absolute top-1/2 right-4 h-4 w-4 -translate-y-1/2 text-[#06B6D4]" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={view === 'register' ? MIN_PASSWORD_LENGTH : 1}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={
+                        view === 'register' ? 'كلمة السر (8 أحرف على الأقل)' : 'كلمة السر'
+                      }
+                      className="touch-target w-full rounded-2xl border border-slate-200 bg-white py-3.5 pr-11 pl-11 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label="إظهار أو إخفاء كلمة السر"
+                      className="absolute top-1/2 left-3.5 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                     >
-                      {ACADEMIC_YEARS.map((y) => (
-                        <option key={y.id} value={y.id}>
-                          {y.nameAr}
-                        </option>
-                      ))}
-                    </select>
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
                   </div>
-                </>
-              )}
 
-              <div className="relative">
-                <Mail className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#06B6D4]" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="البريد الإلكتروني الجامعي أو الشخصي"
-                  className="touch-target w-full rounded-2xl border border-slate-200 bg-white py-3.5 pr-11 pl-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                />
-              </div>
+                  {view === 'login' && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => switchView('forgot')}
+                        className="cursor-pointer text-xs font-extrabold text-[#0080FF] hover:underline dark:text-sky-400"
+                      >
+                        نسيت كلمة السر؟
+                      </button>
+                    </div>
+                  )}
 
-              <div className="relative">
-                <Lock className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#06B6D4]" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="كلمة السر"
-                  className="touch-target w-full rounded-2xl border border-slate-200 bg-white py-3.5 pr-11 pl-11 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label="إظهار أو إخفاء كلمة السر"
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+                  <TurnstileWidget
+                    darkMode={darkMode}
+                    onToken={setTurnstileToken}
+                    resetSignal={turnstileReset}
+                  />
 
-              <button
-                type="submit"
-                className="touch-target w-full rounded-2xl bg-[#0861C5] py-3.5 font-heading text-base font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-[#0080FF]"
-              >
-                {isRegister ? 'إنشاء الحساب والدخول' : 'تسجيل الدخول'}
-              </button>
-            </form>
-
-            {/* Google OAuth Button */}
-            <button
-              type="button"
-              onClick={() => {
-                signInAsDemo('stu-ahmed-1');
-                navigate('/');
-              }}
-              className="touch-target mt-3 flex w-full items-center justify-center gap-2.5 rounded-2xl border border-slate-200 bg-white py-3 text-sm font-bold text-slate-800 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-            >
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0080FF] text-xs font-black text-white">
-                G
-              </span>
-              المتابعة السريعة بحساب Google
-            </button>
-
-            <div className="mt-4 text-center text-xs font-semibold text-slate-500">
-              {isRegister ? (
-                <>
-                  لديك حساب بالفعل؟{' '}
                   <button
-                    type="button"
-                    onClick={() => setIsRegister(false)}
-                    className="font-extrabold text-[#06B6D4] hover:underline"
+                    type="submit"
+                    disabled={submitting}
+                    className="touch-target w-full cursor-pointer rounded-2xl border border-slate-300 bg-white py-3 font-heading text-sm font-extrabold text-slate-800 shadow-xs transition hover:border-[#0080FF] hover:text-[#0080FF] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:border-sky-400 dark:hover:text-sky-300"
                   >
-                    سجّل دخولك الآن
+                    {submitting
+                      ? 'جاري المعالجة...'
+                      : view === 'register'
+                        ? 'إنشاء الحساب بالبريد الإلكتروني'
+                        : 'تسجيل الدخول بالبريد الإلكتروني'}
                   </button>
-                </>
-              ) : (
-                <>
-                  لا يوجد لديك حساب؟{' '}
-                  <button
-                    type="button"
-                    onClick={() => setIsRegister(true)}
-                    className="font-extrabold text-[#06B6D4] hover:underline"
-                  >
-                    أنشئ حسابك الآن !
-                  </button>
-                </>
-              )}
-            </div>
+                </form>
 
-            {/* Instant Demo Shortcuts */}
-            <div className="mt-6 rounded-2xl border border-blue-200/70 bg-white/80 p-3.5 dark:border-slate-700 dark:bg-slate-900/70">
-              <div className="mb-2 text-center text-[11px] font-extrabold text-slate-500">
-                دخول فوري للتجربة بدون كتابة بيانات:
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    signInAsDemo('stu-ahmed-1');
-                    navigate('/');
-                  }}
-                  className="touch-target flex items-center justify-center gap-1.5 rounded-xl bg-[#EEF6FF] px-3 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:bg-blue-950/60 dark:text-blue-300"
-                >
-                  <UserCheck className="h-4 w-4" />
-                  طالب (أحمد)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    signInAsDemo('admin-omar-1');
-                    navigate('/admin');
-                  }}
-                  className="touch-target flex items-center justify-center gap-1.5 rounded-xl bg-[#ECFDF5] px-3 py-2 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-600 hover:text-white dark:bg-emerald-950/60 dark:text-emerald-300"
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  أدمن (د. عمر)
-                </button>
-              </div>
-            </div>
+                <div className="mt-4 text-center text-xs font-semibold text-slate-500">
+                  {view === 'register' ? (
+                    <>
+                      لديك حساب بالفعل؟{' '}
+                      <button
+                        type="button"
+                        onClick={() => switchView('login')}
+                        className="cursor-pointer font-extrabold text-[#06B6D4] hover:underline"
+                      >
+                        سجّل دخولك الآن
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      لا يوجد لديك حساب؟{' '}
+                      <button
+                        type="button"
+                        onClick={() => switchView('register')}
+                        className="cursor-pointer font-extrabold text-[#06B6D4] hover:underline"
+                      >
+                        أنشئ حسابك الآن!
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {/* Dev-only local demo shortcuts — strictly hidden on Staging & Production */}
+                {showDevDemoShortcuts && (
+                  <div className="mt-6 rounded-2xl border border-blue-200/70 bg-white/80 p-3.5 dark:border-slate-700 dark:bg-slate-900/70">
+                    <div className="mb-2 text-center text-[11px] font-extrabold text-slate-500">
+                      وضع التطوير المحلي فقط (مخفي تلقائياً على Staging و Production):
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          signInAsDemo('stu-ahmed-1');
+                          navigate('/');
+                        }}
+                        className="touch-target flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#EEF6FF] px-3 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:bg-blue-950/60 dark:text-blue-300"
+                      >
+                        <UserCheck className="h-4 w-4" />
+                        طالب (تجريبي)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          signInAsDemo('admin-omar-1');
+                          navigate('/admin');
+                        }}
+                        className="touch-target flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#ECFDF5] px-3 py-2 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-600 hover:text-white dark:bg-emerald-950/60 dark:text-emerald-300"
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                        أدمن (تجريبي)
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
 

@@ -1,17 +1,23 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AdminMfaGate } from './components/auth/AdminMfaGate';
 import { Layout } from './components/Layout';
 import { SiteEntrySplash } from './components/SiteEntrySplash';
 import { AppProvider, useApp } from './context/AppContext';
 import { AccountPage } from './pages/AccountPage';
-import { AdminPage } from './pages/AdminPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ExamSessionPage } from './pages/ExamSessionPage';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { ResultsPage } from './pages/ResultsPage';
 import { SubjectDetailPage } from './pages/SubjectDetailPage';
 import { TicketsPage } from './pages/TicketsPage';
+
+// Lazy-load AdminPage so students never download admin bundle code
+const AdminPage = lazy(() =>
+  import('./pages/AdminPage').then((mod) => ({ default: mod.AdminPage }))
+);
 
 const ScrollToTop: React.FC = () => {
   const { pathname } = useLocation();
@@ -22,17 +28,42 @@ const ScrollToTop: React.FC = () => {
 };
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser } = useApp();
+  const { currentUser, authLoading } = useApp();
+  if (authLoading) {
+    return (
+      <div className="py-20 text-center text-sm font-bold text-slate-500 dark:text-slate-400">
+        جاري التحقق من الجلسة...
+      </div>
+    );
+  }
   if (!currentUser || !currentUser.academicYearId) {
     return <Navigate to="/login" replace />;
   }
   return <>{children}</>;
 };
 
-const AppRoutes: React.FC = () => {
-  const { currentUser } = useApp();
+const RequireAdmin: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { currentUser, authLoading } = useApp();
+  if (authLoading) {
+    return (
+      <div className="py-20 text-center text-sm font-bold text-slate-500 dark:text-slate-400">
+        جاري التحقق من صلاحيات الأدمن...
+      </div>
+    );
+  }
+  if (!currentUser) {
+    return <Navigate to="/login" replace />;
+  }
+  if (currentUser.role !== 'admin') {
+    return <Navigate to="/" replace />;
+  }
+  return <AdminMfaGate>{children}</AdminMfaGate>;
+};
 
-  if (currentUser && !currentUser.academicYearId) {
+const AppRoutes: React.FC = () => {
+  const { currentUser, authLoading } = useApp();
+
+  if (!authLoading && currentUser && !currentUser.academicYearId) {
     return <LoginPage />;
   }
 
@@ -43,6 +74,7 @@ const AppRoutes: React.FC = () => {
         <Route path="/welcome" element={<LandingPage hideHero />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<LoginPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         {/* Accessible to BOTH Guests (ephemeral practice) and Logged-in Students */}
         <Route path="/subjects" element={<DashboardPage mode="subjects" />} />
         <Route path="/subjects/:folderId" element={<SubjectDetailPage />} />
@@ -75,9 +107,17 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/admin"
           element={
-            <ProtectedRoute>
-              <AdminPage />
-            </ProtectedRoute>
+            <RequireAdmin>
+              <Suspense
+                fallback={
+                  <div className="py-20 text-center text-sm font-bold text-slate-500 dark:text-slate-400">
+                    جاري تحميل لوحة الأدمن...
+                  </div>
+                }
+              >
+                <AdminPage />
+              </Suspense>
+            </RequireAdmin>
           }
         />
         <Route path="*" element={<Navigate to="/" replace />} />

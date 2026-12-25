@@ -2,9 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
+  AlertCircle,
   CheckCircle2,
   ClipboardList,
   ExternalLink,
+  KeyRound,
+  Lock,
   Mail,
   MessageSquareWarning,
   Save,
@@ -15,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ACADEMIC_YEARS } from '../../data/seedData';
+import { authService } from '../../services/authService';
 import type { UserProfile, UserRole } from '../../types/domain';
 
 export const AdminUserProfileModal: React.FC<{
@@ -31,10 +35,11 @@ export const AdminUserProfileModal: React.FC<{
   } = useApp();
 
   const [fullName, setFullName] = useState(user.fullName);
-  const [email, setEmail] = useState(user.email);
   const [academicYearId, setAcademicYearId] = useState<number>(user.academicYearId ?? 0);
   const [role, setRole] = useState<UserRole>(user.role);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [resetSending, setResetSending] = useState(false);
+  const [resetFeedback, setResetFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Lock background page scroll so ONLY the modal body scrolls
   useEffect(() => {
@@ -66,12 +71,24 @@ export const AdminUserProfileModal: React.FC<{
     e.preventDefault();
     updateUserProfile(user.userId, {
       fullName,
-      email,
       academicYearId: academicYearId > 0 ? academicYearId : null,
       role: isSelf ? user.role : role,
     });
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2500);
+  };
+
+  const handleSendPasswordReset = async () => {
+    setResetSending(true);
+    setResetFeedback(null);
+    const res = await authService.adminSendPasswordReset(user.userId);
+    setResetSending(false);
+    setResetFeedback({
+      ok: res.ok,
+      text: res.ok
+        ? (res.message ?? 'تم إرسال رابط إعادة تعيين كلمة السر إلى بريد المستخدم المسجّل.')
+        : (res.error ?? 'تعذر إرسال رابط إعادة التعيين.'),
+    });
   };
 
   return createPortal(
@@ -190,16 +207,19 @@ export const AdminUserProfileModal: React.FC<{
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
-                البريد الإلكتروني
+              <label className="mb-1 flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300">
+                <span>البريد الإلكتروني المسجّل</span>
+                <Lock className="h-3 w-3 text-slate-400" />
               </label>
               <input
                 type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                readOnly
+                value={user.email}
+                className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-400"
               />
+              <p className="mt-1 text-[10px] font-semibold text-slate-400">
+                لا يمكن تعديل بريد المستخدم من داخل التطبيق لأسباب أمنية.
+              </p>
             </div>
 
             <div>
@@ -236,15 +256,44 @@ export const AdminUserProfileModal: React.FC<{
             </div>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/80 pt-3 dark:border-slate-700">
+            <button
+              type="button"
+              disabled={resetSending}
+              onClick={() => void handleSendPasswordReset()}
+              className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-extrabold text-amber-800 transition hover:bg-amber-600 hover:text-white disabled:opacity-50 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-600 dark:hover:text-white"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>
+                {resetSending ? 'جاري الإرسال...' : 'إرسال رابط إعادة تعيين كلمة السر'}
+              </span>
+            </button>
+
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+              className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
             >
               <Save className="h-3.5 w-3.5" />
               حفظ تعديلات البروفايل
             </button>
           </div>
+
+          {resetFeedback && (
+            <div
+              className={`flex items-start gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold ${
+                resetFeedback.ok
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200'
+                  : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300'
+              }`}
+            >
+              {resetFeedback.ok ? (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              )}
+              <span>{resetFeedback.text}</span>
+            </div>
+          )}
         </form>
 
         {/* Student's Tickets / Complaints */}

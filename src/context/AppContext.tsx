@@ -31,6 +31,7 @@ import {
   type SetTicketStatusResult,
   type TicketListItem,
 } from '../services/ticketService';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { socService } from '../services/socService';
 import type { SocEventAction } from '../types/soc';
 import type {
@@ -99,6 +100,17 @@ function loadInitialState(): { state: PersistedState; migrationWarning: string |
   const migration = migrateTicketsOnce();
   const migrationWarning = !migration.ok ? (migration.error ?? null) : null;
 
+  if (isSupabaseConfigured) {
+    return {
+      state: {
+        ...createSeedState(),
+        currentUserId: null,
+        users: [],
+      },
+      migrationWarning,
+    };
+  }
+
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -112,6 +124,7 @@ function loadInitialState(): { state: PersistedState; migrationWarning: string |
 
 interface AppContextValue {
   currentUser: UserProfile | null;
+  authLoading: boolean;
   darkMode: boolean;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -180,7 +193,6 @@ interface AppContextValue {
     userId: string,
     patch: {
       fullName?: string;
-      email?: string;
       academicYearId?: number | null;
       role?: UserRole;
     }
@@ -244,6 +256,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const migrationBlockedRef = useRef<boolean>(Boolean(migrationWarning));
   const stateRef = useRef<PersistedState>(state);
   const [searchQuery, setSearchQuery] = useState('');
+  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
 
   const setAnnouncement = useCallback(
     (ann: PlatformAnnouncement | null) => {
@@ -272,8 +285,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     stateRef.current = state;
-    // If ticket backup failed on startup, never overwrite the untouched old localStorage data
-    if (migrationBlockedRef.current) return;
+    // Never persist authoritative user/role/key state to localStorage when Supabase Auth is active
+    if (isSupabaseConfigured || migrationBlockedRef.current) return;
     try {
       // Guest attempts are strictly ephemeral in-memory and NEVER persisted to storage
       const persistedCopy: PersistedState = {
@@ -285,6 +298,109 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Ignore passive sync errors; explicit ticket operations verify persistence directly
     }
   }, [state]);
+
+  // Step 1: Hydrate live Supabase Auth session, profile, and authoritative role from Postgres
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    const client = supabase;
+    let active = true;
+
+    const hydrateSession = async (
+      authUser: {
+        id: string;
+        email?: string;
+        user_metadata?: Record<string, unknown>;
+        created_at?: string;
+      } | null
+    ) => {
+      if (!active) return;
+      if (!authUser) {
+        commitState((prev) => ({ ...prev, currentUserId: null }));
+        setAuthLoading(false);
+        return;
+      }
+
+      try {
+        const [profileRes, roleRes] = await Promise.all([
+          client
+            .from('profiles')
+            .select('user_id, full_name, email, academic_year_id, academic_year_changed_at, created_at')
+            .eq('user_id', authUser.id)
+            .maybeSingle(),
+          client
+            .from('user_roles')
+            .select('role')
+            .eq('user_id', authUser.id)
+            .maybeSingle(),
+        ]);
+
+        const role: UserRole = roleRes.data?.role === 'admin' ? 'admin' : 'student';
+        const fallbackName =
+          (typeof authUser.user_metadata?.full_name === 'string' && authUser.user_metadata.full_name.trim()) ||
+          (typeof authUser.user_metadata?.name === 'string' && authUser.user_metadata.name.trim()) ||
+          (authUser.email?.split('@')[0] ?? 'طالب');
+
+        const profile: UserProfile = {
+          userId: authUser.id,
+          fullName: profileRes.data?.full_name ?? fallbackName,
+          email: profileRes.data?.email ?? authUser.email ?? '',
+          role,
+          academicYearId: profileRes.data?.academic_year_id ?? null,
+          academicYearAutoChangedAt: profileRes.data?.academic_year_changed_at ?? null,
+          createdAt: profileRes.data?.created_at ?? authUser.created_at ?? new Date().toISOString(),
+        };
+
+        let adminUsersList: UserProfile[] | null = null;
+        if (role === 'admin') {
+          const listRes = await client.rpc('admin_list_users');
+          if (!listRes.error && Array.isArray(listRes.data)) {
+            adminUsersList = listRes.data.map((row: Record<string, unknown>) => ({
+              userId: String(row.user_id),
+              fullName: String(row.full_name ?? ''),
+              email: String(row.email ?? ''),
+              role: row.role === 'admin' ? 'admin' : 'student',
+              academicYearId: typeof row.academic_year_id === 'number' ? row.academic_year_id : null,
+              academicYearAutoChangedAt:
+                typeof row.academic_year_changed_at === 'string' ? row.academic_year_changed_at : null,
+              createdAt: String(row.created_at ?? new Date().toISOString()),
+            }));
+          }
+        }
+
+        if (!active) return;
+        commitState((prev) => {
+          const baseUsers = adminUsersList ?? prev.users.filter((u) => u.userId !== profile.userId);
+          const mergedUsers = baseUsers.some((u) => u.userId === profile.userId)
+            ? baseUsers.map((u) => (u.userId === profile.userId ? profile : u))
+            : [profile, ...baseUsers];
+          return {
+            ...prev,
+            currentUserId: profile.userId,
+            users: mergedUsers,
+          };
+        });
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    };
+
+    void client.auth.getSession().then(({ data }) => {
+      void hydrateSession(data.session?.user ?? null);
+    });
+
+    const { data: sub } = client.auth.onAuthStateChange((_event, session) => {
+      void hydrateSession(session?.user ?? null);
+    });
+
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [commitState]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -381,6 +497,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signInAsDemo = useCallback(
     (userId: string) => {
+      // Demo shortcuts are strictly forbidden when Supabase Auth is active or in production builds
+      if (isSupabaseConfigured || !import.meta.env.DEV) return;
       const targetUser = stateRef.current.users.find((u) => u.userId === userId);
       commitState((prev) => ({ ...prev, currentUserId: userId }));
       if (targetUser) {
@@ -442,6 +560,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const signOut = useCallback(() => {
+    if (isSupabaseConfigured && supabase) {
+      void supabase.auth.signOut();
+    }
     commitState((prev) => ({
       ...prev,
       currentUserId: null,
@@ -477,6 +598,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           metadata: { targetUserId: userId, requestedYearId: yearId },
         });
         return;
+      }
+
+      if (isSupabaseConfigured && supabase) {
+        if (isInitialOnboarding) {
+          void supabase.rpc('change_my_academic_year', { p_year: yearId });
+        } else if (isAdminActor) {
+          void supabase.rpc('admin_update_user_profile', {
+            p_target_user_id: userId,
+            p_academic_year_id: yearId,
+          });
+        }
       }
 
       commitState((prev) => ({
@@ -528,6 +660,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       const targetName = yearNames[targetYearId] ?? `الفرقة ${targetYearId}`;
 
+      if (isSupabaseConfigured && supabase) {
+        void supabase.rpc('change_my_academic_year', { p_year: targetYearId });
+      }
+
       commitState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
@@ -578,8 +714,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateUserRole = useCallback(
     (userId: string, role: UserRole) => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') {
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin') {
         return;
+      }
+      if (userId === actor.userId && role !== 'admin') {
+        return;
+      }
+      if (isSupabaseConfigured && supabase) {
+        void supabase.rpc('admin_update_user_profile', {
+          p_target_user_id: userId,
+          p_role: role,
+        });
       }
       commitState((prev) => ({
         ...prev,
@@ -980,14 +1126,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       userId: string,
       patch: {
         fullName?: string;
-        email?: string;
         academicYearId?: number | null;
         role?: UserRole;
       }
     ) => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') {
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin') {
         return;
       }
+      const safeRole = userId === actor.userId ? undefined : patch.role;
+
+      if (isSupabaseConfigured && supabase) {
+        void supabase.rpc('admin_update_user_profile', {
+          p_target_user_id: userId,
+          p_full_name: patch.fullName?.trim() || null,
+          p_academic_year_id: patch.academicYearId ?? null,
+          p_role: safeRole ?? null,
+        });
+      }
+
+      // Note: Email is NEVER editable by admins from the application
       commitState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
@@ -995,9 +1153,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? {
                 ...u,
                 ...(patch.fullName !== undefined ? { fullName: patch.fullName.trim() || u.fullName } : {}),
-                ...(patch.email !== undefined ? { email: patch.email.trim().toLowerCase() || u.email } : {}),
                 ...(patch.academicYearId !== undefined ? { academicYearId: patch.academicYearId } : {}),
-                ...(patch.role !== undefined ? { role: patch.role } : {}),
+                ...(safeRole !== undefined ? { role: safeRole } : {}),
               }
             : u
         ),
@@ -1866,6 +2023,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const value: AppContextValue = {
     currentUser,
+    authLoading,
     darkMode: state.darkMode,
     searchQuery,
     setSearchQuery,

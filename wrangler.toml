@@ -1,0 +1,39 @@
+# EELU EXAMS — Cloudflare Workers with Static Assets
+# Security rules:
+# - NEVER use wildcard *.workers.dev in APP_ORIGIN, CORS, CSP, or Turnstile.
+# - Replace REPLACE_WITH_YOUR_EXACT_* with your exact full Worker hostname.
+# - ALLOW_LOCALHOST is "true" on STAGING ONLY; always "false" on PRODUCTION.
+# - NEVER put secrets here. Set secrets via:
+#     pnpm exec wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env staging
+#     pnpm exec wrangler secret put TURNSTILE_SECRET_KEY --env staging
+#     pnpm exec wrangler secret put GMAIL_USER --env staging
+#     pnpm exec wrangler secret put GMAIL_APP_PASSWORD --env staging
+
+name = "eelu-exams"
+main = "worker/src/index.ts"
+compatibility_date = "2025-04-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[env.staging]
+name = "eelu-exams-staging"
+
+[env.staging.vars]
+ENVIRONMENT = "staging"
+APP_ORIGIN = "https://eelu-exams-staging.REPLACE_WITH_SUBDOMAIN.workers.dev"
+SUPABASE_URL = "https://REPLACE_WITH_STAGING_REF.supabase.co"
+ALLOW_LOCALHOST = "true"
+
+[env.production]
+name = "eelu-exams"
+
+[env.production.vars]
+ENVIRONMENT = "production"
+APP_ORIGIN = "https://eelu-exams.REPLACE_WITH_SUBDOMAIN.workers.dev"
+SUPABASE_URL = "https://REPLACE_WITH_PROD_REF.supabase.co"
+ALLOW_LOCALHOST = "false"

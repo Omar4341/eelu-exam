@@ -1,7 +1,11 @@
 node_modules
 dist
 .env
-.env.local
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.wrangler
 *.local
 *.tsbuildinfo
 .DS_Store
