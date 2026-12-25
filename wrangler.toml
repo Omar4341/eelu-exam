@@ -5,7 +5,7 @@
 # - ALLOW_LOCALHOST is "true" on STAGING ONLY; always "false" on PRODUCTION.
 # - NEVER put secrets here. Set secrets via:
 #     pnpm exec wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env staging
-#     pnpm exec wrangler secret put TURNSTILE_SECRET_KEY --env staging
+#     pnpm exec wrangler secret put RATE_LIMIT_PEPPER --env staging
 #     pnpm exec wrangler secret put GMAIL_USER --env staging
 #     pnpm exec wrangler secret put GMAIL_APP_PASSWORD --env staging
 
@@ -28,6 +28,7 @@ ENVIRONMENT = "staging"
 APP_ORIGIN = "https://eelu-exams-staging.REPLACE_WITH_SUBDOMAIN.workers.dev"
 SUPABASE_URL = "https://REPLACE_WITH_STAGING_REF.supabase.co"
 ALLOW_LOCALHOST = "true"
+TURNSTILE_REQUIRED = "true"
 
 [env.production]
 name = "eelu-exams"
@@ -37,3 +38,4 @@ ENVIRONMENT = "production"
 APP_ORIGIN = "https://eelu-exams.REPLACE_WITH_SUBDOMAIN.workers.dev"
 SUPABASE_URL = "https://REPLACE_WITH_PROD_REF.supabase.co"
 ALLOW_LOCALHOST = "false"
+TURNSTILE_REQUIRED = "true"

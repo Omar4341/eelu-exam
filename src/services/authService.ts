@@ -313,6 +313,15 @@ export const authService = {
     });
 
     if (error) {
+      const msg = (error.message ?? '').toLowerCase();
+      if (msg.includes('reauth')) {
+        return {
+          ok: false,
+          code: 'REAUTH_REQUIRED',
+          error:
+            'يتطلب الخادم تأكيد هويتك برمز عبر البريد الإلكتروني قبل تغيير كلمة السر (لأن جلستك أقدم من 24 ساعة). اختر «برمز تأكيد عبر الإيميل» ثم اضغط «إرسال رمز لبريدي».',
+        };
+      }
       return {
         ok: false,
         error: 'تعذر تغيير كلمة السر. تأكد من صحة رمز التأكيد وأن كلمة السر الجديدة قوية.',
@@ -351,13 +360,16 @@ export const authService = {
     };
   },
 
-  async enrollAdminTotp(): Promise<{ ok: true; data: TotpEnrollmentData } | { ok: false; error: string }> {
+  async enrollAdminTotp(
+    friendlyName = 'EELU Admin Authenticator'
+  ): Promise<{ ok: true; data: TotpEnrollmentData } | { ok: false; error: string }> {
     if (!isSupabaseConfigured || !supabase) {
       return { ok: false, error: 'Supabase غير مربوط حالياً.' };
     }
+    const cleanName = friendlyName.trim().slice(0, 60) || 'EELU Admin Authenticator';
     const { data, error } = await supabase.auth.mfa.enroll({
       factorType: 'totp',
-      friendlyName: 'EELU Admin Authenticator',
+      friendlyName: cleanName,
     });
     if (error || !data) {
       return { ok: false, error: 'تعذر إنشاء مفتاح التحقق بخطوتين.' };
@@ -370,6 +382,24 @@ export const authService = {
         secret: data.totp.secret,
       },
     };
+  },
+
+  async unenrollAdminTotp(factorId: string): Promise<AuthActionResult> {
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, error: 'Supabase غير مربوط حالياً.' };
+    }
+    const status = await authService.getMfaStatus();
+    if (status.verifiedTotpFactors.length <= 1) {
+      return {
+        ok: false,
+        error: 'لا يمكن حذف آخر عامل تحقق (MFA) لحساب الأدمن. أضف عاملاً احتياطياً أولاً.',
+      };
+    }
+    const { error } = await supabase.auth.mfa.unenroll({ factorId });
+    if (error) {
+      return { ok: false, error: 'تعذر حذف عامل التحقق. تأكد أن جلستك موثقة (AAL2).' };
+    }
+    return { ok: true, message: 'تم حذف عامل التحقق بنجاح.' };
   },
 
   async verifyAdminTotp(factorId: string, code: string): Promise<AuthActionResult> {

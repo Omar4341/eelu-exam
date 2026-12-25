@@ -14,6 +14,7 @@ interface AdminMfaGateProps {
 export const AdminMfaGate: React.FC<AdminMfaGateProps> = ({ children }) => {
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [status, setStatus] = useState<MfaStatus | null>(null);
+  const [selectedFactorId, setSelectedFactorId] = useState<string>('');
   const [enrollment, setEnrollment] = useState<TotpEnrollmentData | null>(null);
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -27,6 +28,11 @@ export const AdminMfaGate: React.FC<AdminMfaGateProps> = ({ children }) => {
     setLoading(true);
     const next = await authService.getMfaStatus();
     setStatus(next);
+    if (next.verifiedTotpFactors.length > 0) {
+      setSelectedFactorId((prev) =>
+        next.verifiedTotpFactors.some((f) => f.id === prev) ? prev : next.verifiedTotpFactors[0].id
+      );
+    }
     setLoading(false);
   }, []);
 
@@ -50,12 +56,14 @@ export const AdminMfaGate: React.FC<AdminMfaGateProps> = ({ children }) => {
     return <>{children}</>;
   }
 
-  const existingFactor = status?.verifiedTotpFactors[0] ?? null;
+  const verifiedFactors = status?.verifiedTotpFactors ?? [];
+  const existingFactor =
+    verifiedFactors.find((f) => f.id === selectedFactorId) ?? verifiedFactors[0] ?? null;
 
   const handleStartEnroll = async () => {
     setError(null);
     setSubmitting(true);
-    const res = await authService.enrollAdminTotp();
+    const res = await authService.enrollAdminTotp('الجهاز الأساسي');
     setSubmitting(false);
     if (!res.ok) {
       setError(res.error);
@@ -110,6 +118,30 @@ export const AdminMfaGate: React.FC<AdminMfaGateProps> = ({ children }) => {
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-200">
               افتح تطبيق المصادقة (Google Authenticator أو Authy) وأدخل الرمز المكوّن من 6 أرقام لتأكيد جلستك كأدمن:
             </div>
+
+            {verifiedFactors.length > 1 && (
+              <div className="space-y-1.5">
+                <span className="block text-xs font-extrabold text-slate-600 dark:text-slate-300">
+                  اختر جهاز / عامل المصادقة:
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {verifiedFactors.map((f, idx) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setSelectedFactorId(f.id)}
+                      className={`cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                        existingFactor.id === f.id
+                          ? 'border-[#0080FF] bg-[#0080FF] text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                      }`}
+                    >
+                      {f.friendlyName || `عامل المصادقة #${idx + 1}`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div>
               <label className="mb-1.5 block text-xs font-extrabold text-slate-700 dark:text-slate-300">
                 رمز التحقق (6 أرقام)

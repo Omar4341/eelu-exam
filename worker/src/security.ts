@@ -5,12 +5,14 @@ export interface WorkerEnv {
   APP_ORIGIN: string;
   /** Exact public Supabase project URL (e.g. https://xxxx.supabase.co) */
   SUPABASE_URL: string;
-  /** Public Supabase anon key (used for auth recovery requests) */
+  /** Public Supabase anon key */
   SUPABASE_ANON_KEY?: string;
   /** Secret: Supabase service_role key (Worker ONLY, never frontend) */
   SUPABASE_SERVICE_ROLE_KEY: string;
-  /** Secret: Cloudflare Turnstile secret key */
-  TURNSTILE_SECRET_KEY?: string;
+  /** Optional secret pepper mixed into SHA-256 rate-limit key hashes */
+  RATE_LIMIT_PEPPER?: string;
+  /** Set to "true" when Turnstile is enabled in Supabase Auth so missing tokens fail fast before hitting Supabase */
+  TURNSTILE_REQUIRED?: string;
   /** Secret: Gmail address for SMTP (port 465 SMTPS) */
   GMAIL_USER?: string;
   /** Secret: Gmail App Password (Worker ONLY, never committed) */
@@ -24,6 +26,21 @@ export interface VerifiedActor {
   email: string;
   role: 'student' | 'admin';
   aal: 'aal1' | 'aal2' | '';
+}
+
+export interface RateLimitResult {
+  allowed: boolean;
+  remaining: number;
+  retryAfterSec: number;
+  storageError?: boolean;
+}
+
+export interface RateLimiterStore {
+  consume(
+    keyHash: string,
+    maxRequests: number,
+    windowSeconds: number
+  ): Promise<RateLimitResult>;
 }
 
 const LOCALHOST_DEV_ORIGINS = new Set([
@@ -60,7 +77,7 @@ export function isAllowedOrigin(
   requestOrigin: string | null,
   env: Pick<WorkerEnv, 'APP_ORIGIN' | 'ALLOW_LOCALHOST' | 'ENVIRONMENT'>
 ): boolean {
-  if (!requestOrigin) return true; // Same-origin navigations or non-CORS requests without Origin header
+  if (!requestOrigin) return true;
   if (requestOrigin.includes('*')) return false;
 
   const exactAppOrigin = normalizeExactOrigin(env.APP_ORIGIN);
@@ -143,54 +160,131 @@ export function jsonResponse(
   body: unknown,
   status: number,
   request: Request,
-  env: Pick<WorkerEnv, 'APP_ORIGIN' | 'ALLOW_LOCALHOST' | 'ENVIRONMENT'>
+  env: Pick<WorkerEnv, 'APP_ORIGIN' | 'ALLOW_LOCALHOST' | 'ENVIRONMENT'>,
+  extraHeaders?: Record<string, string>
 ): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: buildApiHeaders(request, env),
-  });
-}
-
-export function getClientIp(request: Request): string {
-  return (
-    request.headers.get('CF-Connecting-IP')?.trim() ||
-    request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
-    'unknown'
-  );
+  const headers = buildApiHeaders(request, env);
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      headers.set(k, v);
+    }
+  }
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 /**
- * Sliding-window in-memory rate limiter (cleanly swappable to Cloudflare Rate Limiting binding).
+ * Trusts ONLY Cloudflare's `CF-Connecting-IP` header for real end-user IP.
+ * Never trusts client-spoofable X-Forwarded-For for Supabase IP forwarding.
  */
-export class SlidingWindowRateLimiter {
-  private buckets = new Map<string, number[]>();
+export function getTrustedCloudflareIp(request: Request): string | null {
+  const cfIp = request.headers.get('CF-Connecting-IP')?.trim();
+  return cfIp && cfIp.length <= 64 ? cfIp : null;
+}
 
-  check(key: string, maxRequests: number, windowMs: number, nowMs = Date.now()): {
-    allowed: boolean;
-    remaining: number;
-    retryAfterSec: number;
-  } {
-    const cutoff = nowMs - windowMs;
-    const existing = (this.buckets.get(key) ?? []).filter((ts) => ts > cutoff);
+export function getClientIp(request: Request): string {
+  return getTrustedCloudflareIp(request) ?? 'unknown';
+}
 
-    if (existing.length >= maxRequests) {
-      const oldest = existing[0] ?? nowMs;
-      const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - nowMs) / 1000));
-      this.buckets.set(key, existing);
-      return { allowed: false, remaining: 0, retryAfterSec };
+/**
+ * Hashes rate-limit identifiers (IP, email, userId) with SHA-256 so raw PII is never stored
+ * in `public.rate_limit_buckets`. Always returns a 64-character lowercase hex string.
+ */
+export async function hashRateLimitKey(
+  scope: string,
+  identifier: string,
+  pepper = ''
+): Promise<string> {
+  const input = `${scope}:${pepper}:${identifier.trim().toLowerCase()}`;
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/**
+ * Persistent cross-isolate rate limiter backed by Supabase Postgres `public.consume_rate_limit`
+ * (service_role only, atomic upsert, stores hashed keys only, cleans up expired rows).
+ */
+export function createSupabaseRateLimiter(
+  env: Pick<WorkerEnv, 'SUPABASE_URL' | 'SUPABASE_SERVICE_ROLE_KEY'>,
+  fetchFn: typeof fetch = fetch
+): RateLimiterStore {
+  return {
+    async consume(keyHash, maxRequests, windowSeconds): Promise<RateLimitResult> {
+      const supabaseBase = normalizeExactOrigin(env.SUPABASE_URL);
+      if (!supabaseBase || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return { allowed: false, remaining: 0, retryAfterSec: 60, storageError: true };
+      }
+
+      const res = await fetchFn(`${supabaseBase}/rest/v1/rpc/consume_rate_limit`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+        },
+        body: JSON.stringify({
+          p_key_hash: keyHash,
+          p_max_requests: maxRequests,
+          p_window_seconds: windowSeconds,
+        }),
+      });
+
+      if (!res.ok) {
+        // Fail closed rather than silently disabling rate limiting on DB errors
+        return { allowed: false, remaining: 0, retryAfterSec: 60, storageError: true };
+      }
+
+      const data = (await res.json()) as {
+        allowed?: boolean;
+        remaining?: number;
+        retry_after_sec?: number;
+      };
+      return {
+        allowed: data.allowed === true,
+        remaining: typeof data.remaining === 'number' ? data.remaining : 0,
+        retryAfterSec: typeof data.retry_after_sec === 'number' ? data.retry_after_sec : 60,
+      };
+    },
+  };
+}
+
+/**
+ * Test-only in-memory rate limiter implementing the exact same `RateLimiterStore` contract.
+ * Production & Staging Workers use `createSupabaseRateLimiter` (Postgres persistent).
+ */
+export class InMemoryTestRateLimiter implements RateLimiterStore {
+  private buckets = new Map<string, { count: number; expiresAt: number }>();
+  public seenHashes: string[] = [];
+
+  constructor(private nowFn: () => number = () => Date.now()) {}
+
+  async consume(
+    keyHash: string,
+    maxRequests: number,
+    windowSeconds: number
+  ): Promise<RateLimitResult> {
+    this.seenHashes.push(keyHash);
+    const now = this.nowFn();
+    const existing = this.buckets.get(keyHash);
+    if (!existing || existing.expiresAt <= now) {
+      const expiresAt = now + windowSeconds * 1000;
+      this.buckets.set(keyHash, { count: 1, expiresAt });
+      return {
+        allowed: 1 <= maxRequests,
+        remaining: Math.max(0, maxRequests - 1),
+        retryAfterSec: 0,
+      };
     }
 
-    existing.push(nowMs);
-    this.buckets.set(key, existing);
+    existing.count += 1;
+    const allowed = existing.count <= maxRequests;
     return {
-      allowed: true,
-      remaining: Math.max(0, maxRequests - existing.length),
-      retryAfterSec: 0,
+      allowed,
+      remaining: Math.max(0, maxRequests - existing.count),
+      retryAfterSec: allowed ? 0 : Math.max(1, Math.ceil((existing.expiresAt - now) / 1000)),
     };
-  }
-
-  reset(): void {
-    this.buckets.clear();
   }
 }
 
@@ -224,7 +318,10 @@ export async function verifySupabaseActor(
   request: Request,
   env: WorkerEnv,
   fetchFn: typeof fetch = fetch
-): Promise<{ ok: true; actor: VerifiedActor } | { ok: false; status: number; code: string; error: string }> {
+): Promise<
+  | { ok: true; actor: VerifiedActor }
+  | { ok: false; status: number; code: string; error: string }
+> {
   const token = extractBearerToken(request);
   if (!token) {
     return { ok: false, status: 401, code: 'UNAUTHORIZED', error: 'جلسة الدخول مطلوبة.' };
@@ -232,10 +329,14 @@ export async function verifySupabaseActor(
 
   const supabaseBase = normalizeExactOrigin(env.SUPABASE_URL);
   if (!supabaseBase || !env.SUPABASE_SERVICE_ROLE_KEY) {
-    return { ok: false, status: 500, code: 'SERVER_MISCONFIGURED', error: 'تعذر التحقق من الجلسة حالياً.' };
+    return {
+      ok: false,
+      status: 500,
+      code: 'SERVER_MISCONFIGURED',
+      error: 'تعذر التحقق من الجلسة حالياً.',
+    };
   }
 
-  // 1. Cryptographically validate JWT via Supabase Auth /auth/v1/user
   const userRes = await fetchFn(`${supabaseBase}/auth/v1/user`, {
     method: 'GET',
     headers: {
@@ -245,7 +346,12 @@ export async function verifySupabaseActor(
   });
 
   if (!userRes.ok) {
-    return { ok: false, status: 401, code: 'INVALID_SESSION', error: 'جلسة الدخول غير صالحة أو منتهية.' };
+    return {
+      ok: false,
+      status: 401,
+      code: 'INVALID_SESSION',
+      error: 'جلسة الدخول غير صالحة أو منتهية.',
+    };
   }
 
   const userData = (await userRes.json()) as { id?: string; email?: string };
@@ -253,12 +359,10 @@ export async function verifySupabaseActor(
     return { ok: false, status: 401, code: 'INVALID_SESSION', error: 'جلسة الدخول غير صالحة.' };
   }
 
-  // 2. Read AAL (aal1 vs aal2) from the now-verified JWT payload
   const claims = decodeVerifiedJwtPayload(token);
   const rawAal = typeof claims.aal === 'string' ? claims.aal : '';
   const aal: VerifiedActor['aal'] = rawAal === 'aal2' ? 'aal2' : rawAal === 'aal1' ? 'aal1' : '';
 
-  // 3. Read authoritative role directly from Postgres `user_roles` using service_role
   const roleRes = await fetchFn(
     `${supabaseBase}/rest/v1/user_roles?user_id=eq.${encodeURIComponent(userData.id)}&select=role&limit=1`,
     {
@@ -287,60 +391,4 @@ export async function verifySupabaseActor(
       aal,
     },
   };
-}
-
-/**
- * Verifies a Cloudflare Turnstile token when TURNSTILE_SECRET_KEY is configured.
- * Also checks that the returned hostname matches the exact configured APP_ORIGIN hostname (never wildcard).
- */
-export async function verifyTurnstileToken(
-  token: string | undefined,
-  remoteIp: string,
-  env: Pick<WorkerEnv, 'TURNSTILE_SECRET_KEY' | 'APP_ORIGIN' | 'ALLOW_LOCALHOST' | 'ENVIRONMENT'>,
-  fetchFn: typeof fetch = fetch
-): Promise<{ ok: boolean; error?: string }> {
-  if (!env.TURNSTILE_SECRET_KEY) {
-    return { ok: true }; // Not configured yet
-  }
-  if (!token || !token.trim()) {
-    return { ok: false, error: 'يرجى إتمام التحقق الأمني أولاً.' };
-  }
-
-  const form = new URLSearchParams();
-  form.set('secret', env.TURNSTILE_SECRET_KEY);
-  form.set('response', token.trim());
-  if (remoteIp && remoteIp !== 'unknown') {
-    form.set('remoteip', remoteIp);
-  }
-
-  const res = await fetchFn('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-    method: 'POST',
-    body: form,
-  });
-
-  if (!res.ok) {
-    return { ok: false, error: 'تعذر التحقق الأمني، حاول مرة أخرى.' };
-  }
-
-  const data = (await res.json()) as { success?: boolean; hostname?: string };
-  if (!data.success) {
-    return { ok: false, error: 'فشل التحقق الأمني، يرجى إعادة المحاولة.' };
-  }
-
-  const exactAppOrigin = normalizeExactOrigin(env.APP_ORIGIN);
-  const expectedHost = exactAppOrigin ? new URL(exactAppOrigin).hostname : null;
-  const localhostAllowed = env.ALLOW_LOCALHOST === 'true' && env.ENVIRONMENT !== 'production';
-
-  if (data.hostname && expectedHost) {
-    const allowedHosts = new Set<string>([expectedHost]);
-    if (localhostAllowed) {
-      allowedHosts.add('localhost');
-      allowedHosts.add('127.0.0.1');
-    }
-    if (!allowedHosts.has(data.hostname)) {
-      return { ok: false, error: 'نطاق التحقق الأمني غير مطابق.' };
-    }
-  }
-
-  return { ok: true };
 }

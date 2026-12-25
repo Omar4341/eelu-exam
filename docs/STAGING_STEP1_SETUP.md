@@ -27,7 +27,7 @@ pnpm exec supabase link --project-ref <STAGING_PROJECT_REF>
 pnpm exec supabase db push
 ```
 
-Verify both `0001_initial_schema.sql` and `0002_auth_roles_mfa_hardening.sql` applied cleanly.
+Verify `0001_initial_schema.sql`, `0002_auth_roles_mfa_hardening.sql`, and `0003_rate_limit_buckets.sql` applied cleanly.
 
 ---
 
@@ -46,12 +46,16 @@ Verify both `0001_initial_schema.sql` and `0002_auth_roles_mfa_hardening.sql` ap
    - Authorized redirect URI in Google Cloud: `https://<STAGING_PROJECT_REF>.supabase.co/auth/v1/callback`
    - Paste Client ID & Client Secret in Supabase Dashboard → Providers → Google.
 
-3. **Authentication → Providers → Email:**
+3. **Authentication → Providers → Email & Password Security:**
    - Enable **Confirm email**, set minimum password length ≥ 8.
-   - Enable **TOTP MFA** under **Authentication → Multi-Factor**.
+   - Enable **Secure password change** (*Require reauthentication when changing password*) AND **Require current password** (if available on your plan). Note: `Secure password change` treats sessions created within the last **24 hours** as recent.
+   - Enable **TOTP MFA** under **Authentication → Multi-Factor** (and enroll a **2nd backup TOTP factor** on your admin account in `/account`).
 
-4. **Authentication → Attack Protection:**
-   - Enable **Cloudflare Turnstile**, paste your Turnstile Secret Key (widget hostnames set ONLY to exact `eelu-exams-staging.<your-subdomain>.workers.dev` and `localhost` for Staging).
+4. **Authentication → Attack Protection & Rate Limits:**
+   - Enable **Cloudflare Turnstile**, paste your Turnstile Secret Key (widget hostnames set ONLY to exact `eelu-exams-staging.<your-subdomain>.workers.dev` and `localhost` for Staging). Turnstile is verified **once** by Supabase Auth (the Worker forwards `captcha_token` without verifying it twice).
+   - Under **Authentication → Rate Limits**:
+     - **Enable `IP Address Forwarding`** (CRITICAL! The Worker sends `Sb-Forwarded-For: <CF-Connecting-IP>` with `service_role` so Supabase rate-limits each student by their real IP instead of treating all users as one Worker IP).
+     - Tighten limits (e.g. token sign-ins, signups, and password recoveries) to match `PLAN.md`.
 
 5. **Authentication → SMTP Settings (Gmail SMTP + App Password):**
    - Enable Custom SMTP:
@@ -90,10 +94,16 @@ Verify both `0001_initial_schema.sql` and `0002_auth_roles_mfa_hardening.sql` ap
 2. Set Worker Secrets via CLI (you enter values directly in terminal):
    ```powershell
    pnpm exec wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env staging
-   pnpm exec wrangler secret put TURNSTILE_SECRET_KEY --env staging
+   pnpm exec wrangler secret put RATE_LIMIT_PEPPER --env staging
    pnpm exec wrangler secret put GMAIL_USER --env staging
    pnpm exec wrangler secret put GMAIL_APP_PASSWORD --env staging
    ```
+3. To run the **Real Staging SQL/RLS Integration Tests** locally (refuses to run against production!):
+   - Copy `.env.staging.test.example` → `.env.staging.test` (gitignored), fill in your **Staging** URL, anon key, and service role key.
+   - Run:
+     ```powershell
+     pnpm test:staging
+     ```
 3. Create local `.env.local` (gitignored) with ONLY the 3 public `VITE_*` variables for building the staging bundle, then deploy:
    ```powershell
    pnpm build

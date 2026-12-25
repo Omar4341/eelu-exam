@@ -1,17 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import { executePasswordReset } from '../src/services/authService';
-import { validateEmailFields } from '../worker/src/gmailSmtp';
+import { validateEmailFields, type EmailMessage } from '../worker/src/gmailSmtp';
 import {
   createWorkerHandler,
   NEUTRAL_FORGOT_PASSWORD_MESSAGE,
 } from '../worker/src/index';
 import {
   buildCspHeader,
+  hashRateLimitKey,
+  InMemoryTestRateLimiter,
   isAllowedOrigin,
   normalizeExactOrigin,
-  SlidingWindowRateLimiter,
   type WorkerEnv,
 } from '../worker/src/security';
+import {
+  assertSafeStagingTarget,
+  extractProductionSupabaseUrlFromWrangler,
+} from './stagingTargetGuard';
 
 function makeFakeJwt(payload: Record<string, unknown>): string {
   const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
@@ -28,7 +33,8 @@ const STAGING_ENV: WorkerEnv = {
   SUPABASE_URL: 'https://stagingprojref.supabase.co',
   SUPABASE_ANON_KEY: 'public-anon-test-key',
   SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-secret',
-  TURNSTILE_SECRET_KEY: 'test-turnstile-secret',
+  RATE_LIMIT_PEPPER: 'test-pepper',
+  TURNSTILE_REQUIRED: 'true',
   GMAIL_USER: 'eelu.noreply@gmail.com',
   GMAIL_APP_PASSWORD: 'test-app-password',
   ALLOW_LOCALHOST: 'true',
@@ -46,7 +52,7 @@ const STUDENT_ID = '11111111-1111-4111-8111-111111111111';
 const ADMIN_ID = '22222222-2222-4222-8222-222222222222';
 const TARGET_STUDENT_ID = '33333333-3333-4333-8333-333333333333';
 
-describe('Step 1 Security — Origin, CSP, and No-Wildcard Rules', () => {
+describe('Step 1 Security — Origin, CSP, No-Wildcard & Staging Guard Rules', () => {
   it('strictly rejects wildcard *.workers.dev and * in origin checks and CSP', () => {
     expect(normalizeExactOrigin('https://*.workers.dev')).toBeNull();
     expect(normalizeExactOrigin('*')).toBeNull();
@@ -69,6 +75,60 @@ describe('Step 1 Security — Origin, CSP, and No-Wildcard Rules', () => {
     );
   });
 
+  it('refuses running staging integration tests against production targets', () => {
+    expect(() =>
+      assertSafeStagingTarget({
+        allowRun: 'true',
+        projectEnv: 'production',
+        stagingUrl: 'https://abc.supabase.co',
+      })
+    ).toThrow(/REFUSED/);
+
+    expect(() =>
+      assertSafeStagingTarget({
+        allowRun: 'true',
+        projectEnv: 'staging',
+        nodeEnv: 'production',
+        stagingUrl: 'https://abc.supabase.co',
+      })
+    ).toThrow(/REFUSED/);
+
+    expect(() =>
+      assertSafeStagingTarget({
+        allowRun: 'true',
+        projectEnv: 'staging',
+        stagingUrl: 'https://myprodref.supabase.co',
+        productionUrlFromConfig: 'https://myprodref.supabase.co',
+      })
+    ).toThrow(/REFUSED/);
+
+    const sampleWrangler = `
+[env.staging.vars]
+SUPABASE_URL = "https://stg123.supabase.co"
+[env.production.vars]
+SUPABASE_URL = "https://prd999.supabase.co"
+`;
+    expect(extractProductionSupabaseUrlFromWrangler(sampleWrangler)).toBe(
+      'https://prd999.supabase.co'
+    );
+
+    expect(
+      assertSafeStagingTarget({
+        allowRun: 'true',
+        projectEnv: 'staging',
+        stagingUrl: 'https://stg123.supabase.co',
+        productionUrlFromConfig: 'https://prd999.supabase.co',
+      }).ok
+    ).toBe(true);
+  });
+
+  it('hashes rate-limit keys with SHA-256 and never stores raw emails or IPs', async () => {
+    const h = await hashRateLimitKey('forgot:email', 'Student@EELU.edu.eg', 'pep');
+    expect(h).toMatch(/^[0-9a-f]{64}$/);
+    expect(h).not.toContain('student');
+    expect(h).not.toContain('eelu');
+  });
+
   it('rejects SMTP header injection attempts', () => {
     const res = validateEmailFields({
       to: 'student@eelu.edu.eg\r\nBcc: attacker@evil.com',
@@ -79,9 +139,11 @@ describe('Step 1 Security — Origin, CSP, and No-Wildcard Rules', () => {
   });
 });
 
-describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Send-Email Route', () => {
+describe('Step 1 Security — Worker Auth, Admin generate_link Reset & Single-Check Turnstile', () => {
   it('does NOT expose any general send-email endpoint', async () => {
-    const handler = createWorkerHandler();
+    const handler = createWorkerHandler({
+      rateLimiterFactory: () => new InMemoryTestRateLimiter(),
+    });
     for (const path of ['/api/send-email', '/api/email', '/api/mail', '/api/admin/send-email']) {
       const req = new Request(`${STAGING_ENV.APP_ORIGIN}${path}`, {
         method: 'POST',
@@ -94,7 +156,8 @@ describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Sen
   });
 
   it('refuses a student calling the admin password reset endpoint (403 Forbidden)', async () => {
-    const recoverSpy = vi.fn();
+    const generateLinkSpy = vi.fn();
+    const sendEmailSpy = vi.fn();
     const fakeFetch: typeof fetch = async (input) => {
       const url = String(input);
       if (url.endsWith('/auth/v1/user')) {
@@ -105,13 +168,17 @@ describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Sen
       if (url.includes('/rest/v1/user_roles')) {
         return new Response(JSON.stringify([{ role: 'student' }]), { status: 200 });
       }
-      if (url.endsWith('/auth/v1/recover')) {
-        recoverSpy();
+      if (url.includes('generate_link')) {
+        generateLinkSpy();
       }
       return new Response('unexpected', { status: 500 });
     };
 
-    const handler = createWorkerHandler({ fetchFn: fakeFetch });
+    const handler = createWorkerHandler({
+      fetchFn: fakeFetch,
+      rateLimiterFactory: () => new InMemoryTestRateLimiter(),
+      sendEmailFn: sendEmailSpy,
+    });
     const studentJwt = makeFakeJwt({ sub: STUDENT_ID, aal: 'aal2' });
     const req = new Request(
       `${STAGING_ENV.APP_ORIGIN}/api/admin/users/${TARGET_STUDENT_ID}/send-password-reset`,
@@ -129,7 +196,8 @@ describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Sen
     const body = (await res.json()) as { ok: boolean; code: string };
     expect(body.ok).toBe(false);
     expect(body.code).toBe('FORBIDDEN');
-    expect(recoverSpy).not.toHaveBeenCalled();
+    expect(generateLinkSpy).not.toHaveBeenCalled();
+    expect(sendEmailSpy).not.toHaveBeenCalled();
   });
 
   it('refuses an admin without MFA (aal1) calling the admin password reset endpoint (403 MFA_REQUIRED)', async () => {
@@ -146,7 +214,10 @@ describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Sen
       return new Response('unexpected', { status: 500 });
     };
 
-    const handler = createWorkerHandler({ fetchFn: fakeFetch });
+    const handler = createWorkerHandler({
+      fetchFn: fakeFetch,
+      rateLimiterFactory: () => new InMemoryTestRateLimiter(),
+    });
     const adminAal1Jwt = makeFakeJwt({ sub: ADMIN_ID, aal: 'aal1' });
     const req = new Request(
       `${STAGING_ENV.APP_ORIGIN}/api/admin/users/${TARGET_STUDENT_ID}/send-password-reset`,
@@ -162,9 +233,11 @@ describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Sen
     expect(body.code).toBe('MFA_REQUIRED');
   });
 
-  it('allows a verified admin (aal2) to send a reset link to the registered email, logs audit, and rate limits', async () => {
-    const recoverPayloads: Array<{ email?: string; redirect_to?: string }> = [];
+  it('uses admin generate_link to email a scanner-safe token_hash link, NEVER returns or logs the link, and rate limits persistently', async () => {
+    const sentEmails: EmailMessage[] = [];
     const auditPayloads: Array<Record<string, unknown>> = [];
+    const SECRET_HASHED_TOKEN = 'secret-one-time-recovery-hash-999';
+    const testLimiter = new InMemoryTestRateLimiter();
 
     const fakeFetch: typeof fetch = async (input, init) => {
       const url = String(input);
@@ -182,9 +255,16 @@ describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Sen
           { status: 200 }
         );
       }
-      if (url.endsWith('/auth/v1/recover')) {
-        recoverPayloads.push(JSON.parse(String(init?.body ?? '{}')));
-        return new Response(JSON.stringify({}), { status: 200 });
+      if (url.endsWith('/auth/v1/admin/generate_link')) {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as { email?: string; type?: string };
+        expect(payload.type).toBe('recovery');
+        expect(payload.email).toBe('registered.student@eelu.edu.eg');
+        return new Response(
+          JSON.stringify({
+            properties: { hashed_token: SECRET_HASHED_TOKEN, email_otp: '654321' },
+          }),
+          { status: 200 }
+        );
       }
       if (url.endsWith('/rest/v1/audit_logs')) {
         auditPayloads.push(JSON.parse(String(init?.body ?? '{}')));
@@ -195,7 +275,11 @@ describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Sen
 
     const handler = createWorkerHandler({
       fetchFn: fakeFetch,
-      rateLimiter: new SlidingWindowRateLimiter(),
+      rateLimiterFactory: () => testLimiter,
+      sendEmailFn: async (_cfg, msg) => {
+        sentEmails.push(msg);
+        return { ok: true };
+      },
     });
     const adminAal2Jwt = makeFakeJwt({ sub: ADMIN_ID, aal: 'aal2' });
 
@@ -209,42 +293,59 @@ describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Sen
             'Content-Type': 'application/json',
             'CF-Connecting-IP': '203.0.113.10',
           },
-          // Attempt to spoof email — Worker MUST ignore body email and use DB email
           body: JSON.stringify({ email: 'attacker@evil.com' }),
         }
       );
 
     const res1 = await handler.fetch(makeReq(), STAGING_ENV);
     expect(res1.status).toBe(200);
-    expect(recoverPayloads[0]?.email).toBe('registered.student@eelu.edu.eg');
-    expect(recoverPayloads[0]?.redirect_to).toBe(`${STAGING_ENV.APP_ORIGIN}/reset-password`);
+    const res1RawText = await res1.text();
+
+    // NEVER return token_hash, OTP, or reset link in response!
+    expect(res1RawText).not.toContain(SECRET_HASHED_TOKEN);
+    expect(res1RawText).not.toContain('token_hash');
+    expect(res1RawText).not.toContain('654321');
+
+    // Email went to DB-registered email with OUR scanner-safe /reset-password?token_hash=... link
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].to).toBe('registered.student@eelu.edu.eg');
+    expect(sentEmails[0].text).toContain(
+      `${STAGING_ENV.APP_ORIGIN}/reset-password?token_hash=${SECRET_HASHED_TOKEN}&type=recovery`
+    );
+
+    // Audit log records WHO did it, and NEVER logs token_hash or reset link!
+    const auditSerialized = JSON.stringify(auditPayloads[0]);
     expect(auditPayloads[0]?.actor_id).toBe(ADMIN_ID);
     expect(auditPayloads[0]?.action).toBe('ADMIN_SENT_PASSWORD_RESET');
-    expect(auditPayloads[0]?.target_id).toBe(TARGET_STUDENT_ID);
+    expect(auditSerialized).not.toContain(SECRET_HASHED_TOKEN);
+    expect(auditSerialized).not.toContain('token_hash');
 
-    const res2 = await handler.fetch(makeReq(), STAGING_ENV);
-    expect(res2.status).toBe(200);
+    // Rate-limit keys were SHA-256 hashed
+    expect(testLimiter.seenHashes.every((h) => /^[0-9a-f]{64}$/.test(h))).toBe(true);
 
-    // 3rd request for same target within 1 hour is rate limited (429)
-    const res3 = await handler.fetch(makeReq(), STAGING_ENV);
-    expect(res3.status).toBe(429);
+    // 2nd succeeds, 3rd for same target within 1h is rate limited (429)
+    expect((await handler.fetch(makeReq(), STAGING_ENV)).status).toBe(200);
+    expect((await handler.fetch(makeReq(), STAGING_ENV)).status).toBe(429);
   });
 
-  it('returns the EXACT same response for known and unknown emails on forgot-password and enforces Turnstile + rate limits', async () => {
+  it('forwards Turnstile token once to Supabase with Sb-Forwarded-For, returns identical response for known/unknown emails, and rate limits', async () => {
+    const turnstileSiteVerifySpy = vi.fn();
+    const recoverCalls: Array<{
+      headers: Record<string, string>;
+      body: Record<string, unknown>;
+    }> = [];
+    const testLimiter = new InMemoryTestRateLimiter();
+
     const fakeFetch: typeof fetch = async (input, init) => {
       const url = String(input);
       if (url.includes('turnstile/v0/siteverify')) {
-        return new Response(
-          JSON.stringify({
-            success: true,
-            hostname: 'eelu-exams-staging.example-user.workers.dev',
-          }),
-          { status: 200 }
-        );
+        turnstileSiteVerifySpy();
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
       }
       if (url.endsWith('/auth/v1/recover')) {
-        const parsed = JSON.parse(String(init?.body ?? '{}')) as { email?: string };
-        // Simulate Supabase failing for unknown email and succeeding for existing email
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        recoverCalls.push({ headers, body: parsed });
         if (parsed.email === 'unknown@nowhere.test') {
           return new Response(JSON.stringify({ error: 'User not found' }), { status: 400 });
         }
@@ -255,7 +356,7 @@ describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Sen
 
     const handler = createWorkerHandler({
       fetchFn: fakeFetch,
-      rateLimiter: new SlidingWindowRateLimiter(),
+      rateLimiterFactory: () => testLimiter,
     });
 
     const postForgot = (email: string, ip: string) =>
@@ -266,7 +367,7 @@ describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Sen
             'Content-Type': 'application/json',
             'CF-Connecting-IP': ip,
           },
-          body: JSON.stringify({ email, turnstileToken: 'valid-token' }),
+          body: JSON.stringify({ email, turnstileToken: 'single-use-cf-token' }),
         }),
         STAGING_ENV
       );
@@ -276,18 +377,24 @@ describe('Step 1 Security — Worker Auth, Admin Reset Endpoint & No General Sen
 
     expect(knownRes.status).toBe(200);
     expect(unknownRes.status).toBe(200);
+    expect(await knownRes.json()).toEqual(await unknownRes.json());
+    expect(turnstileSiteVerifySpy).not.toHaveBeenCalled(); // NEVER verified twice!
 
-    const knownBody = await knownRes.json();
-    const unknownBody = await unknownRes.json();
-    expect(knownBody).toEqual(unknownBody);
-    expect(knownBody).toEqual({ ok: true, message: NEUTRAL_FORGOT_PASSWORD_MESSAGE });
+    // Verified: captcha_token forwarded directly to Supabase + real end-user IP forwarded via Sb-Forwarded-For!
+    expect(recoverCalls[0].headers['Sb-Forwarded-For']).toBe('198.51.100.1');
+    expect(recoverCalls[1].headers['Sb-Forwarded-For']).toBe('198.51.100.2');
+    expect(recoverCalls[0].body.gotrue_meta_security).toEqual({
+      captcha_token: 'single-use-cf-token',
+    });
 
-    // Rate limit enforcement: 4th request from same IP within an hour returns 429
+    // Rate-limit keys are hashed (no raw IP or email stored)
+    expect(testLimiter.seenHashes.every((h) => /^[0-9a-f]{64}$/.test(h))).toBe(true);
+
+    // 4th request from same IP within an hour returns 429
     await postForgot('a@eelu.edu.eg', '198.51.100.9');
     await postForgot('b@eelu.edu.eg', '198.51.100.9');
     await postForgot('c@eelu.edu.eg', '198.51.100.9');
-    const fourthRes = await postForgot('d@eelu.edu.eg', '198.51.100.9');
-    expect(fourthRes.status).toBe(429);
+    expect((await postForgot('d@eelu.edu.eg', '198.51.100.9')).status).toBe(429);
   });
 });
 

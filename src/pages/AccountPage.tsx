@@ -8,10 +8,12 @@ import {
   GraduationCap,
   KeyRound,
   Lock,
+  Plus,
   RotateCcw,
   Shield,
   ShieldCheck,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
@@ -37,9 +39,11 @@ export const AccountPage: React.FC = () => {
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwMessage, setPwMessage] = useState<string | null>(null);
 
-  // Admin MFA state
+  // Admin MFA state (supports Primary + 2nd Backup TOTP factor)
   const [mfaStatus, setMfaStatus] = useState<MfaStatus | null>(null);
   const [totpEnroll, setTotpEnroll] = useState<TotpEnrollmentData | null>(null);
+  const [newFactorLabel, setNewFactorLabel] = useState('');
+  const [selectedVerifyFactorId, setSelectedVerifyFactorId] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const [mfaBusy, setMfaBusy] = useState(false);
   const [mfaError, setMfaError] = useState<string | null>(null);
@@ -47,7 +51,12 @@ export const AccountPage: React.FC = () => {
 
   useEffect(() => {
     if (!isSupabaseConfigured || currentUser?.role !== 'admin') return;
-    void authService.getMfaStatus().then(setMfaStatus);
+    void authService.getMfaStatus().then((st) => {
+      setMfaStatus(st);
+      if (st.verifiedTotpFactors[0]) {
+        setSelectedVerifyFactorId(st.verifiedTotpFactors[0].id);
+      }
+    });
   }, [currentUser?.role]);
 
   if (!currentUser) return null;
@@ -104,7 +113,11 @@ export const AccountPage: React.FC = () => {
     setMfaError(null);
     setMfaMsg(null);
     setMfaBusy(true);
-    const res = await authService.enrollAdminTotp();
+    const defaultLabel =
+      (mfaStatus?.verifiedTotpFactors.length ?? 0) === 0
+        ? 'الجهاز الأساسي'
+        : 'عامل احتياطي (جهاز ثانٍ)';
+    const res = await authService.enrollAdminTotp(newFactorLabel.trim() || defaultLabel);
     setMfaBusy(false);
     if (!res.ok) {
       setMfaError(res.error);
@@ -115,7 +128,10 @@ export const AccountPage: React.FC = () => {
 
   const handleVerifyMfa = async (e: React.FormEvent) => {
     e.preventDefault();
-    const factorId = totpEnroll?.factorId ?? mfaStatus?.verifiedTotpFactors[0]?.id;
+    const factorId =
+      totpEnroll?.factorId ??
+      selectedVerifyFactorId ??
+      mfaStatus?.verifiedTotpFactors[0]?.id;
     if (!factorId) return;
     setMfaError(null);
     setMfaMsg(null);
@@ -127,10 +143,32 @@ export const AccountPage: React.FC = () => {
       return;
     }
     setMfaCode('');
+    setNewFactorLabel('');
     setTotpEnroll(null);
     setMfaMsg(res.message ?? 'تم التحقق بنجاح.');
     const next = await authService.getMfaStatus();
     setMfaStatus(next);
+    if (next.verifiedTotpFactors[0]) {
+      setSelectedVerifyFactorId(next.verifiedTotpFactors[0].id);
+    }
+  };
+
+  const handleUnenrollMfa = async (factorId: string) => {
+    setMfaError(null);
+    setMfaMsg(null);
+    setMfaBusy(true);
+    const res = await authService.unenrollAdminTotp(factorId);
+    setMfaBusy(false);
+    if (!res.ok) {
+      setMfaError(res.error ?? 'تعذر حذف عامل التحقق.');
+      return;
+    }
+    setMfaMsg(res.message ?? 'تم حذف عامل التحقق.');
+    const next = await authService.getMfaStatus();
+    setMfaStatus(next);
+    if (next.verifiedTotpFactors[0]) {
+      setSelectedVerifyFactorId(next.verifiedTotpFactors[0].id);
+    }
   };
 
   return (
@@ -380,9 +418,9 @@ export const AccountPage: React.FC = () => {
           </div>
         )}
 
-        {/* Admin MFA (TOTP) Management Card */}
+        {/* Admin MFA (TOTP) Management Card — Supports Primary + 2nd Backup Factor */}
         {isSupabaseConfigured && isAdmin && (
-          <div className="mt-8 space-y-3.5 border-t border-slate-100 pt-6 dark:border-slate-800">
+          <div className="mt-8 space-y-4 border-t border-slate-100 pt-6 dark:border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4.5 w-4.5 text-amber-600 dark:text-amber-400" />
@@ -412,38 +450,121 @@ export const AccountPage: React.FC = () => {
               </div>
             )}
 
-            {mfaStatus?.currentLevel !== 'aal2' && (
-              totpEnroll ? (
-                <form onSubmit={(e) => void handleVerifyMfa(e)} className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/40">
-                  <div className="text-center">
-                    <img src={totpEnroll.qrCode} alt="QR Code" className="mx-auto h-40 w-40 rounded-xl bg-white p-2" />
-                    <div dir="ltr" className="mt-2 font-mono text-xs font-bold break-all text-slate-600 select-all dark:text-slate-300">
-                      {totpEnroll.secret}
+            {/* List all enrolled & verified TOTP factors */}
+            {(mfaStatus?.verifiedTotpFactors.length ?? 0) > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold text-slate-600 dark:text-slate-300">
+                  عوامل المصادقة المفعّلة ({mfaStatus?.verifiedTotpFactors.length}):
+                </div>
+                {mfaStatus?.verifiedTotpFactors.map((f, idx) => (
+                  <div
+                    key={f.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs dark:border-slate-700 dark:bg-slate-800/50"
+                  >
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <span className="font-extrabold text-slate-900 dark:text-white">
+                        {f.friendlyName || `عامل مصادقة #${idx + 1}`}
+                      </span>
+                      <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        TOTP
+                      </span>
                     </div>
+                    {(mfaStatus?.verifiedTotpFactors.length ?? 0) >= 2 &&
+                      mfaStatus?.currentLevel === 'aal2' && (
+                        <button
+                          type="button"
+                          disabled={mfaBusy}
+                          onClick={() => void handleUnenrollMfa(f.id)}
+                          title="حذف هذا العامل"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-600 hover:text-white disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>حذف</span>
+                        </button>
+                      )}
                   </div>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      required
-                      dir="ltr"
-                      value={mfaCode}
-                      onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="123456"
-                      className="touch-target flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-center font-mono text-base font-black dark:border-slate-700 dark:bg-slate-900"
-                    />
-                    <button
-                      type="submit"
-                      disabled={mfaBusy || mfaCode.length !== 6}
-                      className="touch-target cursor-pointer rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50"
-                    >
-                      تأكيد التفعيل
-                    </button>
+                ))}
+
+                {mfaStatus?.verifiedTotpFactors.length === 1 && (
+                  <div className="rounded-xl border border-amber-200/80 bg-amber-50/75 px-3.5 py-2 text-[11px] font-bold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
+                    تنبيه مهم: لديك عامل تحقق واحد فقط. أضف عاملاً احتياطياً ثانياً (على جهاز آخر أو مدير كلمات السر) حتى لا تفقد الدخول للوحة الأدمن إذا ضاع هاتفك.
                   </div>
-                </form>
-              ) : mfaStatus?.verifiedTotpFactors.length ? (
-                <form onSubmit={(e) => void handleVerifyMfa(e)} className="flex gap-2">
+                )}
+              </div>
+            )}
+
+            {/* Active TOTP Enrollment Form (for 1st OR 2nd backup factor) */}
+            {totpEnroll ? (
+              <form
+                onSubmit={(e) => void handleVerifyMfa(e)}
+                className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/40"
+              >
+                <div className="text-center">
+                  <img
+                    src={totpEnroll.qrCode}
+                    alt="QR Code"
+                    className="mx-auto h-40 w-40 rounded-xl bg-white p-2"
+                  />
+                  <div
+                    dir="ltr"
+                    className="mt-2 font-mono text-xs font-bold break-all text-slate-600 select-all dark:text-slate-300"
+                  >
+                    {totpEnroll.secret}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    dir="ltr"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="123456"
+                    className="touch-target flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-center font-mono text-base font-black dark:border-slate-700 dark:bg-slate-900"
+                  />
+                  <button
+                    type="submit"
+                    disabled={mfaBusy || mfaCode.length !== 6}
+                    className="touch-target cursor-pointer rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50"
+                  >
+                    تأكيد التفعيل
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTotpEnroll(null);
+                      setMfaCode('');
+                    }}
+                    className="cursor-pointer rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              </form>
+            ) : mfaStatus?.currentLevel !== 'aal2' && (mfaStatus?.verifiedTotpFactors.length ?? 0) > 0 ? (
+              <form onSubmit={(e) => void handleVerifyMfa(e)} className="space-y-2.5">
+                {(mfaStatus?.verifiedTotpFactors.length ?? 0) > 1 && (
+                  <div className="flex flex-wrap gap-2">
+                    {mfaStatus?.verifiedTotpFactors.map((f, idx) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setSelectedVerifyFactorId(f.id)}
+                        className={`cursor-pointer rounded-lg border px-3 py-1 text-xs font-bold ${
+                          selectedVerifyFactorId === f.id
+                            ? 'border-[#0080FF] bg-[#0080FF] text-white'
+                            : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                        }`}
+                      >
+                        {f.friendlyName || `عامل #${idx + 1}`}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-2">
                   <input
                     type="text"
                     inputMode="numeric"
@@ -462,18 +583,35 @@ export const AccountPage: React.FC = () => {
                   >
                     ترقية الجلسة (AAL2)
                   </button>
-                </form>
-              ) : (
+                </div>
+              </form>
+            ) : (
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  value={newFactorLabel}
+                  onChange={(e) => setNewFactorLabel(e.target.value)}
+                  placeholder={
+                    (mfaStatus?.verifiedTotpFactors.length ?? 0) === 0
+                      ? 'اسم الجهاز (مثال: هاتفي الأساسي)'
+                      : 'اسم العامل الاحتياطي (مثال: جهاز احتياطي / 1Password)'
+                  }
+                  className="touch-target flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
                 <button
                   type="button"
                   disabled={mfaBusy}
                   onClick={() => void handleStartMfaEnroll()}
-                  className="touch-target inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-amber-700 disabled:opacity-50"
+                  className="touch-target inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-amber-700 disabled:opacity-50"
                 >
-                  <ShieldCheck className="h-4 w-4" />
-                  <span>تفعيل التحقق بخطوتين (TOTP)</span>
+                  <Plus className="h-4 w-4" />
+                  <span>
+                    {(mfaStatus?.verifiedTotpFactors.length ?? 0) === 0
+                      ? 'تفعيل التحقق بخطوتين (TOTP)'
+                      : 'إضافة عامل تحقق احتياطي (ثانٍ)'}
+                  </span>
                 </button>
-              )
+              </div>
             )}
           </div>
         )}
