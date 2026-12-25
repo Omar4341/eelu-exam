@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { ModalLayer } from '../../ModalLayer';
 import { CheckCircle2, Save, Settings, X } from 'lucide-react';
 import { SOC_SEVERITY_LABELS, type SocRule, type SocRuleKey, type SocSeverity } from '../../../types/soc';
 
@@ -40,20 +40,6 @@ export const SocRulesModal: React.FC<SocRulesModalProps> = ({
     setSavedKey(null);
   }, [open, rules]);
 
-  useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open, onClose]);
-
   if (!open || typeof document === 'undefined') return null;
 
   const handleSave = async (ruleKey: SocRuleKey) => {
@@ -66,18 +52,16 @@ export const SocRulesModal: React.FC<SocRulesModalProps> = ({
     window.setTimeout(() => setSavedKey((prev) => (prev === ruleKey ? null : prev)), 2500);
   };
 
-  return createPortal(
-    <div
+  return (
+    <ModalLayer onDismiss={onClose}
       dir="rtl"
       onClick={onClose}
-      className="qmap-backdrop fixed inset-0 z-[75] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-[2px] sm:items-center sm:p-5"
-      role="dialog"
-      aria-modal="true"
+      className="qmap-backdrop z-[75] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-[2px] sm:items-center sm:p-5"
       aria-labelledby="soc-rules-modal-title"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="ticket-modal-panel flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:max-w-2xl sm:rounded-3xl dark:border-slate-700 dark:bg-[#0D1526] dark:text-slate-100"
+        className="ticket-modal-panel flex w-full flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:max-w-2xl sm:rounded-3xl dark:border-slate-700 dark:bg-[#0D1526] dark:text-slate-100"
       >
         {/* Pinned Header */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 px-5 py-4 sm:px-6 dark:border-slate-800">
@@ -109,7 +93,7 @@ export const SocRulesModal: React.FC<SocRulesModalProps> = ({
         </div>
 
         {/* Scrollable Rules List */}
-        <div className="tickets-scroll flex-1 space-y-3.5 overflow-y-auto overscroll-y-contain p-5 sm:p-6">
+        <div data-scroll-lock-allow className="modal-scroll tickets-scroll space-y-3.5 p-5 sm:p-6">
           {rules.map((rule) => {
             const draft = drafts[rule.rule_key] ?? {
               threshold: rule.threshold,
@@ -249,7 +233,7 @@ export const SocRulesModal: React.FC<SocRulesModalProps> = ({
         </div>
 
         {/* Pinned Footer */}
-        <div className="flex shrink-0 justify-end border-t border-slate-200/80 bg-slate-50/75 px-5 py-3.5 sm:px-6 dark:border-slate-800 dark:bg-[#0B1220]">
+        <div className="flex shrink-0 justify-end border-t border-slate-200/80 bg-slate-50 px-5 py-3.5 sm:px-6 dark:border-slate-800 dark:bg-[#0B1220]">
           <button
             type="button"
             onClick={onClose}
@@ -259,7 +243,6 @@ export const SocRulesModal: React.FC<SocRulesModalProps> = ({
           </button>
         </div>
       </div>
-    </div>,
-    document.body
+    </ModalLayer>
   );
 };

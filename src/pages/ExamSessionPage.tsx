@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { ModalLayer } from '../components/ModalLayer';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -99,20 +100,6 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
   const [selectedUnit, setSelectedUnit] = useState<string>('ALL');
   const [questionMapOpen, setQuestionMapOpen] = useState(false);
 
-  // Lock page scroll & allow Esc when Question Map is open
-  useEffect(() => {
-    if (!questionMapOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setQuestionMapOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [questionMapOpen]);
   const [activeMatchLeftId, setActiveMatchLeftId] = useState<string | null>(null);
 
   // Translation state for question prompt & instant explanation
@@ -294,6 +281,41 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
     }
     return null;
   })();
+
+  const submitPanel = confirmSubmitOpen && (
+    <div className="app-card w-full max-w-md rounded-3xl p-6 text-center">
+      <h3 className="shrink-0 font-heading text-xl font-black">تأكيد تسليم الاختبار</h3>
+      <div data-scroll-lock-allow className="modal-scroll pb-2">
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          أجبت على {answeredCount} من أصل {orderedQuestions.length} أسئلة. بعد التسليم لا يمكنك
+          تعديل الإجابات.
+        </p>
+        {remainingSeconds === 0 && <p className="mt-3 font-bold">انتهى وقت الاختبار.</p>}
+        {uploading && <p role="status">{remainingSeconds === 0
+          ? 'انتهى الوقت. يتم تسليم الإجابات المكتملة فقط.'
+          : 'جارٍ رفع الصورة. تأكد من ظهور المرفق قبل التسليم.'}</p>}
+        {submitError && <p role="alert" className="mt-3 font-bold text-rose-600">{submitError}</p>}
+      </div>
+      <div className="modal-actions mt-4 flex gap-3">
+        <button
+          type="button"
+          disabled={isSubmitting}
+          onClick={() => setConfirmSubmitOpen(false)}
+          className="touch-target flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-bold dark:border-slate-700"
+        >
+          رجوع للأسئلة
+        </button>
+        <button
+          type="button"
+          disabled={isSubmitting || uploading || savingToExit}
+          onClick={handleSubmit}
+          className="touch-target flex-1 rounded-xl bg-[#10B981] py-2.5 text-sm font-extrabold text-white hover:bg-[#059669] disabled:opacity-50"
+        >
+          {isSubmitting ? 'جارٍ التسليم…' : submitError ? 'إعادة محاولة التسليم' : 'تأكيد التسليم'}
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="relative min-h-screen bg-[#D8ECFA] pb-16 dark:bg-[#0B111E]">
@@ -1206,13 +1228,11 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
           (q) => activeAttempt?.answers[q.id]?.instantFeedback?.isCorrect === false
         );
         return (
-          <div
+          <ModalLayer onDismiss={() => setQuestionMapOpen(false)}
             dir="rtl"
-            role="dialog"
-            aria-modal="true"
             aria-labelledby="question-map-title"
             onClick={() => setQuestionMapOpen(false)}
-            className="qmap-backdrop fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 sm:px-4"
+            className="qmap-backdrop z-50 flex items-end justify-center bg-slate-950/55 sm:px-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -1258,7 +1278,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
               </div>
 
               {/* Smooth Scrollable Question Number Grid (5 cols on mobile, 8 cols on desktop) */}
-              <div className="tickets-scroll flex-1 overflow-y-auto overscroll-y-contain border-t border-slate-100 px-5 py-4 sm:px-7 sm:py-5 dark:border-slate-800/90">
+              <div data-scroll-lock-allow className="modal-scroll tickets-scroll border-t border-slate-100 px-5 py-4 sm:px-7 sm:py-5 dark:border-slate-800/90">
                 <div className="grid grid-cols-5 gap-2.5 sm:grid-cols-8 sm:gap-2.5">
                   {orderedQuestions.map((q, idx) => {
                     const isCurrent = idx === currentIndex;
@@ -1326,44 +1346,18 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 </span>
               </div>
             </div>
-          </div>
+          </ModalLayer>
         );
       })()}
 
       {/* Confirm Submit Modal */}
-      {confirmSubmitOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="app-card w-full max-w-md rounded-3xl p-6 text-center">
-            <h3 className="font-heading text-xl font-black">تأكيد تسليم الاختبار</h3>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-              أجبت على {answeredCount} من أصل {orderedQuestions.length} أسئلة. بعد التسليم لا يمكنك
-              تعديل الإجابات.
-            </p>
-            {remainingSeconds === 0 && <p className="mt-3 font-bold">انتهى وقت الاختبار.</p>}
-            {uploading && <p role="status">{remainingSeconds === 0
-              ? 'انتهى الوقت. يتم تسليم الإجابات المكتملة فقط.'
-              : 'جارٍ رفع الصورة. تأكد من ظهور المرفق قبل التسليم.'}</p>}
-            {submitError && <p role="alert" className="mt-3 font-bold text-rose-600">{submitError}</p>}
-            <div className="mt-6 flex gap-3">
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => setConfirmSubmitOpen(false)}
-                className="touch-target flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-bold dark:border-slate-700"
-              >
-                رجوع للأسئلة
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting || uploading || savingToExit}
-                onClick={handleSubmit}
-                className="touch-target flex-1 rounded-xl bg-[#10B981] py-2.5 text-sm font-extrabold text-white hover:bg-[#059669] disabled:opacity-50"
-              >
-                {isSubmitting ? 'جارٍ التسليم…' : submitError ? 'إعادة محاولة التسليم' : 'تأكيد التسليم'}
-              </button>
-            </div>
-          </div>
-        </div>
+      {typeof document === 'undefined' ? submitPanel : submitPanel && (
+        <ModalLayer
+          onDismiss={() => { if (!isSubmitting) setConfirmSubmitOpen(false); }}
+          className="z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
+        >
+          {submitPanel}
+        </ModalLayer>
       )}
     </div>
   );

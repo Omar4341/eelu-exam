@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { ModalLayer } from '../../ModalLayer';
 import {
   AlertCircle,
   Ban,
@@ -84,20 +84,6 @@ export const SocAlertDrawer: React.FC<SocAlertDrawerProps> = ({
     setFeedback(null);
   }, [alert]);
 
-  useEffect(() => {
-    if (!alert) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [alert, onClose]);
-
   if (!alert || typeof document === 'undefined') return null;
 
   const isTargetSelf = Boolean(alert.target_user_id && alert.target_user_id === currentAdminId);
@@ -160,13 +146,11 @@ export const SocAlertDrawer: React.FC<SocAlertDrawerProps> = ({
     }
   };
 
-  return createPortal(
-    <div
+  return (
+    <ModalLayer onDismiss={onClose}
       dir="rtl"
       onClick={onClose}
-      className="qmap-backdrop fixed inset-0 z-[75] flex justify-end bg-slate-950/60 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
+      className="qmap-backdrop z-[75] flex justify-end bg-slate-950/60 backdrop-blur-[2px]"
       aria-labelledby="soc-alert-drawer-title"
     >
       {/* Side Drawer Panel (Left side in RTL for natural reading flow) */}
@@ -209,7 +193,7 @@ export const SocAlertDrawer: React.FC<SocAlertDrawerProps> = ({
         </div>
 
         {/* Scrollable Body */}
-        <div className="tickets-scroll flex-1 space-y-5 overflow-y-auto overscroll-y-contain p-5 sm:p-6">
+        <div data-scroll-lock-allow className="modal-scroll tickets-scroll space-y-5 p-5 sm:p-6">
           {feedback && (
             <div
               className={`flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-bold ${
@@ -486,7 +470,6 @@ export const SocAlertDrawer: React.FC<SocAlertDrawerProps> = ({
           )}
         </div>
       </div>
-    </div>,
-    document.body
+    </ModalLayer>
   );
 };

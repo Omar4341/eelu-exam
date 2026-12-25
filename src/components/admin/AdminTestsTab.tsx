@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { ModalLayer } from '../ModalLayer';
 import {
   AlertTriangle,
   ArrowDown,
@@ -696,18 +696,16 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
   const examModalNode =
     examModalOpen && typeof document !== 'undefined'
-      ? createPortal(
-          <div
+      ? (
+          <ModalLayer onDismiss={() => !save.pending && setExamModalOpen(false)}
             dir="rtl"
             onClick={() => !save.pending && setExamModalOpen(false)}
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
-            role="dialog"
-            aria-modal="true"
+            className="z-[60] flex items-center justify-center bg-slate-950/65 p-3 sm:p-4 backdrop-blur-xs"
           >
             <form
               onSubmit={handleSaveExam}
               onClick={(e) => e.stopPropagation()}
-              className="app-card flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl"
+              className="app-card flex w-full max-w-lg flex-col overflow-hidden rounded-3xl"
             >
               {/* Pinned Header */}
               <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
@@ -718,6 +716,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   <p className="text-xs text-slate-500">حدّث بيانات وإعدادات الامتحان بالأسفل</p>
                 </div>
                 <button
+                  aria-label="إغلاق"
                   type="button"
                   disabled={save.pending}
                   onClick={() => setExamModalOpen(false)}
@@ -728,7 +727,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
               </div>
 
               {/* Scrollable Form Body */}
-              <fieldset disabled={save.pending} className="tickets-scroll min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain p-6">
+              <fieldset disabled={save.pending} data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 space-y-4 p-6">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
                     عنوان الامتحان *
@@ -1021,7 +1020,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
               {save.feedback}
               {/* Pinned Footer */}
-              <div className="flex shrink-0 justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
+              <div className="flex shrink-0 bg-[var(--surface-card)] justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
                 <button
                   type="button"
                   disabled={save.pending}
@@ -1039,8 +1038,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 </button>
               </div>
             </form>
-          </div>,
-          document.body
+          </ModalLayer>
         )
       : null;
 
@@ -1492,7 +1490,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   {bulkPickerOpen && (
                     <div
                       role="listbox"
-                      className="nav-dropdown-enter absolute top-full right-0 left-0 z-40 mt-2 max-h-64 overflow-y-auto rounded-2xl border border-[#c8dff2] bg-white p-1.5 shadow-[0_22px_45px_-12px_rgba(14,51,93,0.28)] dark:border-slate-700 dark:bg-[#0D1526] dark:shadow-[0_24px_50px_-10px_rgba(0,0,0,0.8)]"
+                      className="nav-dropdown-enter absolute top-full right-0 left-0 z-40 mt-2 min-h-0 max-h-[min(16rem,40dvh)] overscroll-contain overflow-y-auto rounded-2xl border border-[#c8dff2] bg-white p-1.5 shadow-[0_22px_45px_-12px_rgba(14,51,93,0.28)] dark:border-slate-700 dark:bg-[#0D1526] dark:shadow-[0_24px_50px_-10px_rgba(0,0,0,0.8)]"
                     >
                       <div className="px-3 py-1.5 text-[11px] font-extrabold text-slate-400 dark:text-slate-500">
                         اختر تصنيفاً موجوداً ({allUnitTags.length})
@@ -1995,24 +1993,23 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
         {/* Modal: Add Single Question (Portaled with Dynamic Matching Pairs Builder) */}
         {addQModalOpen &&
           typeof document !== 'undefined' &&
-          createPortal(
-            <div
+          (
+            <ModalLayer onDismiss={() => !save.pending && setAddQModalOpen(false)}
               dir="rtl"
               onClick={() => !save.pending && setAddQModalOpen(false)}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
-              role="dialog"
-              aria-modal="true"
+              className="z-[70] flex items-center justify-center bg-slate-950/65 p-3 sm:p-4 backdrop-blur-xs"
             >
               <form
                 onSubmit={handleAddSingleQuestion}
                 onClick={(e) => e.stopPropagation()}
-                className="app-card flex max-h-[88dvh] w-full max-w-xl flex-col overflow-hidden rounded-3xl"
+                className="app-card flex w-full max-w-xl flex-col overflow-hidden rounded-3xl"
               >
                 <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
                   <h3 className="font-heading text-lg font-black text-slate-900 dark:text-white">
                     إضافة سؤال جديد
                   </h3>
                   <button
+                    aria-label="إغلاق"
                     type="button"
                     disabled={save.pending}
                     onClick={() => setAddQModalOpen(false)}
@@ -2022,7 +2019,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   </button>
                 </div>
 
-                <fieldset disabled={save.pending} className="tickets-scroll min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain p-6">
+                <fieldset disabled={save.pending} data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 space-y-4 p-6">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
                       <label className="mb-1 block text-xs font-bold text-slate-500">نوع السؤال</label>
@@ -2286,7 +2283,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 </fieldset>
 
                 {save.feedback}
-                <div className="flex shrink-0 justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
+                <div className="flex shrink-0 bg-[var(--surface-card)] justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
                   <button
                     type="button"
                     disabled={save.pending}
@@ -2304,8 +2301,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   </button>
                 </div>
               </form>
-            </div>,
-            document.body
+            </ModalLayer>
           )}
 
         {/* Modal: Smart Importer & AI Question Extractor ("استخراج واستيراد الأسئلة") */}
@@ -2323,17 +2319,15 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
               return true;
             });
 
-            return createPortal(
-              <div
+            return (
+              <ModalLayer onDismiss={() => !save.pending && setExtractModalOpen(false)}
                 dir="rtl"
                 onClick={() => !save.pending && setExtractModalOpen(false)}
-                className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
-                role="dialog"
-                aria-modal="true"
+                className="z-[70] flex items-center justify-center bg-slate-950/65 p-3 sm:p-4 backdrop-blur-xs"
               >
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="app-card flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl"
+                  className="app-card flex w-full max-w-3xl flex-col overflow-hidden rounded-3xl"
                 >
                   <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
                     <div className="flex items-center gap-2.5">
@@ -2350,6 +2344,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                       </div>
                     </div>
                     <button
+                      aria-label="إغلاق"
                       type="button"
                       disabled={save.pending}
                       onClick={() => setExtractModalOpen(false)}
@@ -2360,7 +2355,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   </div>
 
                   {save.feedback}
-                  <fieldset disabled={save.pending} className="tickets-scroll min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain p-5 sm:p-6">
+                  <fieldset disabled={save.pending} data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 space-y-4 p-5 sm:p-6">
                     {/* Live AI Extractor & Lenient Importer Info */}
                     <div className="flex items-start gap-2.5 rounded-2xl border border-blue-200/75 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700 dark:border-sky-500/25 dark:bg-sky-950/30 dark:text-slate-200">
                       <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
@@ -2641,8 +2636,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     )}
                   </fieldset>
                 </div>
-              </div>,
-              document.body
+              </ModalLayer>
             );
           })()}
         {examModalNode}
@@ -2791,7 +2785,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     </button>
 
                     {openMenuExamId === exam.id && (
-                      <div className="absolute left-0 z-20 mt-1 w-48 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                      <div className="absolute left-0 z-20 mt-1 min-h-0 max-h-[min(16rem,40dvh)] w-48 overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                         <button
                           type="button"
                           onClick={() => openEditModal(exam)}
@@ -3014,9 +3008,9 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
       {/* Platform Announcement / Alert Publisher Modal */}
       {announcementOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
-          <div className="app-card max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-3xl p-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+        <ModalLayer onDismiss={() => setAnnouncementOpen(false)} className="z-50 flex items-center justify-center bg-slate-950/65 p-3 sm:p-4">
+          <div className="app-card w-full max-w-lg rounded-3xl p-6">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <div>
                 <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
                   نشر إعلان أو تنبيه عام للمنصة
@@ -3026,6 +3020,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 </p>
               </div>
               <button
+                aria-label="إغلاق"
                 type="button"
                 onClick={() => setAnnouncementOpen(false)}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -3034,80 +3029,82 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
               </button>
             </div>
 
-            {/* 4 Alert Type Selector Cards */}
-            <div className="grid grid-cols-2 gap-2.5">
-              {(
-                [
-                  {
-                    id: 'event',
-                    label: 'حدث بالمنصة',
-                    desc: 'إطلاق / امتحانات جديدة',
-                    Icon: Megaphone,
-                    activeCls: 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300',
-                  },
-                  {
-                    id: 'info',
-                    label: 'تنويه عام',
-                    desc: 'معلومة أو تحديث',
-                    Icon: Info,
-                    activeCls: 'border-[#0080FF] bg-blue-50 text-[#0080FF] dark:bg-blue-950/50 dark:text-blue-300',
-                  },
-                  {
-                    id: 'warning',
-                    label: 'تحذير / صيانة',
-                    desc: 'تنبيه قبل إجراء مهم',
-                    Icon: AlertTriangle,
-                    activeCls: 'border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
-                  },
-                  {
-                    id: 'critical',
-                    label: 'تنبيه عاجل',
-                    desc: 'مشكلة أو عطل طارئ',
-                    Icon: ShieldAlert,
-                    activeCls: 'border-rose-500 bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
-                  },
-                ] as const
-              ).map((opt) => {
-                const Icon = opt.Icon;
-                const active = annType === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setAnnType(opt.id)}
-                    className={`flex items-center gap-2.5 rounded-2xl border-2 p-3 text-right transition ${
-                      active
-                        ? opt.activeCls
-                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <div>
-                      <div className="text-xs font-extrabold">{opt.label}</div>
-                      <div className="text-[10px] opacity-80">{opt.desc}</div>
-                    </div>
-                  </button>
-                );
-              })}
+            <div data-scroll-lock-allow className="modal-scroll space-y-4 py-4">
+              {/* 4 Alert Type Selector Cards */}
+              <div className="grid grid-cols-2 gap-2.5">
+                {(
+                  [
+                    {
+                      id: 'event',
+                      label: 'حدث بالمنصة',
+                      desc: 'إطلاق / امتحانات جديدة',
+                      Icon: Megaphone,
+                      activeCls: 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300',
+                    },
+                    {
+                      id: 'info',
+                      label: 'تنويه عام',
+                      desc: 'معلومة أو تحديث',
+                      Icon: Info,
+                      activeCls: 'border-[#0080FF] bg-blue-50 text-[#0080FF] dark:bg-blue-950/50 dark:text-blue-300',
+                    },
+                    {
+                      id: 'warning',
+                      label: 'تحذير / صيانة',
+                      desc: 'تنبيه قبل إجراء مهم',
+                      Icon: AlertTriangle,
+                      activeCls: 'border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
+                    },
+                    {
+                      id: 'critical',
+                      label: 'تنبيه عاجل',
+                      desc: 'مشكلة أو عطل طارئ',
+                      Icon: ShieldAlert,
+                      activeCls: 'border-rose-500 bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.Icon;
+                  const active = annType === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAnnType(opt.id)}
+                      className={`flex items-center gap-2.5 rounded-2xl border-2 p-3 text-right transition ${
+                        active
+                          ? opt.activeCls
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <div>
+                        <div className="text-xs font-extrabold">{opt.label}</div>
+                        <div className="text-[10px] opacity-80">{opt.desc}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <input
+                type="text"
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="عنوان التنبيه (مثال: تم فتح امتحانات مراجعة الميدتيرم!)"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+              />
+
+              <textarea
+                rows={2}
+                value={annMessage}
+                onChange={(e) => setAnnMessage(e.target.value)}
+                placeholder="تفاصيل إضافية (اختياري)..."
+                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+              />
             </div>
 
-            <input
-              type="text"
-              value={annTitle}
-              onChange={(e) => setAnnTitle(e.target.value)}
-              placeholder="عنوان التنبيه (مثال: تم فتح امتحانات مراجعة الميدتيرم!)"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-            />
-
-            <textarea
-              rows={2}
-              value={annMessage}
-              onChange={(e) => setAnnMessage(e.target.value)}
-              placeholder="تفاصيل إضافية (اختياري)..."
-              className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-            />
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="modal-actions flex flex-wrap items-center justify-between gap-2 pt-1">
               {announcement ? (
                 <button
                   type="button"
@@ -3150,7 +3147,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </ModalLayer>
       )}
     </div>
   );

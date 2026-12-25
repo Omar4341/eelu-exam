@@ -167,6 +167,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const desktopNavRef = useRef<HTMLElement | null>(null);
   const topChromeRef = useRef<HTMLDivElement | null>(null);
   const [topChromeHeight, setTopChromeHeight] = useState(77);
+  const menuHeight = `calc(100dvh - ${topChromeHeight + 24}px)`;
   const [navIndicator, setNavIndicator] = useState<{
     left: number;
     width: number;
@@ -534,8 +535,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   </button>
 
                   {notifOpen && (
-                    <div className="nav-dropdown-enter absolute top-full left-0 mt-3 w-[320px] max-w-[calc(100vw-24px)] origin-top-left rounded-2xl border border-[#c8dff2] bg-white/98 p-3 text-slate-800 shadow-[0_24px_48px_-14px_rgba(14,51,93,0.24)] backdrop-blur-xl dark:border-slate-700/80 dark:bg-[#0D1526]/98 dark:text-slate-100 dark:shadow-[0_24px_54px_-12px_rgba(0,0,0,0.75)]">
-                      <div className="mb-2.5 flex items-center justify-between border-b border-slate-200/80 pb-2.5 dark:border-slate-700/70">
+                    <div style={{ maxHeight: menuHeight }} className="nav-dropdown-enter min-h-0 overscroll-contain flex flex-col overflow-hidden absolute top-full left-0 mt-3 w-[320px] max-w-[calc(100vw-24px)] origin-top-left rounded-2xl border border-[#c8dff2] bg-white/98 p-3 text-slate-800 shadow-[0_24px_48px_-14px_rgba(14,51,93,0.24)] backdrop-blur-xl dark:border-slate-700/80 dark:bg-[#0D1526]/98 dark:text-slate-100 dark:shadow-[0_24px_54px_-12px_rgba(0,0,0,0.75)]">
+                      <div className="mb-2.5 flex shrink-0 items-center justify-between border-b border-slate-200/80 pb-2.5 dark:border-slate-700/70">
                         <div className="flex items-center gap-2">
                           <Bell className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
                           <span className="font-heading text-sm font-extrabold text-slate-900 dark:text-white">
@@ -560,7 +561,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                           </p>
                         </div>
                       ) : (
-                        <div className="tickets-scroll max-h-72 space-y-2 overflow-y-auto pl-0.5">
+                        <div className="tickets-scroll min-h-0 max-h-72 overscroll-contain space-y-2 overflow-y-auto pl-0.5">
                           {notifications.map((n) => (
                             <button
                               key={n.id}
@@ -652,7 +653,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   {profileMenuOpen && (
                     <div
                       role="menu"
-                      className="nav-dropdown-enter absolute left-0 mt-3 w-[272px] max-w-[calc(100vw-24px)] origin-top-left rounded-2xl border border-[#c8dff2] bg-white/98 p-2.5 text-slate-800 shadow-[0_24px_48px_-14px_rgba(14,51,93,0.24)] backdrop-blur-xl dark:border-slate-700/80 dark:bg-[#0D1526]/98 dark:text-slate-100 dark:shadow-[0_24px_54px_-12px_rgba(0,0,0,0.78)]"
+                      style={{ maxHeight: menuHeight }} className="nav-dropdown-enter min-h-0 overscroll-contain overflow-y-auto absolute left-0 mt-3 w-[272px] max-w-[calc(100vw-24px)] origin-top-left rounded-2xl border border-[#c8dff2] bg-white/98 p-2.5 text-slate-800 shadow-[0_24px_48px_-14px_rgba(14,51,93,0.24)] backdrop-blur-xl dark:border-slate-700/80 dark:bg-[#0D1526]/98 dark:text-slate-100 dark:shadow-[0_24px_54px_-12px_rgba(0,0,0,0.78)]"
                     >
                       {/* Top Primary Link: الرئيسية */}
                       <Link

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { ModalLayer } from '../components/ModalLayer';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -882,13 +882,11 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
         {/* Guest Locked Folder Sign-In Modal */}
         {lockedFolderPrompt &&
           typeof document !== 'undefined' &&
-          createPortal(
-            <div
+          (
+            <ModalLayer onDismiss={() => setLockedFolderPrompt(null)}
               dir="rtl"
               onClick={() => setLockedFolderPrompt(null)}
-              className="qmap-backdrop fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-[3px]"
-              role="dialog"
-              aria-modal="true"
+              className="qmap-backdrop z-[75] flex items-center justify-center bg-slate-950/65 p-3 sm:p-4 backdrop-blur-[3px]"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
@@ -903,19 +901,21 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                   <X className="h-4 w-4" />
                 </button>
 
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
-                  <Lock className="h-7 w-7" />
+                <div data-scroll-lock-allow className="modal-scroll py-1">
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
+                    <Lock className="h-7 w-7" />
+                  </div>
+
+                  <h3 className="mt-4 font-heading text-lg font-black text-slate-900 dark:text-white">
+                    مادة «{lockedFolderPrompt.title}» للمسجلين فقط
+                  </h3>
+                  <p className="mt-2 text-xs leading-relaxed font-semibold text-slate-500 dark:text-slate-400">
+                    سجّل دخولك أو أنشئ حساباً مجاناً على إتقان لفتح جميع مواد فرقتك وحل
+                    الامتحانات وحفظ درجاتك ومراجعتها في أي وقت.
+                  </p>
                 </div>
 
-                <h3 className="mt-4 font-heading text-lg font-black text-slate-900 dark:text-white">
-                  مادة «{lockedFolderPrompt.title}» للمسجلين فقط
-                </h3>
-                <p className="mt-2 text-xs leading-relaxed font-semibold text-slate-500 dark:text-slate-400">
-                  سجّل دخولك أو أنشئ حساباً مجاناً على إتقان لفتح جميع مواد فرقتك وحل
-                  الامتحانات وحفظ درجاتك ومراجعتها في أي وقت.
-                </p>
-
-                <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+                <div className="modal-actions mt-4 flex flex-col gap-2.5 sm:flex-row">
                   <Link
                     to="/login"
                     onClick={() => setLockedFolderPrompt(null)}
@@ -932,8 +932,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                   </Link>
                 </div>
               </div>
-            </div>,
-            document.body
+            </ModalLayer>
           )}
 
         {/* 4. Illustrated Bento Steps Section (Dashboard Mode Only) */}

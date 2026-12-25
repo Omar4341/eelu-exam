@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { ModalLayer } from '../components/ModalLayer';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -745,35 +746,35 @@ export const SubjectDetailPage: React.FC = () => {
 
       {/* Uploaded Image Resource Lightbox */}
       {previewImage && (
-        <div
+        <ModalLayer onDismiss={() => setPreviewImage(null)}
           onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4"
+          className="z-50 flex items-center justify-center bg-slate-950/85 p-3 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-4xl overflow-hidden rounded-3xl bg-slate-900 shadow-2xl"
           >
-            <div className="flex items-center justify-between px-5 py-3 text-white">
+            <div className="flex shrink-0 items-center justify-between px-5 py-3 text-white">
               <span className="truncate text-sm font-bold">{previewImage.title}</span>
               <div className="flex items-center gap-2">
                 <a
                   href={previewImage.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-lg bg-white/10 px-3 py-1 text-xs font-semibold hover:bg-white/20"
+                  className="touch-target rounded-lg bg-white/10 px-3 py-1 text-xs font-semibold hover:bg-white/20"
                 >
                   فتح في نافذة جديدة
                 </a>
                 <button
                   type="button"
                   onClick={() => setPreviewImage(null)}
-                  className="rounded-lg bg-white/10 px-3 py-1 text-xs font-semibold hover:bg-white/20"
+                  className="touch-target rounded-lg bg-white/10 px-3 py-1 text-xs font-semibold hover:bg-white/20"
                 >
                   إغلاق
                 </button>
               </div>
             </div>
-            <div className="flex max-h-[78vh] items-center justify-center bg-black p-4">
+            <div data-scroll-lock-allow className="modal-scroll flex items-start justify-center bg-black p-4">
               <img
                 src={previewImage.url}
                 alt={previewImage.title}
@@ -781,14 +782,14 @@ export const SubjectDetailPage: React.FC = () => {
               />
             </div>
           </div>
-        </div>
+        </ModalLayer>
       )}
 
       {/* Unlisted YouTube Video Modal */}
       {activeVideoUrl && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
+        <ModalLayer onDismiss={() => setActiveVideoUrl(null)} className="z-50 flex items-center justify-center bg-slate-950/75 p-3 sm:p-4">
           <div className="w-full max-w-3xl overflow-hidden rounded-3xl bg-slate-900 shadow-2xl">
-            <div className="flex items-center justify-between px-5 py-3 text-white">
+            <div className="flex shrink-0 items-center justify-between px-5 py-3 text-white">
               <span className="flex items-center gap-2 text-sm font-bold">
                 <Sparkles className="h-4 w-4 text-[#FFE866]" />
                 مشاهدة المحاضرة (YouTube غير مدرج)
@@ -796,12 +797,12 @@ export const SubjectDetailPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveVideoUrl(null)}
-                className="rounded-lg bg-white/10 px-3 py-1 text-xs font-semibold hover:bg-white/20"
+                className="touch-target rounded-lg bg-white/10 px-3 py-1 text-xs font-semibold hover:bg-white/20"
               >
                 إغلاق
               </button>
             </div>
-            <div className="aspect-video w-full bg-black">
+            <div data-scroll-lock-allow className="modal-scroll aspect-video w-full bg-black">
               <iframe
                 src={activeVideoUrl}
                 title="فيديو تعليمي"
@@ -812,7 +813,7 @@ export const SubjectDetailPage: React.FC = () => {
               />
             </div>
           </div>
-        </div>
+        </ModalLayer>
       )}
     </div>
   );

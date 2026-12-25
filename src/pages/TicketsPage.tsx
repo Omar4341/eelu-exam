@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { ModalLayer } from '../components/ModalLayer';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -234,23 +234,6 @@ export const TicketsPage: React.FC = () => {
     prevMsgCountRef.current = { ticketId, count: activeMessageCount };
   }, [selectedTicket?.id, activeMessageCount, scrollMessagesToBottom]);
 
-  // Lock page scroll & allow Esc to exit fullscreen chat mode
-  useEffect(() => {
-    if (!chatFullscreen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !lightboxUrl) {
-        setChatFullscreen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [chatFullscreen, lightboxUrl]);
-
   // Auto-resize reply textarea cleanly up to 112px
   useEffect(() => {
     const ta = replyTextareaRef.current;
@@ -476,7 +459,7 @@ export const TicketsPage: React.FC = () => {
           </div>
 
           {/* Scrollable Tickets List (Natural scroll on mobile, contained thin scrollbar on desktop) */}
-          <div className="tickets-scroll min-h-0 flex-1 space-y-2.5 p-3 lg:overflow-y-auto">
+          <div className="tickets-scroll min-h-0 flex-1 space-y-2.5 p-3 lg:overflow-y-auto lg:overscroll-contain">
             {filteredList.length === 0 ? (
               <div className="flex h-52 flex-col items-center justify-center px-4 text-center">
                 <MessageSquare className="h-9 w-9 text-slate-300 dark:text-slate-700" />
@@ -562,7 +545,7 @@ export const TicketsPage: React.FC = () => {
           dir="rtl"
           className={
             chatFullscreen
-              ? 'fixed inset-0 z-[60] flex h-dvh w-screen flex-col overflow-hidden bg-white dark:bg-[#0B1220]'
+              ? 'flex h-full w-full flex-col overflow-hidden bg-white dark:bg-[#0B1220]'
               : `flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-8 lg:h-[calc(100dvh-184px)] lg:min-h-[420px] lg:max-h-[780px] dark:border-slate-800 dark:bg-[#0E1627] ${
                   mobileShowChat ? 'flex h-[calc(100dvh-164px)] min-h-[420px]' : 'hidden lg:flex'
                 }`
@@ -716,7 +699,7 @@ export const TicketsPage: React.FC = () => {
                 <div
                   ref={messagesContainerRef}
                   onScroll={handleMessagesScroll}
-                  className="tickets-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6"
+                  data-scroll-lock-allow className="modal-scroll tickets-scroll space-y-5 px-4 py-5 sm:px-6"
                 >
                 {selectedTicket.messages.map((msg, idx) => {
                   const prevMsg = idx > 0 ? selectedTicket.messages[idx - 1] : null;
@@ -819,7 +802,7 @@ export const TicketsPage: React.FC = () => {
               </div>
 
               {/* Sticky Reply Box (Strictly contained inside rounded-2xl card via overflow-hidden) */}
-              <div className="shrink-0 border-t border-slate-200/80 bg-slate-50/80 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-[#111B2E]">
+              <div className="shrink-0 border-t border-slate-200/80 bg-slate-50 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-[#111B2E]">
                 {selectedTicket.status === 'closed' ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-500 dark:border-slate-800 dark:bg-[#0D1526] dark:text-slate-400">
                     <span className="inline-flex items-center gap-2">
@@ -900,7 +883,7 @@ export const TicketsPage: React.FC = () => {
                             }
                           }}
                           placeholder="اكتب ردك هنا..."
-                          className="tickets-scroll max-h-28 min-h-[38px] w-full resize-none overflow-y-auto bg-transparent py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white"
+                          className="tickets-scroll overscroll-contain max-h-28 min-h-[38px] w-full resize-none overflow-y-auto bg-transparent py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white"
                         />
                       </div>
 
@@ -934,7 +917,7 @@ export const TicketsPage: React.FC = () => {
           );
 
           return chatFullscreen && typeof document !== 'undefined'
-            ? createPortal(conversationSection, document.body)
+            ? <ModalLayer className="z-[60]" onDismiss={() => setChatFullscreen(false)}>{conversationSection}</ModalLayer>
             : conversationSection;
         })()}
       </div>
@@ -972,33 +955,34 @@ export const TicketsPage: React.FC = () => {
       {/* Image Lightbox Modal */}
       {lightboxUrl &&
         typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/85 p-4"
+        (
+          <ModalLayer onDismiss={() => setLightboxUrl(null)}
+            className="z-[70] flex items-center justify-center bg-slate-950/85 p-3 sm:p-4"
             onClick={() => setLightboxUrl(null)}
           >
-            <div className="relative max-h-[90vh] max-w-4xl">
+            <div className="items-center max-w-4xl">
               <button
                 type="button"
                 onClick={() => setLightboxUrl(null)}
                 aria-label="إغلاق المعاينة"
-                className="absolute -top-3 -left-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-900 shadow-lg"
+                className="mb-2 flex h-11 w-11 shrink-0 self-end items-center justify-center rounded-full bg-white text-slate-900 shadow-lg"
               >
                 <X className="h-5 w-5" />
               </button>
-              <img
-                src={lightboxUrl}
-                alt="معاينة المرفق"
-                className="max-h-[85vh] w-auto rounded-2xl object-contain"
-                onClick={(e) => e.stopPropagation()}
-              />
-              <div className="mt-2 flex items-center justify-center gap-1.5 text-xs text-slate-300">
+              <div data-scroll-lock-allow className="modal-scroll min-w-0">
+                <img
+                  src={lightboxUrl}
+                  alt="معاينة المرفق"
+                  className="max-h-[85vh] w-auto rounded-2xl object-contain"
+                  onClick={(e) => e.stopPropagation()}
+                />
+              </div>
+              <div className="mt-2 shrink-0 flex items-center justify-center gap-1.5 text-xs text-slate-300">
                 <ImageIcon className="h-3.5 w-3.5" />
                 <span>اضغط خارج الصورة للإغلاق</span>
               </div>
             </div>
-          </div>,
-          document.body
+          </ModalLayer>
         )}
     </div>
   );
