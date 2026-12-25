@@ -399,11 +399,11 @@ grant execute on function public.admin_list_users() to authenticated;
 revoke all on function public.start_attempt(uuid) from public, anon;
 grant execute on function public.start_attempt(uuid) to authenticated;
 
-revoke all on function public.save_attempt_answers(uuid, jsonb) from public, anon;
-grant execute on function public.save_attempt_answers(uuid, jsonb) to authenticated;
+revoke all on function public.save_attempt_answers(uuid, jsonb, integer) from public, anon;
+grant execute on function public.save_attempt_answers(uuid, jsonb, integer) to authenticated;
 
-revoke all on function public.submit_attempt(uuid, jsonb) from public, anon;
-grant execute on function public.submit_attempt(uuid, jsonb) to authenticated;
+revoke all on function public.submit_attempt(uuid, jsonb, integer) from public, anon;
+grant execute on function public.submit_attempt(uuid, jsonb, integer) to authenticated;
 
 revoke all on function public.grade_essay_answer(uuid, uuid, numeric, text, text) from public, anon;
 grant execute on function public.grade_essay_answer(uuid, uuid, numeric, text, text) to authenticated;

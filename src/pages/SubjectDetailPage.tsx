@@ -24,6 +24,7 @@ import {
 import { FolderCoverImage } from '../components/FolderCoverImage';
 import { useApp } from '../context/AppContext';
 import { getAttachmentObjectUrl } from '../lib/attachmentStore';
+import { safeHttpsUrl, safeMediaPreviewUrl, safeYouTubeEmbedUrl } from '../lib/safeUrl';
 import type { FolderResource } from '../types/domain';
 
 type ResourceFilterTab = 'all' | 'exam' | 'pdf' | 'video' | 'image' | 'link';
@@ -48,14 +49,19 @@ export const SubjectDetailPage: React.FC = () => {
     }
     if (!targetUrl) return;
     if (res.resourceType === 'video') {
-      setActiveVideoUrl(targetUrl);
+      const safeEmbed = safeYouTubeEmbedUrl(targetUrl);
+      if (safeEmbed) setActiveVideoUrl(safeEmbed);
       return;
     }
     if (res.resourceType === 'image') {
-      setPreviewImage({ title: res.title, url: targetUrl });
+      const safeImg = safeMediaPreviewUrl(targetUrl);
+      if (safeImg) setPreviewImage({ title: res.title, url: safeImg });
       return;
     }
-    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    const safeExternal = res.fileId ? safeMediaPreviewUrl(targetUrl) : safeHttpsUrl(targetUrl);
+    if (safeExternal) {
+      window.open(safeExternal, '_blank', 'noopener,noreferrer');
+    }
   };
 
   const folder = folders.find((f) => f.id === folderId);
@@ -708,12 +714,24 @@ export const SubjectDetailPage: React.FC = () => {
                 );
               }
 
+              const safeExternalHref = safeHttpsUrl(res.url);
+              if (!safeExternalHref) {
+                return (
+                  <div
+                    key={res.id}
+                    className="app-card touch-target flex w-full items-center rounded-2xl p-4 text-right opacity-60"
+                  >
+                    {content}
+                  </div>
+                );
+              }
+
               return (
                 <a
                   key={res.id}
-                  href={res.url}
+                  href={safeExternalHref}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="app-card app-card-hover touch-target flex w-full items-center rounded-2xl p-4 text-right"
                 >
                   {content}
@@ -740,7 +758,7 @@ export const SubjectDetailPage: React.FC = () => {
                 <a
                   href={previewImage.url}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="rounded-lg bg-white/10 px-3 py-1 text-xs font-semibold hover:bg-white/20"
                 >
                   فتح في نافذة جديدة
@@ -787,6 +805,8 @@ export const SubjectDetailPage: React.FC = () => {
                 src={activeVideoUrl}
                 title="فيديو تعليمي"
                 className="h-full w-full"
+                sandbox="allow-scripts allow-same-origin allow-presentation"
+                referrerPolicy="strict-origin-when-cross-origin"
                 allowFullScreen
               />
             </div>

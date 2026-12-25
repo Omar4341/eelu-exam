@@ -87,9 +87,11 @@ describe.skipIf(!hasStagingConfig)(
     let serviceClient: SupabaseClient;
     let anonClient: SupabaseClient;
     let studentAClient: SupabaseClient;
+    let studentBClient: SupabaseClient;
     let adminAal1Client: SupabaseClient;
 
     const createdUserIds: string[] = [];
+    const createdFolderIds: string[] = [];
     const createdRateLimitHashes: string[] = [];
     const runTag = `stgtest_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -98,6 +100,13 @@ describe.skipIf(!hasStagingConfig)(
     let studentBId = '';
     let adminAal1Id = '';
     let normalizedStagingUrl = '';
+
+    // Step 2 ephemeral exam fixtures (deleted automatically in afterAll)
+    let year1GuestExamId = '';
+    let year1McqQuestionId = '';
+    let year1EssayQuestionId = '';
+    let year2PrivateFolderId = '';
+    let year2PrivateExamId = '';
 
     beforeAll(async () => {
       // 1. Refuse to run unless target is proven to be Staging (never Production)
@@ -146,10 +155,14 @@ describe.skipIf(!hasStagingConfig)(
         .upsert({ user_id: adminAal1Id, role: 'admin' });
       if (promote.error) throw promote.error;
 
-      // Sign in as studentA and admin (aal1)
+      // Sign in as studentA, studentB, and admin (aal1)
       studentAClient = createClient(safe.normalizedUrl, stagingAnonKey, noPersist);
       const loginA = await studentAClient.auth.signInWithPassword({ email: emailA, password });
       if (loginA.error) throw loginA.error;
+
+      studentBClient = createClient(safe.normalizedUrl, stagingAnonKey, noPersist);
+      const loginB = await studentBClient.auth.signInWithPassword({ email: emailB, password });
+      if (loginB.error) throw loginB.error;
 
       adminAal1Client = createClient(safe.normalizedUrl, stagingAnonKey, noPersist);
       const loginAdmin = await adminAal1Client.auth.signInWithPassword({
@@ -157,10 +170,137 @@ describe.skipIf(!hasStagingConfig)(
         password,
       });
       if (loginAdmin.error) throw loginAdmin.error;
+
+      // Seed ephemeral Step 2 fixtures (Year 1 allow_guest=true exam + Year 2 private exam)
+      const f1 = await serviceClient
+        .from('folders')
+        .insert({
+          academic_year_id: 1,
+          title: `Test Folder Y1 ${runTag}`,
+          code: 'TST1',
+          allow_guest: true,
+        })
+        .select('id')
+        .single();
+      if (f1.error || !f1.data) throw f1.error;
+      createdFolderIds.push(f1.data.id);
+
+      const f2 = await serviceClient
+        .from('folders')
+        .insert({
+          academic_year_id: 2,
+          title: `Test Folder Y2 ${runTag}`,
+          code: 'TST2',
+          allow_guest: false,
+        })
+        .select('id')
+        .single();
+      if (f2.error || !f2.data) throw f2.error;
+      year2PrivateFolderId = f2.data.id;
+      createdFolderIds.push(f2.data.id);
+
+      const e1 = await serviceClient
+        .from('exams')
+        .insert({
+          folder_id: f1.data.id,
+          title: `Test Exam Y1 ${runTag}`,
+          total_points: 10,
+          equal_weight: true,
+          max_attempts: 2,
+          is_published: true,
+          allow_guest: true,
+          allow_instant_check: true,
+        })
+        .select('id')
+        .single();
+      if (e1.error || !e1.data) throw e1.error;
+      year1GuestExamId = e1.data.id;
+
+      const e2 = await serviceClient
+        .from('exams')
+        .insert({
+          folder_id: f2.data.id,
+          title: `Test Exam Y2 ${runTag}`,
+          total_points: 10,
+          equal_weight: true,
+          max_attempts: 1,
+          is_published: true,
+          allow_guest: false,
+        })
+        .select('id')
+        .single();
+      if (e2.error || !e2.data) throw e2.error;
+      year2PrivateExamId = e2.data.id;
+
+      // 2-pt MCQ + 8-pt Essay (tests 7.5/10 equal-weight & instant lock!)
+      const qMcq = await serviceClient
+        .from('questions')
+        .insert({
+          exam_id: year1GuestExamId,
+          question_type: 'single_choice',
+          prompt: `MCQ ${runTag}`,
+          options: [
+            { id: 'a', text: 'Wrong' },
+            { id: 'b', text: 'Right' },
+          ],
+          raw_points: 2,
+          sort_order: 1,
+        })
+        .select('id')
+        .single();
+      if (qMcq.error || !qMcq.data) throw qMcq.error;
+      year1McqQuestionId = qMcq.data.id;
+
+      const qEssay = await serviceClient
+        .from('questions')
+        .insert({
+          exam_id: year1GuestExamId,
+          question_type: 'essay',
+          prompt: `Essay ${runTag}`,
+          raw_points: 8,
+          sort_order: 2,
+        })
+        .select('id')
+        .single();
+      if (qEssay.error || !qEssay.data) throw qEssay.error;
+      year1EssayQuestionId = qEssay.data.id;
+
+      await serviceClient.from('question_keys').insert([
+        {
+          question_id: year1McqQuestionId,
+          correct_answer: 'b',
+          explanation: 'Because B is right',
+          grading_instructions: 'SECRET_RUBRIC_DO_NOT_LEAK',
+        },
+        {
+          question_id: year1EssayQuestionId,
+          correct_answer: null,
+          grading_instructions: 'SECRET_ESSAY_RUBRIC',
+        },
+      ]);
+
+      const ver1 = await serviceClient
+        .from('exam_versions')
+        .insert({
+          exam_id: year1GuestExamId,
+          version_number: 1,
+          question_ids: [year1McqQuestionId, year1EssayQuestionId],
+        })
+        .select('id')
+        .single();
+      if (ver1.error || !ver1.data) throw ver1.error;
+
+      await serviceClient
+        .from('exams')
+        .update({ current_version_id: ver1.data.id })
+        .eq('id', year1GuestExamId);
     }, 30000);
 
     afterAll(async () => {
       if (!serviceClient) return;
+      for (const fid of createdFolderIds) {
+        await serviceClient.from('folders').delete().eq('id', fid);
+      }
       for (const h of createdRateLimitHashes) {
         await serviceClient.from('rate_limit_buckets').delete().eq('key_hash', h);
       }
@@ -362,6 +502,129 @@ describe.skipIf(!hasStagingConfig)(
         });
         expect(directRes.error).not.toBeNull();
       }
+    });
+
+    it('Step 2 SQL/RLS: isolates academic years, isolates guests from private exams & question_keys, locks answers first on instant check, and protects cross-student attempts', async () => {
+      // Student A is currently Year 1 (from the previous year-change test); set Student B to Year 1 too
+      await studentBClient.rpc('change_my_academic_year', { p_year: 1 });
+
+      // 1. Cross-year refusal: Year 1 student CANNOT read Year 2 folder/exam or start Year 2 exam
+      const y2FolderRead = await studentAClient
+        .from('folders')
+        .select('id')
+        .eq('id', year2PrivateFolderId);
+      expect(y2FolderRead.data ?? []).toHaveLength(0);
+
+      const y2Start = await studentAClient.rpc('start_attempt', { p_exam_id: year2PrivateExamId });
+      expect(y2Start.error).not.toBeNull();
+
+      // 2. Guest isolation: anon sees allow_guest=true exam, gets 0 rows for private exam & 0 rows for question_keys
+      const anonPub = await anonClient.from('exams').select('id').eq('id', year1GuestExamId);
+      expect(anonPub.data ?? []).toHaveLength(1);
+
+      const anonPriv = await anonClient.from('exams').select('id').eq('id', year2PrivateExamId);
+      expect(anonPriv.data ?? []).toHaveLength(0);
+
+      const anonKeys = await anonClient.from('question_keys').select('*').limit(5);
+      expect(anonKeys.data ?? []).toHaveLength(0);
+
+      // 3. Student A starts Year 1 exam -> review keys MUST be refused while in_progress
+      const startA = await studentAClient.rpc('start_attempt', { p_exam_id: year1GuestExamId });
+      expect(startA.error).toBeNull();
+      const attemptAId = String((startA.data as { attempt_id?: string })?.attempt_id ?? '');
+      expect(attemptAId).toBeTruthy();
+
+      const earlyKeys = await studentAClient.rpc('get_attempt_review_keys', {
+        p_attempt_id: attemptAId,
+      });
+      expect(earlyKeys.error).not.toBeNull();
+
+      // 4. Instant correction LOCKS answer FIRST: Student A picks wrong answer 'a', then cannot overwrite with 'b'!
+      const lock1 = await studentAClient.rpc('lock_and_check_answer', {
+        p_attempt_id: attemptAId,
+        p_question_id: year1McqQuestionId,
+        p_payload: { type: 'single_choice', optionId: 'a' },
+        p_client_seq: 1,
+      });
+      expect(lock1.error).toBeNull();
+      const lock1Data = lock1.data as { locked?: boolean; feedback?: { isCorrect?: boolean } };
+      expect(lock1Data.locked).toBe(true);
+      expect(lock1Data.feedback?.isCorrect).toBe(false);
+
+      // Attempt to overwrite locked answer via save_attempt_answers AND lock_and_check_answer -> stays locked as 'a'!
+      await studentAClient.rpc('save_attempt_answers', {
+        p_attempt_id: attemptAId,
+        p_answers: { [year1McqQuestionId]: { type: 'single_choice', optionId: 'b' } },
+        p_client_seq: 2,
+      });
+      const lock2 = await studentAClient.rpc('lock_and_check_answer', {
+        p_attempt_id: attemptAId,
+        p_question_id: year1McqQuestionId,
+        p_payload: { type: 'single_choice', optionId: 'b' },
+        p_client_seq: 3,
+      });
+      const lock2Data = lock2.data as { already_locked?: boolean; feedback?: { isCorrect?: boolean } };
+      expect(lock2Data.already_locked).toBe(true);
+      expect(lock2Data.feedback?.isCorrect).toBe(false);
+
+      // 5. Cross-student refusal: Student B CANNOT save, lock, submit, or read Student A's attempt
+      const bSaveA = await studentBClient.rpc('save_attempt_answers', {
+        p_attempt_id: attemptAId,
+        p_answers: { [year1McqQuestionId]: { type: 'single_choice', optionId: 'b' } },
+        p_client_seq: 10,
+      });
+      expect(bSaveA.error).not.toBeNull();
+
+      const bSubmitA = await studentBClient.rpc('submit_attempt', {
+        p_attempt_id: attemptAId,
+        p_final_answers: {},
+        p_client_seq: 10,
+      });
+      expect(bSubmitA.error).not.toBeNull();
+
+      // 6. Idempotent double-submit + equal weight (5/10 for MCQ + pending essay) + post-submit review keys
+      const startB = await studentBClient.rpc('start_attempt', { p_exam_id: year1GuestExamId });
+      const attemptBId = String((startB.data as { attempt_id?: string })?.attempt_id ?? '');
+
+      const sub1 = await studentBClient.rpc('submit_attempt', {
+        p_attempt_id: attemptBId,
+        p_final_answers: {
+          [year1McqQuestionId]: { type: 'single_choice', optionId: 'b' },
+          [year1EssayQuestionId]: { type: 'essay', text: 'My essay answer' },
+        },
+        p_client_seq: 1,
+      });
+      expect(sub1.error).toBeNull();
+      const sub1Data = sub1.data as { score?: number; needs_manual_grading?: boolean; status?: string };
+      expect(sub1Data.score).toBe(5);
+      expect(sub1Data.needs_manual_grading).toBe(true);
+      expect(sub1Data.status).toBe('submitted');
+
+      // Double submit returns exact same result idempotently
+      const sub2 = await studentBClient.rpc('submit_attempt', {
+        p_attempt_id: attemptBId,
+        p_final_answers: {},
+        p_client_seq: 2,
+      });
+      expect(sub2.error).toBeNull();
+      expect((sub2.data as { score?: number })?.score).toBe(5);
+
+      // Post-submit review keys work for own finished attempt (and never leak grading_instructions)
+      const reviewKeys = await studentBClient.rpc('get_attempt_review_keys', {
+        p_attempt_id: attemptBId,
+      });
+      expect(reviewKeys.error).toBeNull();
+      expect(JSON.stringify(reviewKeys.data)).not.toContain('SECRET_RUBRIC_DO_NOT_LEAK');
+
+      // 7. Admin without MFA (aal1) is refused from grade_essay_answer
+      const aal1Grade = await adminAal1Client.rpc('grade_essay_answer', {
+        p_attempt_id: attemptBId,
+        p_question_id: year1EssayQuestionId,
+        p_manual_score: 4,
+        p_feedback: 'Half credit',
+        p_reason: 'Test',
+      });
+      expect(aal1Grade.error).not.toBeNull();
     });
   }
 );

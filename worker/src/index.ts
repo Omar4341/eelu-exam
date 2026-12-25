@@ -487,6 +487,171 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
         );
       }
 
+      // 7. Public Guest Single-Question Check (Rate-Limited + allow_guest=true ONLY, never exposes question_keys table)
+      const guestCheckMatch = /^\/api\/public\/exams\/([^/]+)\/check-answer$/.exec(pathname);
+      if (guestCheckMatch && request.method === 'POST') {
+        const examId = decodeURIComponent(guestCheckMatch[1]);
+        if (!UUID_RE.test(examId)) {
+          return jsonResponse({ ok: false, error: 'معرّف الاختبار غير صالح.' }, 400, request, env);
+        }
+
+        const cfIp = getTrustedCloudflareIp(request) ?? 'unknown';
+        const ipHash = await hashRateLimitKey('guest:check:ip', cfIp, pepper);
+        const rl = await rateLimiter.consume(ipHash, 40, 60);
+        if (rl.storageError) {
+          return jsonResponse({ ok: false, code: 'SERVICE_UNAVAILABLE', error: 'الخدمة غير متاحة مؤقتاً.' }, 503, request, env);
+        }
+        if (!rl.allowed) {
+          return jsonResponse(
+            { ok: false, code: 'RATE_LIMITED', error: 'محاولات كثيرة جداً في وضع الزائر. يرجى الانتظار قليلاً.' },
+            429,
+            request,
+            env,
+            { 'Retry-After': String(rl.retryAfterSec) }
+          );
+        }
+
+        let body: { questionId?: string; payload?: Record<string, unknown> };
+        try {
+          body = (await request.json()) as { questionId?: string; payload?: Record<string, unknown> };
+        } catch {
+          return jsonResponse({ ok: false, error: 'بيانات الطلب غير صالحة.' }, 400, request, env);
+        }
+
+        const questionId = String(body.questionId ?? '').trim();
+        if (!UUID_RE.test(questionId) || !body.payload || typeof body.payload !== 'object') {
+          return jsonResponse({ ok: false, error: 'بيانات السؤال أو الإجابة غير صالحة.' }, 400, request, env);
+        }
+
+        const supabaseBase = normalizeExactOrigin(env.SUPABASE_URL);
+        if (!supabaseBase || !env.SUPABASE_SERVICE_ROLE_KEY) {
+          return jsonResponse({ ok: false, error: 'إعدادات الخادم غير مكتملة.' }, 500, request, env);
+        }
+
+        const authHeaders = {
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+        };
+
+        // Verify exam is published AND allow_guest=true AND its folder is active + allow_guest=true
+        const examRes = await fetchFn(
+          `${supabaseBase}/rest/v1/exams?id=eq.${encodeURIComponent(examId)}&select=id,is_published,allow_guest,allow_instant_check,folder_id&limit=1`,
+          { method: 'GET', headers: authHeaders }
+        );
+        if (!examRes.ok) {
+          return jsonResponse({ ok: false, error: 'تعذر التحقق من الاختبار.' }, 502, request, env);
+        }
+        const examRows = (await examRes.json()) as Array<{
+          id: string;
+          is_published: boolean;
+          allow_guest: boolean;
+          allow_instant_check?: boolean;
+          folder_id: string;
+        }>;
+        const exam = examRows[0];
+        if (!exam || !exam.is_published || !exam.allow_guest) {
+          return jsonResponse(
+            { ok: false, code: 'FORBIDDEN', error: 'هذا الاختبار غير متاح في وضع الزائر.' },
+            403,
+            request,
+            env
+          );
+        }
+
+        const folderRes = await fetchFn(
+          `${supabaseBase}/rest/v1/folders?id=eq.${encodeURIComponent(exam.folder_id)}&select=id,is_archived,allow_guest&limit=1`,
+          { method: 'GET', headers: authHeaders }
+        );
+        const folderRows = folderRes.ok
+          ? ((await folderRes.json()) as Array<{ is_archived: boolean; allow_guest: boolean }>)
+          : [];
+        if (!folderRows[0] || folderRows[0].is_archived || !folderRows[0].allow_guest) {
+          return jsonResponse(
+            { ok: false, code: 'FORBIDDEN', error: 'مجلد هذا الاختبار غير متاح في وضع الزائر.' },
+            403,
+            request,
+            env
+          );
+        }
+
+        // Verify question belongs to this exact exam and is objective (not archived, not essay)
+        const qRes = await fetchFn(
+          `${supabaseBase}/rest/v1/questions?id=eq.${encodeURIComponent(questionId)}&exam_id=eq.${encodeURIComponent(examId)}&archived_at=is.null&select=id,question_type&limit=1`,
+          { method: 'GET', headers: authHeaders }
+        );
+        const qRows = qRes.ok
+          ? ((await qRes.json()) as Array<{ id: string; question_type: string }>)
+          : [];
+        const q = qRows[0];
+        if (!q || q.question_type === 'essay') {
+          return jsonResponse({ ok: false, error: 'السؤال غير متاح للتحقق التلقائي.' }, 404, request, env);
+        }
+
+        const keyRes = await fetchFn(
+          `${supabaseBase}/rest/v1/question_keys?question_id=eq.${encodeURIComponent(questionId)}&select=correct_answer,accepted_answers,explanation&limit=1`,
+          { method: 'GET', headers: authHeaders }
+        );
+        const keyRows = keyRes.ok
+          ? ((await keyRes.json()) as Array<{
+              correct_answer: unknown;
+              accepted_answers?: string[] | null;
+              explanation?: string | null;
+            }>)
+          : [];
+        const key = keyRows[0];
+        if (!key) {
+          return jsonResponse({ ok: false, error: 'مفتاح التصحيح غير متاح.' }, 404, request, env);
+        }
+
+        const payload = body.payload;
+        let isCorrect = false;
+        if (q.question_type === 'single_choice') {
+          isCorrect =
+            typeof payload.optionId === 'string' &&
+            payload.optionId.length > 0 &&
+            payload.optionId === key.correct_answer;
+        } else if (q.question_type === 'true_false') {
+          isCorrect = typeof payload.value === 'boolean' && payload.value === key.correct_answer;
+        } else if (q.question_type === 'fill_blank') {
+          const normInput = String(payload.text ?? '').trim().toLowerCase();
+          const accepted = [
+            ...(typeof key.correct_answer === 'string' ? [key.correct_answer] : []),
+            ...(Array.isArray(key.accepted_answers) ? key.accepted_answers : []),
+          ].map((s) => String(s).trim().toLowerCase());
+          isCorrect = normInput.length > 0 && accepted.includes(normInput);
+        } else if (q.question_type === 'multiple_choice') {
+          const got = Array.isArray(payload.optionIds)
+            ? [...new Set(payload.optionIds.map(String))].sort()
+            : [];
+          const exp = Array.isArray(key.correct_answer)
+            ? [...new Set(key.correct_answer.map(String))].sort()
+            : [];
+          isCorrect = got.length === exp.length && got.every((v, i) => v === exp[i]);
+        } else if (q.question_type === 'matching') {
+          const gotPairs = (payload.pairs ?? {}) as Record<string, string>;
+          const expPairs = (key.correct_answer ?? {}) as Record<string, string>;
+          const keys = Object.keys(expPairs);
+          isCorrect =
+            keys.length > 0 &&
+            keys.length === Object.keys(gotPairs).length &&
+            keys.every((k) => gotPairs[k] === expPairs[k]);
+        }
+
+        return jsonResponse(
+          {
+            ok: true,
+            feedback: {
+              isCorrect,
+              correctAnswer: key.correct_answer,
+              explanation: key.explanation ?? undefined,
+            },
+          },
+          200,
+          request,
+          env
+        );
+      }
+
       // NO general /api/send-email endpoint exists
       return jsonResponse({ ok: false, error: 'Not Found' }, 404, request, env);
     },

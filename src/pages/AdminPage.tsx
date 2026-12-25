@@ -43,6 +43,7 @@ import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/seedData';
 import { getAttachmentObjectUrl, saveResourceFile } from '../lib/attachmentStore';
 import { isAllowedImageUpload } from '../lib/grading';
+import { safeHttpsUrl, safeMediaPreviewUrl } from '../lib/safeUrl';
 import type { Folder, FolderResource, ResourceType, UserRole } from '../types/domain';
 
 type AdminTab = 'overview' | 'folders' | 'tests' | 'grading' | 'users' | 'soc';
@@ -452,13 +453,15 @@ export const AdminPage: React.FC = () => {
   const handleOpenAdminResource = async (res: FolderResource) => {
     if (res.fileId) {
       const objUrl = await getAttachmentObjectUrl(res.fileId);
-      if (objUrl) {
-        window.open(objUrl, '_blank', 'noopener,noreferrer');
+      const safeObj = safeMediaPreviewUrl(objUrl);
+      if (safeObj) {
+        window.open(safeObj, '_blank', 'noopener,noreferrer');
       }
       return;
     }
-    if (res.url) {
-      window.open(res.url, '_blank', 'noopener,noreferrer');
+    const safeUrl = safeHttpsUrl(res.url);
+    if (safeUrl) {
+      window.open(safeUrl, '_blank', 'noopener,noreferrer');
     }
   };
 

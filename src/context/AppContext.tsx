@@ -32,6 +32,8 @@ import {
   type TicketListItem,
 } from '../services/ticketService';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { safeHttpsUrl, safeYouTubeEmbedUrl } from '../lib/safeUrl';
+import { examService } from '../services/examService';
 import { socService } from '../services/socService';
 import type { SocEventAction } from '../types/soc';
 import type {
@@ -96,17 +98,34 @@ function createSeedState(): PersistedState {
   };
 }
 
+function createEmptyProductionState(): PersistedState {
+  return {
+    currentUserId: null,
+    darkMode: false,
+    announcement: null,
+    users: [],
+    folders: [],
+    resources: [],
+    exams: [],
+    versions: [],
+    questions: [],
+    questionKeys: {},
+    attempts: [],
+    tickets: [],
+    notifications: [],
+    revisions: [],
+    auditLogs: [],
+  };
+}
+
 function loadInitialState(): { state: PersistedState; migrationWarning: string | null } {
   const migration = migrateTicketsOnce();
   const migrationWarning = !migration.ok ? (migration.error ?? null) : null;
 
+  // On Staging & Production (Supabase configured), NEVER load SEED_KEYS or mock seedData
   if (isSupabaseConfigured) {
     return {
-      state: {
-        ...createSeedState(),
-        currentUserId: null,
-        users: [],
-      },
+      state: createEmptyProductionState(),
       migrationWarning,
     };
   }
@@ -319,7 +338,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ) => {
       if (!active) return;
       if (!authUser) {
-        commitState((prev) => ({ ...prev, currentUserId: null }));
+        const guestCatalog = await examService.fetchCatalogAndAttempts({
+          isAuthenticated: false,
+          isVerifiedAdmin: false,
+        });
+        if (!active) return;
+        commitState((prev) => ({
+          ...prev,
+          currentUserId: null,
+          folders: guestCatalog?.folders ?? prev.folders,
+          resources: guestCatalog?.resources ?? prev.resources,
+          exams: guestCatalog?.exams ?? prev.exams,
+          versions: guestCatalog?.versions ?? prev.versions,
+          questions: guestCatalog?.questions ?? prev.questions,
+          questionKeys: {},
+        }));
         setAuthLoading(false);
         return;
       }
@@ -355,9 +388,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
 
         let adminUsersList: UserProfile[] | null = null;
+        let isVerifiedAdmin = false;
         if (role === 'admin') {
           const listRes = await client.rpc('admin_list_users');
           if (!listRes.error && Array.isArray(listRes.data)) {
+            isVerifiedAdmin = true;
             adminUsersList = listRes.data.map((row: Record<string, unknown>) => ({
               userId: String(row.user_id),
               fullName: String(row.full_name ?? ''),
@@ -371,6 +406,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
+        const remoteCatalog = await examService.fetchCatalogAndAttempts({
+          isAuthenticated: true,
+          isVerifiedAdmin,
+        });
+
         if (!active) return;
         commitState((prev) => {
           const baseUsers = adminUsersList ?? prev.users.filter((u) => u.userId !== profile.userId);
@@ -381,6 +421,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...prev,
             currentUserId: profile.userId,
             users: mergedUsers,
+            ...(remoteCatalog
+              ? {
+                  folders: remoteCatalog.folders,
+                  resources: remoteCatalog.resources,
+                  exams: remoteCatalog.exams,
+                  versions: remoteCatalog.versions,
+                  questions: remoteCatalog.questions,
+                  attempts: remoteCatalog.attempts,
+                  // NEVER hydrate questionKeys for non-admin sessions
+                  questionKeys: isVerifiedAdmin ? (remoteCatalog.adminQuestionKeys ?? {}) : {},
+                }
+              : {}),
           };
         });
       } finally {
@@ -887,6 +939,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         metadata: { exam_id: exam.id, attempt_id: newAttempt.id, guest: isGuestActor },
       });
 
+      if (isSupabaseConfigured && !isGuestActor) {
+        void examService.startAttemptRemote(exam.id).then((res) => {
+          if (!res || res.error || !res.data) return;
+          const d = res.data as Record<string, unknown>;
+          const remoteId = String(d.attempt_id ?? '');
+          if (!remoteId) return;
+          commitState((prev) => ({
+            ...prev,
+            attempts: prev.attempts.map((a) =>
+              a.id === newAttempt.id
+                ? {
+                    ...a,
+                    id: remoteId,
+                    examVersionId: String(d.exam_version_id ?? a.examVersionId),
+                    startedAt: String(d.started_at ?? a.startedAt),
+                    endsAt: typeof d.ends_at === 'string' ? d.ends_at : null,
+                    questionOrder: Array.isArray(d.question_order)
+                      ? d.question_order.map(String)
+                      : a.questionOrder,
+                  }
+                : a
+            ),
+          }));
+        });
+      }
+
       return { attempt: newAttempt };
     },
     [commitState]
@@ -930,6 +1008,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
         }),
       }));
+
+      if (isSupabaseConfigured && actor) {
+        const remotePayload: Record<string, AnswerPayload> = {};
+        let maxSeq = 0;
+        for (const [qId, item] of Object.entries(incoming)) {
+          if (!target.answers[qId]?.locked) {
+            remotePayload[qId] = item.payload;
+            if (item.clientSeq > maxSeq) maxSeq = item.clientSeq;
+          }
+        }
+        if (Object.keys(remotePayload).length > 0) {
+          void examService.saveAnswersRemote(attemptId, remotePayload, maxSeq);
+        }
+      }
 
       return { ok: true, serverNow };
     },
@@ -985,6 +1077,81 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clientSeq,
         updatedAt: serverNow,
       };
+
+      // On Staging/Production (Supabase configured), question_keys are NEVER in the browser:
+      // Lock FIRST on server (`lock_and_check_answer` RPC for students, rate-limited Worker for guests)
+      if (isSupabaseConfigured) {
+        commitState((prev) => ({
+          ...prev,
+          attempts: prev.attempts.map((a) =>
+            a.id === attemptId
+              ? {
+                  ...a,
+                  lastSyncedAt: serverNow,
+                  answers: {
+                    ...a.answers,
+                    [questionId]: {
+                      ...tempAnswer,
+                      locked: true,
+                    },
+                  },
+                }
+              : a
+          ),
+        }));
+
+        if (actor) {
+          void examService
+            .lockAndCheckAnswerRemote(attemptId, questionId, payload, clientSeq)
+            .then((res) => {
+              const fb = (res?.data as { feedback?: InstantCheckFeedback } | null)?.feedback;
+              if (!fb) return;
+              commitState((prev) => ({
+                ...prev,
+                attempts: prev.attempts.map((a) =>
+                  a.id === attemptId && a.answers[questionId]
+                    ? {
+                        ...a,
+                        answers: {
+                          ...a.answers,
+                          [questionId]: {
+                            ...a.answers[questionId],
+                            locked: true,
+                            instantFeedback: fb,
+                          },
+                        },
+                      }
+                    : a
+                ),
+              }));
+            });
+        } else {
+          void examService.checkGuestAnswerRemote(target.examId, questionId, payload).then((res) => {
+            if (!res.ok || !res.feedback) return;
+            commitState((prev) => ({
+              ...prev,
+              attempts: prev.attempts.map((a) =>
+                a.id === attemptId && a.answers[questionId]
+                  ? {
+                      ...a,
+                      answers: {
+                        ...a.answers,
+                        [questionId]: {
+                          ...a.answers[questionId],
+                          locked: true,
+                          instantFeedback: res.feedback,
+                        },
+                      },
+                    }
+                  : a
+              ),
+            }));
+          });
+        }
+
+        return { ok: true, locked: true };
+      }
+
       const rawEarned = autoGradeQuestionRaw(question, key, tempAnswer) ?? 0;
       const isCorrect = rawEarned >= question.rawPoints;
       const feedback: InstantCheckFeedback = {
@@ -1074,6 +1241,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }`
               ),
       }));
+
+      if (isSupabaseConfigured && target.userId !== GUEST_USER_ID) {
+        const finalPayloadMap: Record<string, AnswerPayload> = {};
+        let maxSeq = 0;
+        for (const [qId, ans] of Object.entries(mergedAnswers)) {
+          if (!ans.locked) {
+            finalPayloadMap[qId] = ans.payload;
+            if (ans.clientSeq > maxSeq) maxSeq = ans.clientSeq;
+          }
+        }
+        void examService.submitAttemptRemote(attemptId, finalPayloadMap, maxSeq).then(async (res) => {
+          if (!res || res.error || !res.data) return;
+          const d = res.data as Record<string, unknown>;
+          const reviewKeys = await examService.fetchAttemptReviewKeysRemote(attemptId);
+          commitState((prev) => ({
+            ...prev,
+            questionKeys: { ...prev.questionKeys, ...reviewKeys },
+            attempts: prev.attempts.map((a) =>
+              a.id === attemptId
+                ? {
+                    ...a,
+                    status: (d.status as Attempt['status']) ?? a.status,
+                    score: typeof d.score === 'number' ? d.score : a.score,
+                    maxScore: typeof d.max_score === 'number' ? d.max_score : a.maxScore,
+                    needsManualGrading: Boolean(d.needs_manual_grading),
+                    submittedAt: typeof d.submitted_at === 'string' ? d.submitted_at : a.submittedAt,
+                  }
+                : a
+            ),
+          }));
+        });
+      }
 
       return { attempt: submittedAttempt };
     },
@@ -1247,10 +1446,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addFolderResource = useCallback(
     (res: Omit<FolderResource, 'id'>) => {
       if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      // Enforce strict URL allowlist (Audit H5) on all non-file resource URLs
+      let sanitizedUrl = res.url;
+      if (!res.fileId && res.url.trim()) {
+        const checked =
+          res.resourceType === 'video' ? safeYouTubeEmbedUrl(res.url) : safeHttpsUrl(res.url);
+        if (!checked) return;
+        sanitizedUrl = checked;
+      }
       const id = `res-${Date.now()}`;
       commitState((prev) => ({
         ...prev,
-        resources: [{ ...res, id }, ...prev.resources],
+        resources: [{ ...res, url: sanitizedUrl, id }, ...prev.resources],
         auditLogs: appendAudit(prev, 'RESOURCE_ADDED', 'resource', id, `إضافة مورد (${res.resourceType}): ${res.title}`),
       }));
     },
