@@ -18,6 +18,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   User,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -128,8 +129,12 @@ export const AdminSocTab: React.FC = () => {
   const [addBanOpen, setAddBanOpen] = useState(false);
   const [unbanTarget, setUnbanTarget] = useState<SocBan | null>(null);
 
-  // Rules gear modal & toast notice
+  // Rules gear modal, clear-SOC modal & toast notice
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
+  const [clearModalOpen, setClearModalOpen] = useState(false);
+  const [clearScope, setClearScope] = useState<'events_and_alerts' | 'all'>('events_and_alerts');
+  const [clearingSoc, setClearingSoc] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const actor: SocActor = useMemo(
@@ -282,6 +287,26 @@ export const AdminSocTab: React.FC = () => {
     await refreshAll();
   };
 
+  const handleConfirmClearSoc = async () => {
+    setClearingSoc(true);
+    setClearError(null);
+    const res = await socService.clearRecords(clearScope);
+    setClearingSoc(false);
+    if (!res.ok) {
+      setClearError(res.error ?? 'تعذر مسح سجلات مركز العمليات.');
+      return;
+    }
+    setActiveAlertId(null);
+    setClearModalOpen(false);
+    await refreshAll();
+    const d = res.data;
+    showNotice(
+      clearScope === 'all'
+        ? `تم مسح بيانات SOC بالكامل (${d?.deleted_events ?? 0} حدث، ${d?.deleted_alerts ?? 0} تنبيه، ${d?.deleted_bans ?? 0} حظر).`
+        : `تم مسح السجل والتنبيهات (${d?.deleted_events ?? 0} حدث و${d?.deleted_alerts ?? 0} تنبيه) مع الإبقاء على الحظر النشط.`
+    );
+  };
+
   const tabs: Array<{
     id: SocTab;
     label: string;
@@ -316,7 +341,7 @@ export const AdminSocTab: React.FC = () => {
             </div>
           </div>
 
-          {/* Right Controls: Refresh + Gear Rules Button */}
+          {/* Right Controls: Refresh + Clear SOC + Gear Rules Button */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -326,6 +351,22 @@ export const AdminSocTab: React.FC = () => {
               className="touch-target flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              disabled={stats.total_events === 0 && alerts.length === 0 && bans.length === 0}
+              onClick={() => {
+                setClearScope('events_and_alerts');
+                setClearError(null);
+                setClearModalOpen(true);
+              }}
+              title="مسح سجلات وتنبيهات SOC"
+              aria-label="مسح سجلات وتنبيهات SOC"
+              className="touch-target inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 text-xs font-extrabold text-rose-700 transition hover:bg-rose-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-45 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span className="hidden sm:inline">مسح السجل</span>
             </button>
 
             <button
@@ -1080,6 +1121,118 @@ export const AdminSocTab: React.FC = () => {
         onClose={() => setUnbanTarget(null)}
         onConfirm={handleRevokeBan}
       />
+
+      {clearModalOpen && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+          onClick={() => !clearingSoc && setClearModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-[#131C2E]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                  مسح سجلات مركز العمليات (SOC)
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed font-semibold text-slate-500 dark:text-slate-400">
+                  هذا الإجراء نهائي ولا يمكن التراجع عنه، وسيتم توثيق عملية المسح في سجل التدقيق الإداري.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-center dark:border-slate-700/80 dark:bg-slate-900/60">
+              <div>
+                <div className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                  {stats.total_events}
+                </div>
+                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">الأحداث</div>
+              </div>
+              <div>
+                <div className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                  {alerts.length}
+                </div>
+                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">التنبيهات</div>
+              </div>
+              <div>
+                <div className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                  {bans.length}
+                </div>
+                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">سجل الحظر</div>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-2">
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-slate-200 p-3 transition hover:border-[#0080FF] dark:border-slate-700 dark:hover:border-sky-400">
+                <input
+                  type="radio"
+                  name="soc-clear-scope"
+                  checked={clearScope === 'events_and_alerts'}
+                  onChange={() => setClearScope('events_and_alerts')}
+                  className="mt-1 accent-[#0080FF]"
+                />
+                <div>
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                    مسح الأحداث والتنبيهات فقط (موصى به)
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    يمسح السجل والتنبيهات بالكامل مع الإبقاء على الحظر النشط وقواعد الكشف.
+                  </div>
+                </div>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-rose-200/80 bg-rose-50/40 p-3 transition hover:border-rose-400 dark:border-rose-900/50 dark:bg-rose-950/20">
+                <input
+                  type="radio"
+                  name="soc-clear-scope"
+                  checked={clearScope === 'all'}
+                  onChange={() => setClearScope('all')}
+                  className="mt-1 accent-rose-600"
+                />
+                <div>
+                  <div className="text-xs font-extrabold text-rose-800 dark:text-rose-200">
+                    مسح شامل (الأحداث + التنبيهات + سجل الحظر)
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-semibold text-rose-700/80 dark:text-rose-300/80">
+                    يمسح كل بيانات SOC بما فيها الحظر النشط مع الإبقاء على قواعد الكشف فقط.
+                  </div>
+                </div>
+              </label>
+            </div>
+
+            {clearError && (
+              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                {clearError}
+              </div>
+            )}
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={clearingSoc}
+                onClick={() => setClearModalOpen(false)}
+                className="touch-target cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-extrabold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={clearingSoc}
+                onClick={() => void handleConfirmClearSoc()}
+                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold text-white transition hover:bg-rose-700 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{clearingSoc ? 'جاري المسح...' : 'تأكيد المسح النهائي'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

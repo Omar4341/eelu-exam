@@ -199,4 +199,37 @@ describe('socService (clean async data layer — zero demo data)', () => {
     const exportEvents = await socService.listEvents({ action: 'data_export' });
     expect(exportEvents.total).toBeGreaterThanOrEqual(1);
   });
+
+  it('clears events and alerts while keeping bans on events_and_alerts scope, and clears all on all scope', async () => {
+    await socService.recordEvent({
+      user_id: 'stu-1',
+      actor_name: 'طالب',
+      action: 'login_failure',
+      result: 'failure',
+      summary: 'حدث تجريبي',
+    });
+    await socService.createBan(
+      {
+        target_type: 'ip',
+        target_ip: '198.51.100.77',
+        reason: 'اختبار حظر',
+        is_permanent: false,
+        duration_hours: 12,
+      },
+      ADMIN_ACTOR
+    );
+
+    const partial = await socService.clearRecords('events_and_alerts');
+    expect(partial.ok).toBe(true);
+    expect(partial.data?.deleted_events).toBeGreaterThanOrEqual(2);
+    expect(partial.data?.deleted_bans).toBe(0);
+    expect((await socService.getOverviewStats()).total_events).toBe(0);
+    expect((await socService.listBans()).length).toBe(1);
+
+    const full = await socService.clearRecords('all');
+    expect(full.ok).toBe(true);
+    expect(full.data?.deleted_bans).toBe(1);
+    expect((await socService.listBans()).length).toBe(0);
+    expect((await socService.listRules()).length).toBe(5);
+  });
 });

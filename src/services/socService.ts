@@ -1034,4 +1034,63 @@ export const socService = {
 
     return '\uFEFF' + lines.join('\n');
   },
+
+  async clearRecords(
+    scope: 'events_and_alerts' | 'all' = 'events_and_alerts'
+  ): Promise<
+    SocActionResult<{
+      deleted_events: number;
+      deleted_alerts: number;
+      deleted_bans: number;
+    }>
+  > {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.rpc('soc_clear_records', {
+        p_scope: scope,
+      });
+      if (error) {
+        return { ok: false, error: mapSocRpcError(error.message) };
+      }
+      const res = (data ?? {}) as {
+        deleted_events?: number;
+        deleted_alerts?: number;
+        deleted_bans?: number;
+        unbanned_user_ids?: string[];
+      };
+      if (scope === 'all' && Array.isArray(res.unbanned_user_ids)) {
+        for (const uid of res.unbanned_user_ids) {
+          if (typeof uid === 'string' && uid) {
+            void syncAuthBanWithWorker(uid, 'none');
+          }
+        }
+      }
+      return {
+        ok: true,
+        data: {
+          deleted_events: Number(res.deleted_events ?? 0),
+          deleted_alerts: Number(res.deleted_alerts ?? 0),
+          deleted_bans: Number(res.deleted_bans ?? 0),
+        },
+      };
+    }
+
+    const store = readStore();
+    const deleted_events = store.soc_events.length;
+    const deleted_alerts = store.soc_alerts.length;
+    const deleted_bans = scope === 'all' ? store.soc_bans.length : 0;
+
+    const saved = writeStore({
+      ...store,
+      soc_events: [],
+      soc_alerts: [],
+      soc_bans: scope === 'all' ? [] : store.soc_bans,
+    });
+    if (!saved.ok) {
+      return { ok: false, error: saved.error };
+    }
+    return {
+      ok: true,
+      data: { deleted_events, deleted_alerts, deleted_bans },
+    };
+  },
 };

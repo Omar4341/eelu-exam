@@ -242,3 +242,33 @@ it('validates answer payload shapes/options (I4) and prevents post-submit overwr
     locked: true,
   });
 });
+
+it('restricts soc_clear_records to verified aal2 admins, preserves rules, and logs SOC_CLEARED in audit_logs', async () => {
+  // Seed a SOC event via terminate_attempt
+  await append(v1, v2, [choice]);
+  const id = await start();
+  await asUser(admin);
+  await rpc('terminate_attempt($1)', [id]);
+  expect((await db.query('select id from public.soc_events')).rows.length).toBeGreaterThan(0);
+
+  // Student MUST be refused
+  await asUser(student);
+  await db.exec('savepoint stu_clear');
+  await expect(rpc('soc_clear_records($1)', ['events_and_alerts'])).rejects.toThrow(/MFA \(aal2\) required/);
+  await db.exec('rollback to savepoint stu_clear');
+
+  // Admin WITHOUT MFA (aal1) MUST be refused
+  await db.query("select set_config('fixture.user_id', $1, true), set_config('fixture.aal', 'aal1', true)", [admin]);
+  await db.exec('savepoint aal1_clear');
+  await expect(rpc('soc_clear_records($1)', ['events_and_alerts'])).rejects.toThrow(/MFA \(aal2\) required/);
+  await db.exec('rollback to savepoint aal1_clear');
+
+  // Verified admin (aal2) succeeds, clears soc_events/soc_alerts, keeps soc_rules, and records SOC_CLEARED audit log
+  await asUser(admin);
+  const cleared = await rpc('soc_clear_records($1)', ['events_and_alerts']);
+  expect(cleared).toMatchObject({ ok: true, scope: 'events_and_alerts' });
+  expect(Number(cleared.deleted_events)).toBeGreaterThan(0);
+  expect((await db.query('select id from public.soc_events')).rows).toHaveLength(0);
+  expect((await db.query('select rule_key from public.soc_rules')).rows).toHaveLength(5);
+  expect((await db.query("select action from public.audit_logs where action = 'SOC_CLEARED'")).rows).toHaveLength(1);
+});
