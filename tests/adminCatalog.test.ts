@@ -15,7 +15,7 @@ const item = {
 } as const;
 const addOne = (actions: AdminCatalogActions) => actions.addQuestionWithKey({ ...item.question, examId: 'e1' }, item.key);
 
-function setup(write: (() => Promise<{ ok: boolean; error?: string }>) | null) {
+function setup(write: (() => Promise<{ ok: boolean; error?: string; conflict?: boolean }>) | null) {
   const remote = write && {
     createFolderRemote: vi.fn(write), createExamRemote: vi.fn(write), addQuestionsWithKeysRemote: vi.fn(write),
   };
@@ -97,7 +97,7 @@ describe('Admin catalog save confirmation', () => {
     expect(state.versions[0]).toMatchObject({ versionNumber: 3, questionIds: ids });
     expect(state.exams[0].currentVersionId).toBe(state.versions[0].id);
     expect(remote!.addQuestionsWithKeysRemote).toHaveBeenLastCalledWith(
-      state.questions.slice(1), ids.slice(1).map(id => state.questionKeys[id]), state.versions[0], 'admin'
+      state.questions.slice(1), ids.slice(1).map(id => state.questionKeys[id]), state.versions[0], 'admin', state.versions[1].id
     );
     expect(audit).toEqual(['QUESTION_ADDED', 'QUESTIONS_IMPORTED']);
   });
@@ -141,5 +141,31 @@ describe('Admin catalog save confirmation', () => {
       }
       expect(audit).toEqual(['FOLDER_CREATED', 'EXAM_CREATED']);
     }
+  });
+
+  it('surfaces a dedicated conflict message on PT409 version conflicts without mutating local state', async () => {
+    const { state, actions, audit } = setup(async () => ({ ok: false, conflict: true, error: 'Exam version changed' }));
+    const before = structuredClone(state);
+    const res = await addOne(actions);
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error).toContain('جلسة أو جهاز آخر');
+    }
+    expect(state).toEqual(before);
+    expect(audit).toEqual([]);
+  });
+
+  it('reuses the same exam and version IDs when retrying exam creation after a dropped reply', async () => {
+    const { actions, remote } = setup(async () => ({ ok: false, error: 'network dropped' }));
+    const first = await actions.createExam(exam);
+    expect(first.ok).toBe(false);
+    remote!.createExamRemote.mockResolvedValueOnce({ ok: true });
+    const retry = await actions.createExam(exam);
+    expect(retry.ok).toBe(true);
+    const calls = remote!.createExamRemote.mock.calls as unknown as Array<[{ id: string }, { id: string }]>;
+    const [firstExam, firstVer] = calls[0];
+    const [retryExam, retryVer] = calls[1];
+    expect(retryExam.id).toBe(firstExam.id);
+    expect(retryVer.id).toBe(firstVer.id);
   });
 });

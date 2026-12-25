@@ -1406,5 +1406,86 @@ describe.skipIf(!hasStagingConfig)(
         }
       }
     }, 30_000);
+
+    it('Migration 0009 SQL/RLS: refuses anon, student, and aal1 admin from all 6 atomic exam/catalog RPCs', async () => {
+      const dummyExamId = crypto.randomUUID();
+      const dummyVerId = crypto.randomUUID();
+      const dummyQId = crypto.randomUUID();
+      const dummyFolderId = crypto.randomUUID();
+      const examPayload = {
+        folder_id: year2PrivateFolderId,
+        title: 'Unauthorized Atomic Exam',
+        total_points: 10,
+        equal_weight: true,
+        max_attempts: 0,
+        review_policy: 'after_submit',
+        is_published: false,
+      };
+
+      for (const [label, client, actorId] of [
+        ['anon', anonClient, studentAId],
+        ['student', studentAClient, studentAId],
+        ['aal1 admin', adminAal1Client, adminAal1Id],
+      ] as const) {
+        const createRes = await client.rpc('admin_create_exam', {
+          p_actor_id: actorId,
+          p_exam_id: dummyExamId,
+          p_version_id: dummyVerId,
+          p_exam: examPayload,
+        });
+        expect(createRes.error, `${label} admin_create_exam`).not.toBeNull();
+
+        const appendRes = await client.rpc('admin_append_exam_questions', {
+          p_actor_id: actorId,
+          p_exam_id: year1GuestExamId,
+          p_base_version_id: dummyVerId,
+          p_version_id: crypto.randomUUID(),
+          p_items: [
+            {
+              id: dummyQId,
+              question_type: 'true_false',
+              prompt: 'Test?',
+              raw_points: 1,
+              key: { correct_answer: true },
+            },
+          ],
+        });
+        expect(appendRes.error, `${label} admin_append_exam_questions`).not.toBeNull();
+
+        const archiveRes = await client.rpc('admin_archive_question', {
+          p_actor_id: actorId,
+          p_exam_id: year1GuestExamId,
+          p_question_id: dummyQId,
+          p_base_version_id: dummyVerId,
+          p_version_id: crypto.randomUUID(),
+        });
+        expect(archiveRes.error, `${label} admin_archive_question`).not.toBeNull();
+
+        const syncRes = await client.rpc('admin_sync_question_order_and_tags', {
+          p_actor_id: actorId,
+          p_exam_id: year1GuestExamId,
+          p_base_version_id: dummyVerId,
+          p_updates: [],
+          p_ordered_ids: [],
+        });
+        expect(syncRes.error, `${label} admin_sync_question_order_and_tags`).not.toBeNull();
+
+        const delExamRes = await client.rpc('admin_delete_exam', {
+          p_actor_id: actorId,
+          p_exam_id: dummyExamId,
+        });
+        expect(delExamRes.error, `${label} admin_delete_exam`).not.toBeNull();
+
+        const delFolderRes = await client.rpc('admin_delete_folder', {
+          p_actor_id: actorId,
+          p_folder_id: dummyFolderId,
+        });
+        expect(delFolderRes.error, `${label} admin_delete_folder`).not.toBeNull();
+      }
+
+      // Confirm zero unauthorized exam rows were created
+      const checkExam = await serviceClient.from('exams').select('id').eq('id', dummyExamId);
+      expect(checkExam.data ?? []).toHaveLength(0);
+    }, 20_000);
   }
 );

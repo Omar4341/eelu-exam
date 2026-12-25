@@ -1020,7 +1020,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteFolder = useCallback(
     (folderId: string) => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin') return;
       let deletedFolderIds: string[] = [];
       commitState((prev) => {
         const target = prev.folders.find((f) => f.id === folderId);
@@ -1053,7 +1054,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
       if (isSupabaseConfigured && deletedFolderIds.length > 0) {
-        void examService.deleteFolderRemote(folderId, deletedFolderIds);
+        void examService.deleteFolderRemote(folderId, actor.userId);
       }
     },
     [commitState]
@@ -1144,7 +1145,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteExam = useCallback(
     (examId: string) => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin') return;
       commitState((prev) => {
         const target = prev.exams.find((e) => e.id === examId);
         return {
@@ -1160,7 +1162,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
       if (isSupabaseConfigured) {
-        void examService.deleteExamRemote(examId);
+        void examService.deleteExamRemote(examId, actor.userId);
       }
     },
     [commitState]
@@ -1168,7 +1170,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const reorderExamUnitTag = useCallback(
     (examId: string, unitTag: string, direction: 'up' | 'down') => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin') return;
       let syncBatch: {
         updated: Array<{ id: string; sortOrder: number; unitTag?: string }>;
         versionId?: string;
@@ -1220,7 +1223,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           versionId?: string;
           orderedIds: string[];
         };
-        void examService.syncQuestionOrderAndTagsRemote(b.updated, b.versionId, b.orderedIds);
+        void examService.syncQuestionOrderAndTagsRemote(
+          examId,
+          b.updated,
+          b.versionId,
+          b.orderedIds,
+          actor.userId
+        );
       }
     },
     [commitState]
@@ -1228,7 +1237,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const reorderQuestionInExam = useCallback(
     (examId: string, questionId: string, direction: 'up' | 'down') => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin') return;
       let syncBatch: {
         updated: Array<{ id: string; sortOrder: number; unitTag?: string }>;
         versionId?: string;
@@ -1288,7 +1298,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           versionId?: string;
           orderedIds: string[];
         };
-        void examService.syncQuestionOrderAndTagsRemote(b.updated, b.versionId, b.orderedIds);
+        void examService.syncQuestionOrderAndTagsRemote(
+          examId,
+          b.updated,
+          b.versionId,
+          b.orderedIds,
+          actor.userId
+        );
       }
     },
     [commitState]
@@ -1296,7 +1312,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const assignQuestionsUnitTag = useCallback(
     (examId: string, questionIds: string[], newUnitTag: string) => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin') return;
       const cleanTag = newUnitTag.trim() || 'عام';
       const idSet = new Set(questionIds);
       if (idSet.size === 0) return;
@@ -1372,7 +1389,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           versionId?: string;
           orderedIds: string[];
         };
-        void examService.syncQuestionOrderAndTagsRemote(b.updated, b.versionId, b.orderedIds);
+        void examService.syncQuestionOrderAndTagsRemote(
+          examId,
+          b.updated,
+          b.versionId,
+          b.orderedIds,
+          actor.userId
+        );
       }
     },
     [commitState]
@@ -1380,7 +1403,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const renameExamUnitTag = useCallback(
     (examId: string, oldUnitTag: string, newUnitTag: string) => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (actor?.role !== 'admin') return;
       const cleanNew = newUnitTag.trim();
       if (!cleanNew || cleanNew === oldUnitTag) return;
 
@@ -1453,7 +1477,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           versionId?: string;
           orderedIds: string[];
         };
-        void examService.syncQuestionOrderAndTagsRemote(b.updated, b.versionId, b.orderedIds);
+        void examService.syncQuestionOrderAndTagsRemote(
+          examId,
+          b.updated,
+          b.versionId,
+          b.orderedIds,
+          actor.userId
+        );
       }
     },
     [commitState]
@@ -1465,9 +1495,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (actor?.role !== 'admin') return;
       const now = new Date().toISOString();
       let createdVersion: ExamVersion | null = null;
+      let baseVersionId: string | undefined;
       commitState((prev) => {
         const target = prev.questions.find((q) => q.id === questionId);
         if (!target) return prev;
+        const targetExam = prev.exams.find((e) => e.id === target.examId);
+        baseVersionId = targetExam?.currentVersionId;
         const updatedQuestions = prev.questions.map((q) =>
           q.id === questionId ? { ...q, archivedAt: now } : q
         );
@@ -1502,7 +1535,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
       if (isSupabaseConfigured && createdVersion) {
-        void examService.archiveQuestionRemote(questionId, now, createdVersion, actor.userId);
+        void examService.archiveQuestionRemote(
+          questionId,
+          now,
+          createdVersion,
+          actor.userId,
+          baseVersionId
+        );
       }
     },
     [commitState]

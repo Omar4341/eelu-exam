@@ -30,23 +30,32 @@ interface CatalogStore {
 }
 
 const sessionError = 'تعذّر تأكيد الحفظ. راجع حساب الأدمن وأعد التحقق بخطوتين.';
+const conflictError =
+  'تم تعديل هذا الاختبار من جلسة أو جهاز آخر أثناء عملك. حدّث الصفحة للحصول على أحدث إصدار قبل الحفظ.';
 
 export function createAdminCatalogActions(store: CatalogStore) {
+  // Track pending exam creation IDs per payload signature so retrying after a dropped network reply
+  // reuses the same (examId, versionId) and hits the server's idempotent path without creating duplicates.
+  let pendingExamRetry: { key: string; examId: string; versionId: string } | null = null;
+
   // Publish rows and their success audit together, only after the server confirms the write.
-  async function save<T>(
+  async function save<T, R extends { ok: boolean; conflict?: boolean }>(
     label: string,
     value: T,
-    write: (remote: CatalogRemote, userId: string) => Promise<{ ok: boolean }>,
-    onSaved: () => void
+    write: (remote: CatalogRemote, userId: string) => Promise<R>,
+    onSaved: (remoteResult?: R) => void
   ): Promise<AdminSaveResult<T>> {
     const userId = store.adminId();
     if (!userId) return { ok: false, error: sessionError };
+    let remoteResult: R | undefined;
     if (store.remote) {
       const session = store.session();
       const error = 'تعذّر تأكيد ' + label + ' على الخادم. تأكد من الاتصال وصلاحية جلسة التحقق بخطوتين، وراجع ما تم حفظه قبل إعادة المحاولة.';
       try {
-        const result = await write(store.remote, userId);
-        if (!result.ok) return { ok: false, error };
+        remoteResult = await write(store.remote, userId);
+        if (!remoteResult.ok) {
+          return { ok: false, error: remoteResult.conflict ? conflictError : error };
+        }
       } catch {
         return { ok: false, error };
       }
@@ -54,7 +63,7 @@ export function createAdminCatalogActions(store: CatalogStore) {
         return { ok: false, error: sessionError };
       }
     }
-    onSaved();
+    onSaved(remoteResult);
     return { ok: true, value };
   }
 
@@ -66,25 +75,37 @@ export function createAdminCatalogActions(store: CatalogStore) {
         'FOLDER_CREATED', 'folder', folder.id, 'إنشاء مجلد مادة ' + folder.title));
   }
 
-  function createExam(data: Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>) {
+  async function createExam(data: Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>) {
+    const sig = JSON.stringify([data.folderId, data.title.trim(), data.totalPoints, data.durationMinutes]);
+    const retryIds = pendingExamRetry && pendingExamRetry.key === sig ? pendingExamRetry : null;
+    const examId = retryIds?.examId ?? store.nextId();
+    const versionId = retryIds?.versionId ?? store.nextId();
+    pendingExamRetry = { key: sig, examId, versionId };
+
     const exam: Exam = {
-      ...data, id: store.nextId(), currentVersionId: store.nextId(), createdAt: new Date().toISOString(),
+      ...data, id: examId, currentVersionId: versionId, createdAt: new Date().toISOString(),
     };
     const version: ExamVersion = {
       id: exam.currentVersionId, examId: exam.id, versionNumber: 1, questionIds: [], createdAt: exam.createdAt,
     };
-    return save('حفظ الاختبار', exam.id,
+    const res = await save('حفظ الاختبار', exam.id,
       (remote, userId) => remote.createExamRemote(exam, version, userId),
-      () => store.commit(prev => ({ exams: [exam, ...prev.exams], versions: [version, ...prev.versions] }),
-        'EXAM_CREATED', 'exam', exam.id, 'إنشاء اختبار جديد ' + exam.title));
+      () => {
+        pendingExamRetry = null;
+        store.commit(prev => ({ exams: [exam, ...prev.exams], versions: [version, ...prev.versions] }),
+          'EXAM_CREATED', 'exam', exam.id, 'إنشاء اختبار جديد ' + exam.title);
+      });
+    return res;
   }
 
   async function saveQuestions(examId: string, items: NewQuestion[], bulk: boolean): Promise<AdminSaveResult<number>> {
     if (!items.length) return { ok: false, error: 'لا توجد أسئلة جاهزة للاستيراد.' };
     const catalog = store.read();
-    if (!catalog.exams.some(exam => exam.id === examId)) {
+    const targetExam = catalog.exams.find(exam => exam.id === examId);
+    if (!targetExam) {
       return { ok: false, error: 'تعذّر العثور على الاختبار. راجع قائمة الاختبارات.' };
     }
+    const baseVersionId = targetExam.currentVersionId;
     const existing = catalog.questions.filter(q => q.examId === examId && !q.archivedAt);
     const questions = items.map(({ question }, index) => ({
       ...question, id: store.nextId(), examId, sortOrder: existing.length + index + 1,
@@ -100,13 +121,25 @@ export function createAdminCatalogActions(store: CatalogStore) {
       ? 'استيراد ' + questions.length + ' أسئلة للاختبار وإنشاء الإصدار ' + versionNumber
       : 'إضافة سؤال (' + questions[0].questionType + ') وإنشاء الإصدار رقم ' + versionNumber;
     return save(bulk ? 'استيراد الأسئلة' : 'حفظ السؤال', questions.length,
-      (remote, userId) => remote.addQuestionsWithKeysRemote(questions, keys, version, userId),
-      () => store.commit(prev => ({
-        questions: [...prev.questions, ...questions],
-        questionKeys: { ...prev.questionKeys, ...Object.fromEntries(keys.map(k => [k.questionId, k])) },
-        versions: [version, ...prev.versions],
-        exams: prev.exams.map(e => e.id === examId ? { ...e, currentVersionId: version.id } : e),
-      }), bulk ? 'QUESTIONS_IMPORTED' : 'QUESTION_ADDED', 'exam', examId, summary));
+      (remote, userId) => remote.addQuestionsWithKeysRemote(questions, keys, version, userId, baseVersionId),
+      (remoteResult) => {
+        const firstSort = remoteResult?.firstSortOrder;
+        const finalQuestions =
+          typeof firstSort === 'number'
+            ? questions.map((q, idx) => ({ ...q, sortOrder: firstSort + idx }))
+            : questions;
+        const finalVersion: ExamVersion = {
+          ...version,
+          versionNumber: remoteResult?.versionNumber ?? version.versionNumber,
+          questionIds: remoteResult?.questionIds ?? version.questionIds,
+        };
+        store.commit(prev => ({
+          questions: [...prev.questions, ...finalQuestions],
+          questionKeys: { ...prev.questionKeys, ...Object.fromEntries(keys.map(k => [k.questionId, k])) },
+          versions: [finalVersion, ...prev.versions],
+          exams: prev.exams.map(e => e.id === examId ? { ...e, currentVersionId: finalVersion.id } : e),
+        }), bulk ? 'QUESTIONS_IMPORTED' : 'QUESTION_ADDED', 'exam', examId, summary);
+      });
   }
 
   return {

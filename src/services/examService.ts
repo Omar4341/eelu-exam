@@ -426,17 +426,14 @@ export const examService = {
 
   async deleteFolderRemote(
     rootFolderId: string,
-    allFolderIds: string[]
+    actorId?: string | null
   ): Promise<{ ok: boolean; error?: string }> {
     if (!isSupabaseConfigured || !supabase) return { ok: true };
-    if (allFolderIds.length > 0) {
-      // Clear circular FK exams.current_version_id before cascade delete
-      await supabase
-        .from('exams')
-        .update({ current_version_id: null })
-        .in('folder_id', allFolderIds);
-    }
-    const { error } = await supabase.from('folders').delete().eq('id', rootFolderId);
+    if (!actorId) return { ok: false, error: 'Missing admin session' };
+    const { error } = await supabase.rpc('admin_delete_folder', {
+      p_actor_id: actorId,
+      p_folder_id: rootFolderId,
+    });
     return error ? { ok: false, error: error.message } : { ok: true };
   },
 
@@ -469,44 +466,39 @@ export const examService = {
     exam: Exam,
     version: ExamVersion,
     createdBy?: string | null
-  ): Promise<{ ok: boolean; error?: string }> {
+  ): Promise<{ ok: boolean; error?: string; conflict?: boolean }> {
     if (!isSupabaseConfigured || !supabase) return { ok: true };
-    const examInsert = await supabase.from('exams').insert({
-      id: exam.id,
-      folder_id: exam.folderId,
-      title: exam.title,
-      description: exam.description || null,
-      cover_image_url: exam.coverImageUrl ?? null,
-      duration_minutes: exam.durationMinutes,
-      total_points: exam.totalPoints,
-      equal_weight: exam.equalWeight,
-      max_attempts: exam.maxAttempts,
-      review_policy: exam.reviewPolicy,
-      is_published: exam.isPublished,
-      allow_guest: Boolean(exam.allowGuest),
-      shuffle_questions: Boolean(exam.shuffleQuestions),
-      allow_instant_check: exam.allowInstantCheck !== false,
-      external_url: exam.externalUrl ?? null,
-      external_button_text: exam.externalButtonText ?? null,
-      current_version_id: null,
-      created_by: createdBy ?? null,
+    if (!createdBy) return { ok: false, error: 'Missing admin session' };
+    const { error } = await supabase.rpc('admin_create_exam', {
+      p_actor_id: createdBy,
+      p_exam_id: exam.id,
+      p_version_id: version.id,
+      p_exam: {
+        folder_id: exam.folderId,
+        title: exam.title,
+        description: exam.description || null,
+        cover_image_url: exam.coverImageUrl ?? null,
+        duration_minutes: exam.durationMinutes,
+        total_points: exam.totalPoints,
+        equal_weight: exam.equalWeight,
+        max_attempts: exam.maxAttempts,
+        review_policy: exam.reviewPolicy,
+        is_published: exam.isPublished,
+        allow_guest: Boolean(exam.allowGuest),
+        shuffle_questions: Boolean(exam.shuffleQuestions),
+        allow_instant_check: exam.allowInstantCheck !== false,
+        external_url: exam.externalUrl ?? null,
+        external_button_text: exam.externalButtonText ?? null,
+      },
     });
-    if (examInsert.error) return { ok: false, error: examInsert.error.message };
-
-    const verInsert = await supabase.from('exam_versions').insert({
-      id: version.id,
-      exam_id: exam.id,
-      version_number: version.versionNumber,
-      question_ids: version.questionIds,
-      created_by: createdBy ?? null,
-    });
-    if (verInsert.error) return { ok: false, error: verInsert.error.message };
-
-    const linkRes = await supabase
-      .from('exams')
-      .update({ current_version_id: version.id })
-      .eq('id', exam.id);
-    return linkRes.error ? { ok: false, error: linkRes.error.message } : { ok: true };
+    if (error) {
+      return {
+        ok: false,
+        error: error.message,
+        conflict: error.code === 'PT409' || error.code === '23505',
+      };
+    }
+    return { ok: true };
   },
 
   async updateExamRemote(
@@ -535,10 +527,16 @@ export const examService = {
     return error ? { ok: false, error: error.message } : { ok: true };
   },
 
-  async deleteExamRemote(examId: string): Promise<{ ok: boolean; error?: string }> {
+  async deleteExamRemote(
+    examId: string,
+    actorId?: string | null
+  ): Promise<{ ok: boolean; error?: string }> {
     if (!isSupabaseConfigured || !supabase) return { ok: true };
-    await supabase.from('exams').update({ current_version_id: null }).eq('id', examId);
-    const { error } = await supabase.from('exams').delete().eq('id', examId);
+    if (!actorId) return { ok: false, error: 'Missing admin session' };
+    const { error } = await supabase.rpc('admin_delete_exam', {
+      p_actor_id: actorId,
+      p_exam_id: examId,
+    });
     return error ? { ok: false, error: error.message } : { ok: true };
   },
 
@@ -546,105 +544,123 @@ export const examService = {
     questions: StudentQuestion[],
     keys: QuestionKey[],
     newVersion: ExamVersion,
-    createdBy?: string | null
-  ): Promise<{ ok: boolean; error?: string }> {
+    createdBy?: string | null,
+    baseVersionId?: string
+  ): Promise<{
+    ok: boolean;
+    error?: string;
+    conflict?: boolean;
+    versionNumber?: number;
+    questionIds?: string[];
+    firstSortOrder?: number;
+  }> {
     if (!isSupabaseConfigured || !supabase || questions.length === 0) return { ok: true };
+    if (!createdBy || !baseVersionId) {
+      return { ok: false, error: 'Missing admin session or base version' };
+    }
 
-    const qRows = questions.map((q) => ({
-      id: q.id,
-      exam_id: q.examId,
-      question_type: q.questionType,
-      prompt: q.prompt,
-      code_snippet: q.codeSnippet ?? null,
-      code_language: q.codeLanguage ?? null,
-      math_latex: q.mathLatex ?? null,
-      image_url: q.imageUrl ?? null,
-      options: q.options ?? null,
-      matching_left: q.matchingLeft ?? null,
-      matching_right: q.matchingRight ?? null,
-      raw_points: q.rawPoints,
-      unit_tag: q.unitTag ?? null,
-      sort_order: q.sortOrder,
-    }));
-    const qInsert = await supabase.from('questions').insert(qRows);
-    if (qInsert.error) return { ok: false, error: qInsert.error.message };
-
-    const kRows = keys.map((k) => ({
-      question_id: k.questionId,
-      correct_answer: k.correctAnswer ?? null,
-      accepted_answers: k.acceptedAnswers ?? null,
-      answer_image: k.answerImage ?? null,
-      explanation: k.explanation ?? null,
-      grading_instructions: k.gradingInstructions ?? null,
-    }));
-    const kInsert = await supabase.from('question_keys').insert(kRows);
-    if (kInsert.error) return { ok: false, error: kInsert.error.message };
-
-    const vInsert = await supabase.from('exam_versions').insert({
-      id: newVersion.id,
-      exam_id: newVersion.examId,
-      version_number: newVersion.versionNumber,
-      question_ids: newVersion.questionIds,
-      created_by: createdBy ?? null,
+    const keyById = new Map(keys.map((k) => [k.questionId, k]));
+    const items = questions.map((q) => {
+      const k = keyById.get(q.id);
+      return {
+        id: q.id,
+        question_type: q.questionType,
+        prompt: q.prompt,
+        code_snippet: q.codeSnippet ?? null,
+        code_language: q.codeLanguage ?? null,
+        math_latex: q.mathLatex ?? null,
+        image_url: q.imageUrl ?? null,
+        options: q.options ?? null,
+        matching_left: q.matchingLeft ?? null,
+        matching_right: q.matchingRight ?? null,
+        raw_points: q.rawPoints,
+        unit_tag: q.unitTag ?? null,
+        key: {
+          correct_answer: k?.correctAnswer ?? null,
+          accepted_answers: k?.acceptedAnswers ?? null,
+          answer_image: k?.answerImage ?? null,
+          explanation: k?.explanation ?? null,
+          grading_instructions: k?.gradingInstructions ?? null,
+        },
+      };
     });
-    if (vInsert.error) return { ok: false, error: vInsert.error.message };
 
-    const linkRes = await supabase
-      .from('exams')
-      .update({ current_version_id: newVersion.id, updated_at: new Date().toISOString() })
-      .eq('id', newVersion.examId);
-    return linkRes.error ? { ok: false, error: linkRes.error.message } : { ok: true };
+    const { data, error } = await supabase.rpc('admin_append_exam_questions', {
+      p_actor_id: createdBy,
+      p_exam_id: newVersion.examId,
+      p_base_version_id: baseVersionId,
+      p_version_id: newVersion.id,
+      p_items: items,
+    });
+    if (error) {
+      return {
+        ok: false,
+        error: error.message,
+        conflict: error.code === 'PT409',
+      };
+    }
+
+    const row = (data && typeof data === 'object' ? (data as Record<string, unknown>) : {}) as Record<
+      string,
+      unknown
+    >;
+    return {
+      ok: true,
+      versionNumber: typeof row.version_number === 'number' ? row.version_number : undefined,
+      questionIds: Array.isArray(row.question_ids) ? row.question_ids.map(String) : undefined,
+      firstSortOrder: typeof row.first_sort_order === 'number' ? row.first_sort_order : undefined,
+    };
   },
 
   async archiveQuestionRemote(
     questionId: string,
     archivedAt: string,
     newVersion: ExamVersion,
-    createdBy?: string | null
-  ): Promise<{ ok: boolean; error?: string }> {
+    createdBy?: string | null,
+    baseVersionId?: string
+  ): Promise<{ ok: boolean; error?: string; conflict?: boolean }> {
     if (!isSupabaseConfigured || !supabase) return { ok: true };
-    const upd = await supabase
-      .from('questions')
-      .update({ archived_at: archivedAt })
-      .eq('id', questionId);
-    if (upd.error) return { ok: false, error: upd.error.message };
-
-    const vInsert = await supabase.from('exam_versions').insert({
-      id: newVersion.id,
-      exam_id: newVersion.examId,
-      version_number: newVersion.versionNumber,
-      question_ids: newVersion.questionIds,
-      created_by: createdBy ?? null,
+    if (!createdBy || !baseVersionId) {
+      return { ok: false, error: 'Missing admin session or base version' };
+    }
+    const { error } = await supabase.rpc('admin_archive_question', {
+      p_actor_id: createdBy,
+      p_exam_id: newVersion.examId,
+      p_question_id: questionId,
+      p_base_version_id: baseVersionId,
+      p_version_id: newVersion.id,
+      p_archived_at: archivedAt,
     });
-    if (vInsert.error) return { ok: false, error: vInsert.error.message };
-
-    const linkRes = await supabase
-      .from('exams')
-      .update({ current_version_id: newVersion.id, updated_at: new Date().toISOString() })
-      .eq('id', newVersion.examId);
-    return linkRes.error ? { ok: false, error: linkRes.error.message } : { ok: true };
+    if (error) {
+      return { ok: false, error: error.message, conflict: error.code === 'PT409' };
+    }
+    return { ok: true };
   },
 
   async syncQuestionOrderAndTagsRemote(
+    examId: string,
     updatedQuestions: Array<{ id: string; sortOrder: number; unitTag?: string }>,
     versionId: string | undefined,
-    orderedIds: string[]
-  ): Promise<{ ok: boolean; error?: string }> {
+    orderedIds: string[],
+    actorId?: string | null
+  ): Promise<{ ok: boolean; error?: string; conflict?: boolean }> {
     if (!isSupabaseConfigured || !supabase) return { ok: true };
-    const client = supabase;
-    await Promise.all(
-      updatedQuestions.map((q) =>
-        client
-          .from('questions')
-          .update({ sort_order: q.sortOrder, unit_tag: q.unitTag ?? null })
-          .eq('id', q.id)
-      )
-    );
-    if (versionId) {
-      await client
-        .from('exam_versions')
-        .update({ question_ids: orderedIds })
-        .eq('id', versionId);
+    if (!actorId || !versionId) {
+      return { ok: false, error: 'Missing admin session or version' };
+    }
+    const { error } = await supabase.rpc('admin_sync_question_order_and_tags', {
+      p_actor_id: actorId,
+      p_exam_id: examId,
+      p_base_version_id: versionId,
+      p_updates: updatedQuestions.map((q) => ({
+        id: q.id,
+        sort_order: q.sortOrder,
+        unit_tag: q.unitTag ?? null,
+      })),
+      p_ordered_ids: orderedIds,
+    });
+    if (error) {
+      return { ok: false, error: error.message, conflict: error.code === 'PT409' };
     }
     return { ok: true };
   },
