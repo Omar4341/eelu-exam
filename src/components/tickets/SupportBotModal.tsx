@@ -187,9 +187,16 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
     onChooseHuman(null);
   };
 
-  const executeAutoYearChange = (msgId: string, toYearId: number, toYearName: string) => {
+  const executeAutoYearChange = async (msgId: string, toYearId: number, toYearName: string) => {
+    if (consumedActionIds[msgId]) return;
     setConsumedActionIds((prev) => ({ ...prev, [msgId]: true }));
-    const res = autoChangeStudentAcademicYear(toYearId);
+    setThinking(true);
+    let res: Awaited<ReturnType<typeof autoChangeStudentAcademicYear>>;
+    try {
+      res = await autoChangeStudentAcademicYear(toYearId);
+    } finally {
+      setThinking(false);
+    }
 
     if (res.ok) {
       setAutoResolved(true);
@@ -270,7 +277,7 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
     ) {
       setMessages((prev) => [...prev, userMsg]);
       setInput('');
-      executeAutoYearChange(
+      await executeAutoYearChange(
         pendingConfirmMsg.id,
         pendingConfirmMsg.action.toYearId,
         pendingConfirmMsg.action.toYearName
@@ -629,7 +636,7 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    executeAutoYearChange(
+                                    void executeAutoYearChange(
                                       msg.id,
                                       confirmAction.toYearId,
                                       confirmAction.toYearName

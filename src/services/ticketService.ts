@@ -4,8 +4,8 @@ import {
   getAttachmentObjectUrl,
   saveAttachment,
 } from '../lib/attachmentStore';
-import { isSupabaseConfigured } from '../lib/supabase';
-import { fileService } from './fileService';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { fileService, isServerFileRef } from './fileService';
 import { validateTicketImageFile } from '../lib/imageValidation';
 import type {
   AppNotification,
@@ -305,12 +305,160 @@ export function normalizeTicketRecord(t: Ticket, users: UserProfile[]): Ticket {
   };
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function mapSupabaseTicketError(rawMsg: string | undefined): string {
+  const msg = (rawMsg ?? '').toLowerCase();
+  if (msg.includes('maximum open tickets')) {
+    return 'لديك 5 تذاكر مفتوحة بالفعل. يرجى انتظار الرد قبل فتح تذكرة جديدة.';
+  }
+  if (msg.includes('ticket is closed')) {
+    return 'هذه التذكرة مغلقة ولا يمكن الرد عليها. يجب إعادة فتحها من قِبل الأدمن أولاً.';
+  }
+  if (msg.includes('mfa') || msg.includes('aal2')) {
+    return 'يتطلب هذا الإجراء تفعيل وتأكيد التحقق بخطوتين (MFA) لحساب الأدمن.';
+  }
+  if (msg.includes('forbidden')) {
+    return 'غير مصرّح لك بتنفيذ هذا الإجراء على هذه التذكرة.';
+  }
+  if (msg.includes('ticket not found')) {
+    return 'التذكرة غير موجودة.';
+  }
+  if (msg.includes('unauthorized')) {
+    return 'يرجى تسجيل الدخول أولاً.';
+  }
+  return 'تعذر تنفيذ الطلب على الخادم. يرجى المحاولة مرة أخرى.';
+}
+
+function mapRemoteMessageRow(row: Record<string, unknown>): TicketMessage {
+  const mime = row.attachment_mime;
+  return {
+    id: String(row.id),
+    senderId: String(row.sender_id ?? ''),
+    senderName: String(row.sender_name ?? (row.sender_role === 'admin' ? 'الدعم الفني' : 'طالب')),
+    senderRole: row.sender_role === 'admin' ? 'admin' : 'student',
+    body: String(row.body ?? ''),
+    attachmentId: typeof row.attachment_id === 'string' && row.attachment_id ? row.attachment_id : undefined,
+    attachmentName: typeof row.attachment_name === 'string' ? row.attachment_name : undefined,
+    attachmentMime: mime === 'image/png' || mime === 'image/jpeg' ? mime : undefined,
+    attachmentSize: typeof row.attachment_size === 'number' ? row.attachment_size : undefined,
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+  };
+}
+
+function mapRemoteTicketRow(row: Record<string, unknown>, users: UserProfile[]): Ticket {
+  const rawMsgs = Array.isArray(row.ticket_messages)
+    ? (row.ticket_messages as Record<string, unknown>[])
+    : [];
+  const messages = rawMsgs
+    .map(mapRemoteMessageRow)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  const userId = String(row.user_id ?? '');
+  const liveUser = users.find((u) => u.userId === userId);
+  const createdAt = String(row.created_at ?? new Date().toISOString());
+  const updatedAt = String(row.updated_at ?? createdAt);
+  const meta = computeLastMessageMeta(messages, updatedAt);
+
+  return {
+    id: String(row.id),
+    ticketNumber: String(row.ticket_number ?? 'TKT-1000'),
+    userId,
+    studentName:
+      (typeof row.student_name === 'string' && row.student_name.trim()) ||
+      liveUser?.fullName ||
+      'طالب',
+    studentAcademicYearId:
+      liveUser?.academicYearId ??
+      (typeof row.student_academic_year_id === 'number' ? row.student_academic_year_id : null),
+    subject: String(row.subject ?? 'بدون عنوان'),
+    category: normalizeTicketCategory(row.category),
+    status: normalizeTicketStatus(row.status),
+    relatedExamId: typeof row.related_exam_id === 'string' ? row.related_exam_id : undefined,
+    relatedExamTitle: typeof row.related_exam_title === 'string' ? row.related_exam_title : undefined,
+    relatedAttemptId: typeof row.related_attempt_id === 'string' ? row.related_attempt_id : undefined,
+    messages,
+    lastMessagePreview:
+      typeof row.last_message_preview === 'string' && row.last_message_preview.length > 0
+        ? row.last_message_preview
+        : meta.lastMessagePreview,
+    lastActivityAt:
+      typeof row.last_activity_at === 'string' && row.last_activity_at.length > 0
+        ? row.last_activity_at
+        : meta.lastActivityAt,
+    createdAt,
+    updatedAt,
+  };
+}
+
 /**
- * Unified async ticketService — single swap-point for Supabase migration later.
+ * Unified async ticketService — routes to hardened Supabase RPCs + Worker email
+ * when Supabase is configured, with local fallback for unit tests.
  */
 export const ticketService = {
   async migrateOnce(storage?: StorageLike): Promise<MigrationResult> {
+    if (isSupabaseConfigured) {
+      return { ok: true, migrated: false };
+    }
     return migrateTicketsOnce(storage);
+  },
+
+  async fetchRemoteTickets(users: UserProfile[] = []): Promise<Ticket[] | null> {
+    if (!isSupabaseConfigured || !supabase) return null;
+    const { data, error } = await supabase
+      .from('tickets')
+      .select(
+        `
+        id, ticket_number, user_id, student_name, student_academic_year_id,
+        subject, category, status, related_exam_id, related_exam_title, related_attempt_id,
+        last_message_preview, last_activity_at, created_at, updated_at,
+        ticket_messages (
+          id, sender_id, sender_name, sender_role, body,
+          attachment_id, attachment_name, attachment_mime, attachment_size, created_at
+        )
+      `
+      )
+      .order('last_activity_at', { ascending: false });
+
+    if (error || !Array.isArray(data)) return null;
+    return data.map((row) => mapRemoteTicketRow(row as Record<string, unknown>, users));
+  },
+
+  async fetchRemoteNotifications(): Promise<AppNotification[] | null> {
+    if (!isSupabaseConfigured || !supabase) return null;
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('id, user_id, title, body, link, is_read, created_at')
+      .order('created_at', { ascending: false })
+      .limit(60);
+
+    if (error || !Array.isArray(data)) return null;
+    return data.map((row: Record<string, unknown>) => ({
+      id: String(row.id),
+      userId: String(row.user_id),
+      title: String(row.title ?? ''),
+      body: String(row.body ?? ''),
+      link: typeof row.link === 'string' ? row.link : undefined,
+      isRead: Boolean(row.is_read),
+      createdAt: String(row.created_at ?? new Date().toISOString()),
+    }));
+  },
+
+  async markRemoteNotificationRead(notificationId: string): Promise<void> {
+    if (!isSupabaseConfigured || !supabase || !UUID_RE.test(notificationId)) return;
+    await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('id', notificationId);
+  },
+
+  async markAllRemoteNotificationsRead(userId: string): Promise<void> {
+    if (!isSupabaseConfigured || !supabase || !UUID_RE.test(userId)) return;
+    await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('user_id', userId)
+      .eq('is_read', false);
   },
 
   async listTickets(params: ListTicketsParams): Promise<TicketListItem[]> {
@@ -408,6 +556,48 @@ export const ticketService = {
         attachmentMime = validation.mime;
         attachmentSize = validation.size ?? input.attachmentFile.size;
       }
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      const rpcRes = await supabase.rpc('create_ticket', {
+        p_subject: subject,
+        p_category: normalizeTicketCategory(input.category),
+        p_body: body,
+        p_related_exam_id:
+          input.relatedExamId && UUID_RE.test(input.relatedExamId) ? input.relatedExamId : null,
+        p_related_exam_title: input.relatedExamTitle ?? null,
+        p_related_attempt_id:
+          input.relatedAttemptId && UUID_RE.test(input.relatedAttemptId)
+            ? input.relatedAttemptId
+            : null,
+        p_attachment_id: attachmentId && UUID_RE.test(attachmentId) ? attachmentId : null,
+      });
+
+      if (rpcRes.error || !rpcRes.data) {
+        return {
+          ok: false,
+          error: mapSupabaseTicketError(rpcRes.error?.message),
+        };
+      }
+
+      const payload = rpcRes.data as {
+        ticket?: Record<string, unknown>;
+        message?: Record<string, unknown>;
+      };
+      if (!payload.ticket || !payload.message) {
+        return { ok: false, error: 'تعذر قراءة بيانات التذكرة الجديدة من الخادم.' };
+      }
+
+      const newTicket = mapRemoteTicketRow(
+        { ...payload.ticket, ticket_messages: [payload.message] },
+        users
+      );
+      persistTickets([newTicket, ...existingTickets.filter((t) => t.id !== newTicket.id)]);
+      return {
+        ok: true,
+        ticket: newTicket,
+        emailSent: false,
+      };
     }
 
     const now = new Date().toISOString();
@@ -545,6 +735,7 @@ export const ticketService = {
       if (isSupabaseConfigured) {
         const uploaded = await fileService.uploadFile(input.attachmentFile, {
           purpose: 'ticket_attachment',
+          ticketId: UUID_RE.test(target.id) ? target.id : undefined,
         });
         if (!uploaded.ok || !uploaded.id) {
           return { ok: false, error: uploaded.error ?? 'تعذر رفع الصورة إلى الخادم.' };
@@ -567,6 +758,95 @@ export const ticketService = {
         attachmentMime = validation.mime;
         attachmentSize = validation.size ?? input.attachmentFile.size;
       }
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      const rpcRes = await supabase.rpc('reply_to_ticket', {
+        p_ticket_id: target.id,
+        p_body: body,
+        p_attachment_id: attachmentId && UUID_RE.test(attachmentId) ? attachmentId : null,
+        p_close_after_reply: Boolean(input.closeAfterReply),
+      });
+
+      if (rpcRes.error || !rpcRes.data) {
+        return {
+          ok: false,
+          error: mapSupabaseTicketError(rpcRes.error?.message),
+        };
+      }
+
+      const payload = rpcRes.data as {
+        status?: string;
+        last_message_preview?: string;
+        last_activity_at?: string;
+        updated_at?: string;
+        notify_student?: boolean;
+        message?: Record<string, unknown>;
+      };
+
+      const savedMessage = payload.message
+        ? mapRemoteMessageRow(payload.message)
+        : {
+            id: `msg-${Date.now()}`,
+            senderId: actor.userId,
+            senderName: actor.fullName,
+            senderRole: actor.role,
+            body,
+            attachmentId,
+            attachmentName,
+            attachmentMime,
+            attachmentSize,
+            createdAt: new Date().toISOString(),
+          };
+
+      const nextMessages = [...target.messages, savedMessage];
+      const updatedTicket: Ticket = {
+        ...target,
+        status: normalizeTicketStatus(payload.status ?? target.status),
+        messages: nextMessages,
+        lastMessagePreview:
+          typeof payload.last_message_preview === 'string'
+            ? payload.last_message_preview
+            : computeLastMessageMeta(nextMessages, savedMessage.createdAt).lastMessagePreview,
+        lastActivityAt: String(payload.last_activity_at ?? savedMessage.createdAt),
+        updatedAt: String(payload.updated_at ?? savedMessage.createdAt),
+      };
+
+      const nextTickets = existingTickets.map((t) => (t.id === target.id ? updatedTicket : t));
+      persistTickets(nextTickets);
+
+      let emailSent = false;
+      if (payload.notify_student) {
+        try {
+          const { data: sess } = await supabase.auth.getSession();
+          const token = sess.session?.access_token;
+          if (token) {
+            const notifyRes = await fetch(
+              `/api/tickets/${encodeURIComponent(target.id)}/notify-reply`,
+              {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                },
+              }
+            );
+            if (notifyRes.ok) {
+              const notifyBody = (await notifyRes.json().catch(() => ({}))) as {
+                emailSent?: boolean;
+              };
+              emailSent = Boolean(notifyBody.emailSent);
+            }
+          }
+        } catch {
+          // Best-effort email notification — reply is already safely saved in Postgres
+        }
+      }
+
+      return {
+        ok: true,
+        ticket: updatedTicket,
+        emailSent,
+      };
     }
 
     const now = new Date().toISOString();
@@ -677,6 +957,32 @@ export const ticketService = {
     if (!targetRaw) return { ok: false, error: 'التذكرة غير موجودة.' };
 
     const target = normalizeTicketRecord(targetRaw, users);
+
+    if (isSupabaseConfigured && supabase) {
+      const rpcRes = await supabase.rpc('set_ticket_status', {
+        p_ticket_id: target.id,
+        p_status: input.status,
+      });
+      if (rpcRes.error || !rpcRes.data) {
+        return {
+          ok: false,
+          error: mapSupabaseTicketError(rpcRes.error?.message),
+        };
+      }
+      const payload = rpcRes.data as { status?: string; updated_at?: string };
+      const updatedTicket: Ticket = {
+        ...target,
+        status: normalizeTicketStatus(payload.status ?? input.status),
+        updatedAt: String(payload.updated_at ?? new Date().toISOString()),
+      };
+      const nextTickets = existingTickets.map((t) => (t.id === target.id ? updatedTicket : t));
+      persistTickets(nextTickets);
+      return {
+        ok: true,
+        ticket: updatedTicket,
+      };
+    }
+
     const now = new Date().toISOString();
     const updatedTicket: Ticket = {
       ...target,
@@ -728,6 +1034,9 @@ export const ticketService = {
   },
 
   async getAttachmentUrl(attachmentId: string): Promise<string | null> {
+    if (isServerFileRef(attachmentId)) {
+      return fileService.getFileDisplayUrl(attachmentId);
+    }
     return getAttachmentObjectUrl(attachmentId);
   },
 };

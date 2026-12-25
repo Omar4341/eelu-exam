@@ -663,6 +663,166 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
         return handleFileDownload(fileDownloadMatch[1], request, env, rateLimiter, fetchFn);
       }
 
+      // 9. Step 4: Admin Ticket-Reply Link-Only Email Notification
+      // - Strictly requires verified admin (`role='admin'` from DB + MFA `aal2`)
+      // - Persistent cross-isolate hashed rate limits (per admin & per ticket)
+      // - Sends a clean Arabic LINK-ONLY email via internal Gmail SMTPS (NEVER includes message body or attachments)
+      const ticketNotifyMatch = /^\/api\/tickets\/([^/]+)\/notify-reply$/.exec(pathname);
+      if (ticketNotifyMatch && request.method === 'POST') {
+        const ticketId = decodeURIComponent(ticketNotifyMatch[1]);
+        if (!UUID_RE.test(ticketId)) {
+          return jsonResponse({ ok: false, error: 'معرّف التذكرة غير صالح.' }, 400, request, env);
+        }
+
+        const verified = await verifySupabaseActor(request, env, fetchFn);
+        if (!verified.ok) {
+          return jsonResponse(
+            { ok: false, code: verified.code, error: verified.error },
+            verified.status,
+            request,
+            env
+          );
+        }
+
+        if (verified.actor.role !== 'admin') {
+          return jsonResponse(
+            { ok: false, code: 'FORBIDDEN', error: 'صلاحية الأدمن مطلوبة لهذا الإجراء.' },
+            403,
+            request,
+            env
+          );
+        }
+
+        if (verified.actor.aal !== 'aal2') {
+          return jsonResponse(
+            {
+              ok: false,
+              code: 'MFA_REQUIRED',
+              error: 'يجب تفعيل وتأكيد التحقق بخطوتين (MFA) لحساب الأدمن قبل إرسال إشعارات البريد.',
+            },
+            403,
+            request,
+            env
+          );
+        }
+
+        const adminRlHash = await hashRateLimitKey('tickets:notify:admin', verified.actor.userId, pepper);
+        const adminRl = await rateLimiter.consume(adminRlHash, 30, 900);
+        if (adminRl.storageError) {
+          return jsonResponse({ ok: false, code: 'SERVICE_UNAVAILABLE', error: 'الخدمة غير متاحة مؤقتاً.' }, 503, request, env);
+        }
+        if (!adminRl.allowed) {
+          return jsonResponse(
+            { ok: false, code: 'RATE_LIMITED', error: 'تم تجاوز حد إرسال إشعارات التذاكر مؤقتاً.' },
+            429,
+            request,
+            env,
+            { 'Retry-After': String(adminRl.retryAfterSec) }
+          );
+        }
+
+        const ticketRlHash = await hashRateLimitKey('tickets:notify:ticket', ticketId, pepper);
+        const ticketRl = await rateLimiter.consume(ticketRlHash, 3, 600);
+        if (ticketRl.storageError) {
+          return jsonResponse({ ok: false, code: 'SERVICE_UNAVAILABLE', error: 'الخدمة غير متاحة مؤقتاً.' }, 503, request, env);
+        }
+        if (!ticketRl.allowed) {
+          return jsonResponse(
+            { ok: false, code: 'RATE_LIMITED', error: 'تم إرسال إشعار بريد لهذه التذكرة مؤخراً.' },
+            429,
+            request,
+            env,
+            { 'Retry-After': String(ticketRl.retryAfterSec) }
+          );
+        }
+
+        const supabaseBase = normalizeExactOrigin(env.SUPABASE_URL);
+        if (!supabaseBase || !env.SUPABASE_SERVICE_ROLE_KEY) {
+          return jsonResponse({ ok: false, error: 'إعدادات الخادم غير مكتملة.' }, 500, request, env);
+        }
+
+        const serviceHeaders = {
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+        };
+
+        const ticketRes = await fetchFn(
+          `${supabaseBase}/rest/v1/tickets?id=eq.${encodeURIComponent(ticketId)}&select=id,ticket_number,user_id&limit=1`,
+          { method: 'GET', headers: serviceHeaders }
+        );
+        if (!ticketRes.ok) {
+          return jsonResponse({ ok: false, error: 'تعذر التحقق من بيانات التذكرة.' }, 502, request, env);
+        }
+        const ticketRows = (await ticketRes.json()) as Array<{
+          id: string;
+          ticket_number?: string;
+          user_id: string;
+        }>;
+        const ticket = ticketRows[0];
+        if (!ticket) {
+          return jsonResponse({ ok: false, error: 'التذكرة غير موجودة.' }, 404, request, env);
+        }
+
+        // Verify an admin message actually exists on this ticket before sending email
+        const msgRes = await fetchFn(
+          `${supabaseBase}/rest/v1/ticket_messages?ticket_id=eq.${encodeURIComponent(ticketId)}&sender_role=eq.admin&select=id&limit=1`,
+          { method: 'GET', headers: serviceHeaders }
+        );
+        const msgRows = msgRes.ok ? ((await msgRes.json()) as Array<{ id: string }>) : [];
+        if (msgRows.length === 0) {
+          return jsonResponse(
+            { ok: false, code: 'NO_ADMIN_REPLY', error: 'لا يوجد رد من الأدمن على هذه التذكرة بعد.' },
+            400,
+            request,
+            env
+          );
+        }
+
+        if (ticket.user_id === verified.actor.userId) {
+          return jsonResponse({ ok: true, emailSent: false }, 200, request, env);
+        }
+
+        if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
+          return jsonResponse({ ok: true, emailSent: false }, 200, request, env);
+        }
+
+        const targetRes = await fetchFn(
+          `${supabaseBase}/auth/v1/admin/users/${encodeURIComponent(ticket.user_id)}`,
+          { method: 'GET', headers: serviceHeaders }
+        );
+        if (!targetRes.ok) {
+          return jsonResponse({ ok: true, emailSent: false }, 200, request, env);
+        }
+        const targetUser = (await targetRes.json()) as { email?: string };
+        if (!targetUser.email) {
+          return jsonResponse({ ok: true, emailSent: false }, 200, request, env);
+        }
+
+        const safeTicketNumber = (ticket.ticket_number || 'TKT').replace(/[\r\n<>"]/g, '').slice(0, 32);
+        const ticketsUrl = buildSafeRedirectUrl(env, '/tickets');
+
+        const mailResult = await sendEmailFn(
+          { user: env.GMAIL_USER, appPassword: env.GMAIL_APP_PASSWORD, fromName: 'إتقان — ETQAN' },
+          {
+            to: targetUser.email,
+            subject: `رد جديد على تذكرتك #${safeTicketNumber} — إتقان (ETQAN)`,
+            text: `مرحباً،\nتم إضافة رد جديد من الدعم الفني على تذكرتك رقم #${safeTicketNumber} في منصة إتقان (ETQAN).\nلعرض الرد ومتابعة المحادثة بأمان، يرجى الدخول إلى صفحة التذاكر:\n${ticketsUrl}`,
+            html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;line-height:1.8;">
+              <h2>رد جديد على تذكرتك #${safeTicketNumber}</h2>
+              <p>أضاف فريق الدعم الفني في <strong>إتقان (ETQAN)</strong> رداً جديداً على تذكرتك.</p>
+              <p>
+                <a href="${ticketsUrl}" style="display:inline-block;padding:12px 20px;background:#0861C5;color:#fff;text-decoration:none;border-radius:10px;font-weight:bold;">
+                  عرض الرد داخل المنصة
+                </a>
+              </p>
+              <p style="color:#64748b;font-size:12px;">حفاظاً على خصوصيتك، لا يتم إرسال محتوى الرسائل أو المرفقات عبر البريد الإلكتروني.</p>
+            </div>`,
+          }
+        );
+
+        return jsonResponse({ ok: true, emailSent: mailResult.ok }, 200, request, env);
+      }
+
       // NO general /api/send-email endpoint exists
       return jsonResponse({ ok: false, error: 'Not Found' }, 404, request, env);
     },

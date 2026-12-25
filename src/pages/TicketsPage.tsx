@@ -101,6 +101,7 @@ export const TicketsPage: React.FC = () => {
     exams,
     tickets,
     ticketMigrationWarning,
+    refreshTickets,
     listTickets,
     replyToTicket,
     setTicketStatus,
@@ -171,6 +172,12 @@ export const TicketsPage: React.FC = () => {
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     setShowScrollBottom(distanceFromBottom > 140);
   }, []);
+
+  // Refresh latest tickets & notifications from Supabase whenever visiting TicketsPage
+  useEffect(() => {
+    if (!currentUser?.userId) return;
+    void refreshTickets();
+  }, [currentUser?.userId, refreshTickets]);
 
   // Query real tickets through async ticketService
   useEffect(() => {

@@ -137,13 +137,13 @@ interface AppContextValue {
   signOut: () => void;
   clearGuestAttempts: () => void;
   updateAcademicYear: (userId: string, yearId: number) => void;
-  autoChangeStudentAcademicYear: (targetYearId: number) => {
+  autoChangeStudentAcademicYear: (targetYearId: number) => Promise<{
     ok: boolean;
     alreadyUsed?: boolean;
     error?: string;
     fromYearId?: number | null;
     toYearId?: number;
-  };
+  }>;
   updateUserRole: (userId: string, role: UserRole) => void;
   toggleFavoriteFolder: (folderId: string) => void;
 
@@ -217,6 +217,7 @@ interface AppContextValue {
 
   // Tickets & Notifications (routed through async ticketService)
   ticketMigrationWarning: string | null;
+  refreshTickets: () => Promise<void>;
   listTickets: (filters?: {
     status?: 'all' | TicketStatus;
     category?: 'all' | TicketCategory;
@@ -315,6 +316,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           exams: guestCatalog?.exams ?? prev.exams,
           versions: guestCatalog?.versions ?? prev.versions,
           questions: guestCatalog?.questions ?? prev.questions,
+          attempts: [],
+          tickets: [],
+          notifications: [],
+          auditLogs: [],
           questionKeys: {},
         }));
         setAuthLoading(false);
@@ -370,10 +375,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
-        const remoteCatalog = await examService.fetchCatalogAndAttempts({
-          isAuthenticated: true,
-          isVerifiedAdmin,
-        });
+        const usersForMerge = adminUsersList ?? [profile];
+        const [remoteCatalog, remoteTickets, remoteNotifications] = await Promise.all([
+          examService.fetchCatalogAndAttempts({
+            isAuthenticated: true,
+            isVerifiedAdmin,
+          }),
+          ticketService.fetchRemoteTickets(usersForMerge),
+          ticketService.fetchRemoteNotifications(),
+        ]);
 
         if (!active) return;
         commitState((prev) => {
@@ -385,6 +395,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...prev,
             currentUserId: profile.userId,
             users: mergedUsers,
+            ...(remoteTickets ? { tickets: remoteTickets } : {}),
+            ...(remoteNotifications ? { notifications: remoteNotifications } : {}),
             ...(remoteCatalog
               ? {
                   folders: remoteCatalog.folders,
@@ -621,7 +633,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const autoChangeStudentAcademicYear = useCallback(
-    (targetYearId: number) => {
+    async (targetYearId: number) => {
       const snap = stateRef.current;
       const actor = snap.users.find((u) => u.userId === snap.currentUserId) ?? null;
       if (!actor) {
@@ -655,7 +667,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const targetName = yearNames[targetYearId] ?? `الفرقة ${targetYearId}`;
 
       if (isSupabaseConfigured && supabase) {
-        void supabase.rpc('change_my_academic_year', { p_year: targetYearId });
+        const rpcRes = await supabase.rpc('change_my_academic_year', { p_year: targetYearId });
+        if (rpcRes.error) {
+          return {
+            ok: false,
+            error: 'تعذر تنفيذ تغيير الفرقة على الخادم حالياً. يمكنك فتح تذكرة للأدمن.',
+          };
+        }
+        const rpcData = (rpcRes.data ?? {}) as { ok?: boolean; reason?: string };
+        if (!rpcData.ok) {
+          if (rpcData.reason === 'already_used') {
+            commitState((prev) => ({
+              ...prev,
+              users: prev.users.map((u) =>
+                u.userId === actor.userId && !u.academicYearAutoChangedAt
+                  ? { ...u, academicYearAutoChangedAt: now }
+                  : u
+              ),
+            }));
+            return {
+              ok: false,
+              alreadyUsed: true,
+              fromYearId,
+              toYearId: targetYearId,
+              error:
+                'تم استخدام ميزة التصحيح التلقائي للفرقة مرة واحدة مسبقاً. يمكنك إرسال طلب تغيير الفرقة ليراجعه أدمن المنصة.',
+            };
+          }
+          return {
+            ok: false,
+            error: 'تعذر تغيير الفرقة الدراسية. يرجى التواصل مع الأدمن.',
+          };
+        }
+
+        // Refresh student catalog (new academic year folders/exams) and persisted notifications
+        const [refreshedCatalog, refreshedNotifications] = await Promise.all([
+          examService.fetchCatalogAndAttempts({
+            isAuthenticated: true,
+            isVerifiedAdmin: false,
+          }),
+          ticketService.fetchRemoteNotifications(),
+        ]);
+
+        commitState((prev) => ({
+          ...prev,
+          users: prev.users.map((u) =>
+            u.userId === actor.userId
+              ? {
+                  ...u,
+                  academicYearId: targetYearId,
+                  academicYearAutoChangedAt:
+                    actor.role === 'admin' ? u.academicYearAutoChangedAt : now,
+                }
+              : u
+          ),
+          ...(refreshedNotifications ? { notifications: refreshedNotifications } : {}),
+          ...(refreshedCatalog
+            ? {
+                folders: refreshedCatalog.folders,
+                resources: refreshedCatalog.resources,
+                exams: refreshedCatalog.exams,
+                versions: refreshedCatalog.versions,
+                questions: refreshedCatalog.questions,
+                attempts: refreshedCatalog.attempts,
+              }
+            : {}),
+        }));
+
+        return { ok: true, fromYearId, toYearId: targetYearId };
       }
 
       commitState((prev) => ({
@@ -2133,6 +2212,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [tryPersistStateWithTickets]
   );
 
+  const refreshTickets = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase || !stateRef.current.currentUserId) return;
+    const [remoteTickets, remoteNotifications] = await Promise.all([
+      ticketService.fetchRemoteTickets(stateRef.current.users),
+      ticketService.fetchRemoteNotifications(),
+    ]);
+    commitState((prev) => ({
+      ...prev,
+      ...(remoteTickets ? { tickets: remoteTickets } : {}),
+      ...(remoteNotifications ? { notifications: remoteNotifications } : {}),
+    }));
+  }, [commitState]);
+
   const getTicketAttachmentUrl: AppContextValue['getTicketAttachmentUrl'] = useCallback(
     async (attachmentId) => ticketService.getAttachmentUrl(attachmentId),
     []
@@ -2142,6 +2234,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (notificationId: string) => {
       const uid = stateRef.current.currentUserId;
       if (!uid) return;
+      void ticketService.markRemoteNotificationRead(notificationId);
       commitState((prev) => ({
         ...prev,
         notifications: prev.notifications.map((n) =>
@@ -2155,6 +2248,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const markAllNotificationsRead = useCallback(() => {
     const uid = stateRef.current.currentUserId;
     if (!uid) return;
+    void ticketService.markAllRemoteNotificationsRead(uid);
     commitState((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) =>
@@ -2225,6 +2319,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     gradeEssayAnswer,
     terminateAttempt,
     ticketMigrationWarning,
+    refreshTickets,
     listTickets,
     createTicket,
     replyToTicket,

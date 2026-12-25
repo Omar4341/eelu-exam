@@ -727,5 +727,152 @@ describe.skipIf(!hasStagingConfig)(
           .in('id', [privateAssetId, guestCoverId]);
       }
     });
+
+    it('Step 4 SQL/RLS: isolates tickets, enforces closed-ticket lock, blocks direct writes & notification spoofing, and requires aal2 MFA for admin status changes', async () => {
+      let createdTicketId: string | null = null;
+      let createdNotifId: string | null = null;
+
+      try {
+        // 1. Anon is refused from ticket RPCs
+        const anonCreate = await anonClient.rpc('create_ticket', {
+          p_subject: 'Anon attempt',
+          p_category: 'general',
+          p_body: 'Should fail',
+        });
+        expect(anonCreate.error).not.toBeNull();
+
+        // 2. Direct table INSERTs on tickets, ticket_messages, and notifications are REVOKED
+        const directTicket = await studentAClient.from('tickets').insert({
+          user_id: studentAId,
+          subject: 'Bypassed RPC',
+          category: 'general',
+          status: 'open',
+        });
+        expect(directTicket.error).not.toBeNull();
+
+        const directNotif = await studentAClient.from('notifications').insert({
+          user_id: studentBId,
+          title: 'Spoofed notification',
+          body: 'Should be blocked',
+        });
+        expect(directNotif.error).not.toBeNull();
+
+        // 3. Student A creates a ticket via hardened RPC
+        const createRes = await studentAClient.rpc('create_ticket', {
+          p_subject: 'مشكلة في سؤال الاختبار',
+          p_category: 'exam_issue',
+          p_body: 'السؤال رقم 1 يحتاج مراجعة',
+          p_related_exam_id: year1GuestExamId,
+        });
+        expect(createRes.error).toBeNull();
+        const createdPayload = createRes.data as {
+          ok?: boolean;
+          ticket?: { id?: string; ticket_number?: string; status?: string };
+        };
+        expect(createdPayload.ok).toBe(true);
+        expect(createdPayload.ticket?.ticket_number).toMatch(/^TKT-\d+$/);
+        expect(createdPayload.ticket?.status).toBe('open');
+        createdTicketId = createdPayload.ticket?.id ?? null;
+        expect(createdTicketId).toBeTruthy();
+
+        // 4. Student B CANNOT read Student A's ticket or messages, and CANNOT reply to it
+        const bReadTicket = await studentBClient
+          .from('tickets')
+          .select('id')
+          .eq('id', createdTicketId!);
+        expect(bReadTicket.data ?? []).toHaveLength(0);
+
+        const bReadMsgs = await studentBClient
+          .from('ticket_messages')
+          .select('id')
+          .eq('ticket_id', createdTicketId!);
+        expect(bReadMsgs.data ?? []).toHaveLength(0);
+
+        const bReplyA = await studentBClient.rpc('reply_to_ticket', {
+          p_ticket_id: createdTicketId!,
+          p_body: 'Cross-student reply attempt',
+        });
+        expect(bReplyA.error).not.toBeNull();
+
+        // 5. Student A CANNOT close their own ticket (admin aal2 only)
+        const stuClose = await studentAClient.rpc('set_ticket_status', {
+          p_ticket_id: createdTicketId!,
+          p_status: 'closed',
+        });
+        expect(stuClose.error).not.toBeNull();
+
+        // 6. Admin WITHOUT verified MFA (aal1) CANNOT close or reply to Student A's ticket
+        const aal1Close = await adminAal1Client.rpc('set_ticket_status', {
+          p_ticket_id: createdTicketId!,
+          p_status: 'closed',
+        });
+        expect(aal1Close.error).not.toBeNull();
+
+        const aal1Reply = await adminAal1Client.rpc('reply_to_ticket', {
+          p_ticket_id: createdTicketId!,
+          p_body: 'Unverified aal1 admin reply',
+        });
+        expect(aal1Reply.error).not.toBeNull();
+
+        // 7. Student A CAN reply to their own open ticket
+        const stuReply = await studentAClient.rpc('reply_to_ticket', {
+          p_ticket_id: createdTicketId!,
+          p_body: 'توضيح إضافي من الطالب',
+        });
+        expect(stuReply.error).toBeNull();
+        expect((stuReply.data as { status?: string; notify_student?: boolean })?.status).toBe('open');
+        expect((stuReply.data as { notify_student?: boolean })?.notify_student).toBe(false);
+
+        // 8. Close the ticket on the server -> Student A attempting to reply MUST be refused
+        const closeSrv = await serviceClient
+          .from('tickets')
+          .update({ status: 'closed' })
+          .eq('id', createdTicketId!);
+        expect(closeSrv.error).toBeNull();
+
+        const replyAfterClose = await studentAClient.rpc('reply_to_ticket', {
+          p_ticket_id: createdTicketId!,
+          p_body: 'Reply after closed',
+        });
+        expect(replyAfterClose.error).not.toBeNull();
+        expect(replyAfterClose.error?.message.toLowerCase()).toContain('closed');
+
+        // 9. Notifications: Student A can mark own notification is_read=true, but CANNOT edit title
+        const insNotif = await serviceClient
+          .from('notifications')
+          .insert({
+            user_id: studentAId,
+            title: 'إشعار اختبار',
+            body: 'تفاصيل',
+            link: '/tickets',
+            is_read: false,
+          })
+          .select('id')
+          .single();
+        expect(insNotif.error).toBeNull();
+        createdNotifId = insNotif.data?.id ?? null;
+
+        const markRead = await studentAClient
+          .from('notifications')
+          .update({ is_read: true })
+          .eq('id', createdNotifId!)
+          .select('is_read');
+        expect(markRead.error).toBeNull();
+        expect(markRead.data?.[0]?.is_read).toBe(true);
+
+        const tamperTitle = await studentAClient
+          .from('notifications')
+          .update({ title: 'Tampered' })
+          .eq('id', createdNotifId!);
+        expect(tamperTitle.error).not.toBeNull();
+      } finally {
+        if (createdTicketId) {
+          await serviceClient.from('tickets').delete().eq('id', createdTicketId);
+        }
+        if (createdNotifId) {
+          await serviceClient.from('notifications').delete().eq('id', createdNotifId);
+        }
+      }
+    });
   }
 );

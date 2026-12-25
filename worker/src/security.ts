@@ -121,7 +121,7 @@ export function isAllowedOrigin(
  */
 export function buildSafeRedirectUrl(
   env: Pick<WorkerEnv, 'APP_ORIGIN'>,
-  path: '/reset-password' | '/'
+  path: '/reset-password' | '/tickets' | '/'
 ): string {
   const exact = normalizeExactOrigin(env.APP_ORIGIN);
   if (!exact) {
