@@ -1,7 +1,7 @@
 # Step 1 Staging Setup Runbook — Auth, Roles, Passwords, Gmail SMTP & Admin MFA
 
 > **Strict Security Rules:**
-> - **NEVER** use wildcard `*.workers.dev` in Redirect URLs, CORS, CSP, or Turnstile. Use ONLY the exact full hostname of your staging Worker (e.g., `https://etqan-staging.<your-subdomain>.workers.dev`).
+> - **NEVER** use wildcard `*.workers.dev` in Redirect URLs, CORS, CSP, or Turnstile. Use ONLY the exact full hostname of your staging Worker (e.g., `https://etqan-staging.etqan-ao.workers.dev`).
 > - `http://localhost:5173` is allowed on **Staging ONLY** — never add `localhost` to Production.
 > - Never paste keys/passwords in chat or commit `.env` / `.dev.vars`.
 
@@ -22,8 +22,8 @@ pnpm exec wrangler login
 ## 2. Link & Push Migrations to Supabase **Staging**
 
 ```powershell
-# Replace <STAGING_PROJECT_REF> with your staging project ref from Supabase Dashboard -> Project Settings
-pnpm exec supabase link --project-ref <STAGING_PROJECT_REF>
+# Replace ocnbcnhtuygpezbtdyoa with your staging project ref from Supabase Dashboard -> Project Settings
+pnpm exec supabase link --project-ref ocnbcnhtuygpezbtdyoa
 pnpm exec supabase db push
 ```
 
@@ -34,16 +34,16 @@ Verify `0001_initial_schema.sql`, `0002_auth_roles_mfa_hardening.sql`, and `0003
 ## 3. Configure Supabase Auth (Staging Dashboard)
 
 1. **Authentication → URL Configuration:**
-   - **Site URL:** `https://etqan-staging.<your-subdomain>.workers.dev`
+   - **Site URL:** `https://etqan-staging.etqan-ao.workers.dev`
    - **Redirect URLs (EXACT hostnames only — NO wildcards!):**
-     - `https://etqan-staging.<your-subdomain>.workers.dev/`
-     - `https://etqan-staging.<your-subdomain>.workers.dev/reset-password`
+     - `https://etqan-staging.etqan-ao.workers.dev/`
+     - `https://etqan-staging.etqan-ao.workers.dev/reset-password`
      - `http://localhost:5173/` *(Staging ONLY)*
      - `http://localhost:5173/reset-password` *(Staging ONLY)*
 
 2. **Authentication → Providers → Google (Main Login Option):**
    - Create OAuth 2.0 Web Client in Google Cloud Console.
-   - Authorized redirect URI in Google Cloud: `https://<STAGING_PROJECT_REF>.supabase.co/auth/v1/callback`
+   - Authorized redirect URI in Google Cloud: `https://ocnbcnhtuygpezbtdyoa.supabase.co/auth/v1/callback`
    - Paste Client ID & Client Secret in Supabase Dashboard → Providers → Google.
 
 3. **Authentication → Providers → Email & Password Security:**
@@ -52,7 +52,7 @@ Verify `0001_initial_schema.sql`, `0002_auth_roles_mfa_hardening.sql`, and `0003
    - Enable **TOTP MFA** under **Authentication → Multi-Factor** (and enroll a **2nd backup TOTP factor** on your admin account in `/account`).
 
 4. **Authentication → Attack Protection & Rate Limits:**
-   - Enable **Cloudflare Turnstile**, paste your Turnstile Secret Key (widget hostnames set ONLY to exact `etqan-staging.<your-subdomain>.workers.dev` and `localhost` for Staging). This protects **direct browser calls using the `anon` key** (login, signup, direct `/recover`).
+   - Enable **Cloudflare Turnstile**, paste your Turnstile Secret Key (widget hostnames set ONLY to exact `etqan-staging.etqan-ao.workers.dev` and `localhost` for Staging). This protects **direct browser calls using the `anon` key** (login, signup, direct `/recover`).
    - **Important:** Because Supabase Auth's `verifyCaptcha` middleware skips CAPTCHA when `service_role` is used (which our Worker uses for `Sb-Forwarded-For`), our Worker ALSO sets `TURNSTILE_SECRET_KEY` and verifies Turnstile **once** on `/api/auth/forgot-password` before calling `/auth/v1/recover` — so Turnstile is verified **once** on every path and never skipped!
    - Under **Authentication → Rate Limits**:
      - **Enable `IP Address Forwarding`** (CRITICAL! The Worker sends `Sb-Forwarded-For: <CF-Connecting-IP>` with `service_role` so Supabase rate-limits each student by their real IP instead of treating all users as one Worker IP).
@@ -89,8 +89,8 @@ Verify `0001_initial_schema.sql`, `0002_auth_roles_mfa_hardening.sql`, and `0003
 ## 4. Configure & Deploy Cloudflare Worker (Staging)
 
 1. Update exact staging hostname in `wrangler.toml` under `[env.staging.vars]`:
-   - `APP_ORIGIN = "https://etqan-staging.<your-subdomain>.workers.dev"`
-   - `SUPABASE_URL = "https://<STAGING_PROJECT_REF>.supabase.co"`
+   - `APP_ORIGIN = "https://etqan-staging.etqan-ao.workers.dev"`
+   - `SUPABASE_URL = "https://ocnbcnhtuygpezbtdyoa.supabase.co"`
    - `ALLOW_LOCALHOST = "true"` *(Staging ONLY — always `"false"` in production!)*
 2. Set Worker Secrets via CLI (you enter values directly in terminal):
    ```powershell
