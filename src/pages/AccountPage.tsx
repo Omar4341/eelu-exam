@@ -9,14 +9,13 @@ import {
   KeyRound,
   Lock,
   Plus,
-  RotateCcw,
   Shield,
   ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { ACADEMIC_YEARS } from '../data/seedData';
+import { ACADEMIC_YEARS } from '../data/academicYears';
 import { isSupabaseConfigured } from '../lib/supabase';
 import {
   authService,
@@ -26,7 +25,7 @@ import {
 } from '../services/authService';
 
 export const AccountPage: React.FC = () => {
-  const { currentUser, updateAcademicYear, resetDemoData } = useApp();
+  const { currentUser, updateAcademicYear } = useApp();
   const navigate = useNavigate();
 
   // Password Change state (logged-in identity confirmation)
@@ -209,7 +208,7 @@ export const AccountPage: React.FC = () => {
               وضع الاتصال بالبيانات
             </div>
             <div className="mt-1 font-heading text-base font-bold text-slate-900 dark:text-white">
-              {isSupabaseConfigured ? 'متصل بـ Supabase' : 'وضع التجربة المحلي (Local Engine)'}
+              {isSupabaseConfigured ? 'متصل بـ Supabase' : 'بانتظار ربط Supabase'}
             </div>
           </div>
         </div>
@@ -613,19 +612,6 @@ export const AccountPage: React.FC = () => {
                 </button>
               </div>
             )}
-          </div>
-        )}
-
-        {!isSupabaseConfigured && (
-          <div className="mt-8 border-t border-slate-100 pt-5 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={resetDemoData}
-              className="touch-target inline-flex cursor-pointer items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
-            >
-              <RotateCcw className="h-4 w-4" />
-              إعادة ضبط البيانات التجريبية
-            </button>
           </div>
         )}
       </div>

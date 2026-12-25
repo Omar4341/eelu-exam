@@ -28,7 +28,7 @@ import {
 } from '../components/BassthalkArt';
 import { FolderCoverImage } from '../components/FolderCoverImage';
 import { useApp } from '../context/AppContext';
-import { ACADEMIC_YEARS } from '../data/seedData';
+import { ACADEMIC_YEARS } from '../data/academicYears';
 import type { Folder } from '../types/domain';
 
 const YEAR_FOLDER_THEMES: Record<number, { gradient: string; tab: string; badge: string }> = {

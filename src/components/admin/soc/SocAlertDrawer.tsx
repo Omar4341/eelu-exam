@@ -189,11 +189,6 @@ export const SocAlertDrawer: React.FC<SocAlertDrawerProps> = ({
               >
                 {SOC_ALERT_STATUS_LABELS[alert.status]}
               </span>
-              {alert.is_demo && (
-                <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
-                  بيانات تجريبية
-                </span>
-              )}
             </div>
             <h2
               id="soc-alert-drawer-title"

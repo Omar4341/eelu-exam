@@ -20,7 +20,7 @@ import { AcademicBackdrop } from './AcademicBackdrop';
 import { EtqanMascotLogo } from './BassthalkArt';
 import { PlatformAnnouncementBar } from './PlatformAnnouncementBar';
 import { useApp } from '../context/AppContext';
-import { ACADEMIC_YEARS } from '../data/seedData';
+import { ACADEMIC_YEARS } from '../data/academicYears';
 import { TEAM_MEMBERS, TEAM_NAME } from '../data/teamData';
 
 const UserCircleAvatar: React.FC<{
@@ -156,7 +156,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     markNotificationRead,
     markAllNotificationsRead,
     signOut,
-    signInAsDemo,
   } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
@@ -781,49 +780,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                         )}
                       </div>
 
-                      {/* Compact Demo Role Switcher */}
-                      <div className="mx-3 my-2 h-px bg-slate-200/80 dark:bg-slate-800" />
-                      <div className="flex items-center justify-between gap-2 px-3 py-1">
-                        <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
-                          وضع التجربة
-                        </span>
-                        <div className="flex items-center gap-1 rounded-lg bg-slate-100/90 p-0.5 dark:bg-slate-800/80">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              signInAsDemo('stu-ahmed-1');
-                              setProfileMenuOpen(false);
-                              navigate('/');
-                            }}
-                            className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-extrabold transition ${
-                              currentUser.role === 'student'
-                                ? 'bg-[#0080FF] text-white shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-                            }`}
-                          >
-                            <GraduationCap className="h-3 w-3" />
-                            طالب
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              signInAsDemo('admin-omar-1');
-                              setProfileMenuOpen(false);
-                              navigate('/admin');
-                            }}
-                            className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-extrabold transition ${
-                              currentUser.role === 'admin'
-                                ? 'bg-[#0080FF] text-white shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-                            }`}
-                          >
-                            <ShieldCheck className="h-3 w-3" />
-                            أدمن
-                          </button>
-                        </div>
-                      </div>
-
                       {/* Bottom Sign Out */}
+                      <div className="mx-3 my-2 h-px bg-slate-200/80 dark:bg-slate-800" />
                       <button
                         type="button"
                         role="menuitem"

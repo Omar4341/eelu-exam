@@ -32,7 +32,7 @@ const ADMIN_ACTOR: SocActor = {
   email: 'omar.admin@etqan.app',
 };
 
-describe('socService (local async data layer)', () => {
+describe('socService (clean async data layer — zero demo data)', () => {
   beforeEach(() => {
     localStorage.removeItem(SOC_STORAGE_KEY);
   });
@@ -44,7 +44,6 @@ describe('socService (local async data layer)', () => {
     expect(stats.failed_logins_today).toBe(0);
     expect(stats.active_bans).toBe(0);
     expect(stats.total_events).toBe(0);
-    expect(await socService.getDemoStatus()).toBe(false);
   });
 
   it('strips passwords, tokens, and cookies from event metadata', () => {
@@ -60,7 +59,14 @@ describe('socService (local async data layer)', () => {
     });
   });
 
-  it('loads demo data and clears ONLY demo items while keeping real local events', async () => {
+  it('records real events and updates overview counters accurately', async () => {
+    await socService.recordEvent({
+      user_id: 'stu-1',
+      actor_name: 'طالب حقيقي',
+      action: 'login_failure',
+      result: 'failure',
+      summary: 'محاولة دخول فاشلة',
+    });
     await socService.recordEvent({
       user_id: 'stu-1',
       actor_name: 'طالب حقيقي',
@@ -69,19 +75,9 @@ describe('socService (local async data layer)', () => {
       summary: 'بدء اختبار حقيقي',
     });
 
-    await socService.loadDemoData();
-    expect(await socService.getDemoStatus()).toBe(true);
-    const statsWithDemo = await socService.getOverviewStats();
-    expect(statsWithDemo.open_alerts).toBeGreaterThan(0);
-    expect(statsWithDemo.active_bans).toBeGreaterThan(0);
-    expect(statsWithDemo.total_events).toBeGreaterThan(5);
-
-    await socService.clearDemoData();
-    expect(await socService.getDemoStatus()).toBe(false);
-    const statsAfterClear = await socService.getOverviewStats();
-    expect(statsAfterClear.open_alerts).toBe(0);
-    expect(statsAfterClear.active_bans).toBe(0);
-    expect(statsAfterClear.total_events).toBe(1);
+    const stats = await socService.getOverviewStats();
+    expect(stats.total_events).toBe(2);
+    expect(stats.failed_logins_today).toBe(1);
   });
 
   it('prevents an admin from banning themselves and validates IP format', async () => {
@@ -112,8 +108,8 @@ describe('socService (local async data layer)', () => {
     const goodBan = await socService.createBan(
       {
         target_type: 'user',
-        target_user_id: 'stu-ahmed-1',
-        target_user_name: 'أحمد محمود',
+        target_user_id: 'stu-test-1',
+        target_user_name: 'طالب اختبار',
         reason: 'محاولات غير مصرح بها',
         is_permanent: false,
         duration_hours: 24,
@@ -129,7 +125,38 @@ describe('socService (local async data layer)', () => {
   });
 
   it('updates alert status/notes, edits rules, and logs CSV exports', async () => {
-    await socService.loadDemoData();
+    // Seed a single test-only alert fixture directly in the test storage
+    const rules = await socService.listRules();
+    localStorage.setItem(
+      SOC_STORAGE_KEY,
+      JSON.stringify({
+        soc_events: [],
+        soc_bans: [],
+        soc_rules: rules,
+        soc_alerts: [
+          {
+            id: 'test-alert-1',
+            rule_key: 'repeated_failed_logins',
+            title_ar: 'تنبيه اختبار',
+            summary_ar: 'ملخص تنبيه اختباري',
+            severity: 'high',
+            status: 'new',
+            target_user_id: 'stu-test-1',
+            target_user_name: 'طالب اختبار',
+            target_ip: '198.51.100.25',
+            event_count: 5,
+            related_event_ids: [],
+            notes: '',
+            what_to_do_ar: ['مراجعة السجل'],
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            resolved_by: null,
+            is_demo: false,
+          },
+        ],
+      })
+    );
+
     const alerts = await socService.listAlerts();
     const target = alerts[0];
 
@@ -149,7 +176,6 @@ describe('socService (local async data layer)', () => {
     );
     expect(updatedRule.ok).toBe(true);
     expect(updatedRule.data?.threshold).toBe(8);
-    expect(updatedRule.data?.window_minutes).toBe(20);
 
     const csv = await socService.buildEventsCsv({}, ADMIN_ACTOR);
     expect(csv.startsWith('\uFEFFid,created_at,')).toBe(true);

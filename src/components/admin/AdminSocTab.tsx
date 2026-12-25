@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Database,
   Download,
   FileText,
   Globe,
@@ -19,7 +18,6 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
-  Trash2,
   User,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -97,10 +95,8 @@ export const AdminSocTab: React.FC = () => {
   const { currentUser, users } = useApp();
   const [activeTab, setActiveTab] = useState<SocTab>('overview');
   const [loading, setLoading] = useState(true);
-  const [busyDemo, setBusyDemo] = useState(false);
 
   // Core state fetched strictly through async socService
-  const [hasDemoData, setHasDemoData] = useState(false);
   const [stats, setStats] = useState<SocOverviewStats>(EMPTY_STATS);
   const [allEvents, setAllEvents] = useState<SocEvent[]>([]);
   const [alerts, setAlerts] = useState<SocAlert[]>([]);
@@ -151,16 +147,14 @@ export const AdminSocTab: React.FC = () => {
   }, []);
 
   const refreshCoreData = useCallback(async () => {
-    const [demoFlag, nextStats, nextAllEvents, nextAlerts, nextBans, nextRules] =
+    const [nextStats, nextAllEvents, nextAlerts, nextBans, nextRules] =
       await Promise.all([
-        socService.getDemoStatus(),
         socService.getOverviewStats(),
         socService.listAllEventsRaw(),
         socService.listAlerts(),
         socService.listBans(),
         socService.listRules(),
       ]);
-    setHasDemoData(demoFlag);
     setStats(nextStats);
     setAllEvents(nextAllEvents);
     setAlerts(nextAlerts);
@@ -234,23 +228,6 @@ export const AdminSocTab: React.FC = () => {
         (activeAlert.target_ip && ev.ip_address === activeAlert.target_ip)
     ).slice(0, 8);
   }, [activeAlert, allEvents]);
-
-  const handleLoadDemo = async () => {
-    setBusyDemo(true);
-    const res = await socService.loadDemoData();
-    await refreshAll();
-    setBusyDemo(false);
-    if (res.ok) showNotice('تم تحميل البيانات التجريبية للمعاينة.');
-  };
-
-  const handleClearDemo = async () => {
-    setBusyDemo(true);
-    const res = await socService.clearDemoData();
-    setActiveAlertId(null);
-    await refreshAll();
-    setBusyDemo(false);
-    if (res.ok) showNotice('تم مسح البيانات التجريبية مع الإبقاء على الأحداث المحلية الفعلية.');
-  };
 
   const handleExportCsv = async () => {
     const csv = await socService.buildEventsCsv(
@@ -331,44 +308,16 @@ export const AdminSocTab: React.FC = () => {
                 <h2 className="font-heading text-lg font-black text-slate-900 sm:text-xl dark:text-white">
                   مركز العمليات الأمنية (SOC)
                 </h2>
-                {hasDemoData && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800 dark:border-amber-700/80 dark:bg-amber-950/50 dark:text-amber-300">
-                    <Database className="h-3 w-3" />
-                    بيانات تجريبية
-                  </span>
-                )}
               </div>
               <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
                 <Info className="h-3.5 w-3.5 shrink-0 text-[#0080FF] dark:text-sky-400" />
-                <span>وضع محلي: العرض فقط، الحماية الحقيقية بعد ربط Supabase</span>
+                <span>تُعرض هنا الأحداث والتنبيهات الأمنية الفعلية فقط</span>
               </p>
             </div>
           </div>
 
-          {/* Right Controls: Demo Loader/Clear + Refresh + Gear Rules Button */}
+          {/* Right Controls: Refresh + Gear Rules Button */}
           <div className="flex flex-wrap items-center gap-2">
-            {hasDemoData ? (
-              <button
-                type="button"
-                disabled={busyDemo}
-                onClick={() => void handleClearDemo()}
-                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-700 transition hover:bg-rose-600 hover:text-white disabled:opacity-50 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>مسح البيانات التجريبية</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={busyDemo}
-                onClick={() => void handleLoadDemo()}
-                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-extrabold text-[#0066CC] transition hover:bg-[#0080FF] hover:text-white disabled:opacity-50 dark:border-sky-500/35 dark:bg-sky-500/12 dark:text-sky-300 dark:hover:bg-sky-500 dark:hover:text-white"
-              >
-                <Database className="h-3.5 w-3.5" />
-                <span>تحميل بيانات تجريبية</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => void refreshAll()}
@@ -550,7 +499,7 @@ export const AdminSocTab: React.FC = () => {
                   لا توجد تنبيهات أمنية حالياً
                 </p>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  يمكنك الضغط على «تحميل بيانات تجريبية» بالأعلى لمعاينة شكل التنبيهات والدرج الجانبي.
+                  ستظهر التنبيهات الأمنية هنا تلقائياً عند رصد أي نشاط مشبوه.
                 </p>
               </div>
             ) : (
@@ -656,7 +605,7 @@ export const AdminSocTab: React.FC = () => {
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 {alerts.length === 0
-                  ? 'اضغط «تحميل بيانات تجريبية» لمعاينة التنبيهات وإجراءات الاستجابة.'
+                  ? 'لم يتم رصد أي تنبيهات أمنية حتى الآن.'
                   : 'جرّب تغيير حالة الفلتر أو مسح نص البحث.'}
               </p>
             </div>
@@ -800,7 +749,7 @@ export const AdminSocTab: React.FC = () => {
                   لا توجد أحداث في السجل
                 </p>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  تظهر هنا الأحداث المحلية الحقيقية فور تنفيذ أي عملية، أو يمكنك تحميل بيانات تجريبية للمعاينة.
+                  تظهر هنا الأحداث الأمنية الحقيقية فور تنفيذ أي عملية على المنصة.
                 </p>
               </div>
             ) : (

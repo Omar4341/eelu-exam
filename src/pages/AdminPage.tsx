@@ -40,7 +40,7 @@ import { AdminSocTab } from '../components/admin/AdminSocTab';
 import { AdminTestsTab } from '../components/admin/AdminTestsTab';
 import { AdminUserProfileModal } from '../components/admin/AdminUserProfileModal';
 import { useApp } from '../context/AppContext';
-import { ACADEMIC_YEARS } from '../data/seedData';
+import { ACADEMIC_YEARS } from '../data/academicYears';
 import { getAttachmentObjectUrl, saveResourceFile } from '../lib/attachmentStore';
 import { isAllowedImageUpload } from '../lib/grading';
 import { safeHttpsUrl, safeMediaPreviewUrl } from '../lib/safeUrl';

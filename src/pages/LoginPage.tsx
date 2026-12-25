@@ -10,21 +10,19 @@ import {
   KeyRound,
   Lock,
   Mail,
-  ShieldCheck,
   User,
-  UserCheck,
 } from 'lucide-react';
 import { TurnstileWidget } from '../components/auth/TurnstileWidget';
 import { EtqanMascotLogo, LoginKeyholeArt } from '../components/BassthalkArt';
 import { useApp } from '../context/AppContext';
-import { ACADEMIC_YEARS } from '../data/seedData';
+import { ACADEMIC_YEARS } from '../data/academicYears';
 import { isSupabaseConfigured, turnstileSiteKey } from '../lib/supabase';
 import { authService, MIN_PASSWORD_LENGTH } from '../services/authService';
 
 export const LoginPage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { currentUser, darkMode, signInAsDemo, signInWithEmail, updateAcademicYear } = useApp();
+  const { currentUser, darkMode, signInWithEmail, updateAcademicYear } = useApp();
 
   const isRegisterRoute = location.pathname === '/register';
   const [view, setView] = useState<'login' | 'register' | 'forgot'>(
@@ -40,8 +38,6 @@ export const LoginPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
-
-  const showDevDemoShortcuts = !isSupabaseConfigured && import.meta.env.DEV;
 
   // Already signed in with an academic year: go straight to dashboard
   if (currentUser && currentUser.academicYearId) {
@@ -91,12 +87,7 @@ export const LoginPage: React.FC = () => {
     setErrorMsg(null);
     setInfoMsg(null);
     if (!isSupabaseConfigured) {
-      if (showDevDemoShortcuts) {
-        signInAsDemo('stu-ahmed-1');
-        navigate('/');
-      } else {
-        setErrorMsg('تسجيل الدخول بحساب Google غير مفعّل بعد في هذه البيئة.');
-      }
+      setErrorMsg('تسجيل الدخول بحساب Google غير مفعّل بعد في هذه البيئة.');
       return;
     }
     setSubmitting(true);
@@ -134,7 +125,7 @@ export const LoginPage: React.FC = () => {
     if (!email.trim()) return;
 
     if (!isSupabaseConfigured) {
-      if (!showDevDemoShortcuts) {
+      if (!import.meta.env.DEV) {
         setErrorMsg('خدمة المصادقة غير مهيأة حالياً.');
         return;
       }
@@ -414,39 +405,6 @@ export const LoginPage: React.FC = () => {
                     </>
                   )}
                 </div>
-
-                {/* Dev-only local demo shortcuts — strictly hidden on Staging & Production */}
-                {showDevDemoShortcuts && (
-                  <div className="mt-6 rounded-2xl border border-blue-200/70 bg-white/80 p-3.5 dark:border-slate-700 dark:bg-slate-900/70">
-                    <div className="mb-2 text-center text-[11px] font-extrabold text-slate-500">
-                      وضع التطوير المحلي فقط (مخفي تلقائياً على Staging و Production):
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          signInAsDemo('stu-ahmed-1');
-                          navigate('/');
-                        }}
-                        className="touch-target flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#EEF6FF] px-3 py-2 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:bg-blue-950/60 dark:text-blue-300"
-                      >
-                        <UserCheck className="h-4 w-4" />
-                        طالب (تجريبي)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          signInAsDemo('admin-omar-1');
-                          navigate('/admin');
-                        }}
-                        className="touch-target flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#ECFDF5] px-3 py-2 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-600 hover:text-white dark:bg-emerald-950/60 dark:text-emerald-300"
-                      >
-                        <ShieldCheck className="h-4 w-4" />
-                        أدمن (تجريبي)
-                      </button>
-                    </div>
-                  </div>
-                )}
               </>
             )}
           </div>

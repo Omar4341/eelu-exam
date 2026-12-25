@@ -41,7 +41,7 @@ import {
 } from 'lucide-react';
 import { FolderCoverImage } from '../FolderCoverImage';
 import { useApp } from '../../context/AppContext';
-import { ACADEMIC_YEARS } from '../../data/seedData';
+import { ACADEMIC_YEARS } from '../../data/academicYears';
 import { isAllowedImageUpload } from '../../lib/grading';
 import {
   parseQuestionImport,

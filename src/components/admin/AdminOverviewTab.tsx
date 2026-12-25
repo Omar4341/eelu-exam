@@ -20,7 +20,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { ACADEMIC_YEARS } from '../../data/seedData';
+import { ACADEMIC_YEARS } from '../../data/academicYears';
 import type { Folder } from '../../types/domain';
 
 const FOLDER_ICONS: Record<

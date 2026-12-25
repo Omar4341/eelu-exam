@@ -1,4 +1,4 @@
-import { ACADEMIC_YEARS } from '../data/seedData';
+import { ACADEMIC_YEARS } from '../data/academicYears';
 import {
   deleteAttachment,
   getAttachmentObjectUrl,

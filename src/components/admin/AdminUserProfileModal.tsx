@@ -17,7 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { ACADEMIC_YEARS } from '../../data/seedData';
+import { ACADEMIC_YEARS } from '../../data/academicYears';
 import { authService } from '../../services/authService';
 import type { UserProfile, UserRole } from '../../types/domain';
 

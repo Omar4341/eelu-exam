@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { EtqanDrawnWordmark } from '../components/BassthalkArt';
 import { useApp } from '../context/AppContext';
-import { ACADEMIC_YEARS } from '../data/seedData';
+import { ACADEMIC_YEARS } from '../data/academicYears';
 import { TEAM_NAME } from '../data/teamData';
 
 const YEAR_CARD_ACCENTS: Record<number, { gradient: string; tab: string }> = {

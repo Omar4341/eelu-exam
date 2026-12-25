@@ -1,19 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  SEED_ATTEMPTS,
-  SEED_AUDIT_LOGS,
-  SEED_EXAMS,
-  SEED_FOLDERS,
-  SEED_KEYS,
-  SEED_NOTIFICATIONS,
-  SEED_QUESTIONS,
-  SEED_RESOURCES,
-  SEED_REVISIONS,
-  SEED_TICKETS,
-  SEED_USERS,
-  SEED_VERSIONS,
-} from '../data/seedData';
-import {
   autoGradeQuestionRaw,
   gradeAttempt,
   isWithinSubmissionWindow,
@@ -78,27 +64,7 @@ interface PersistedState {
 const STORAGE_KEY = STATE_STORAGE_KEY;
 export const GUEST_USER_ID = 'guest';
 
-function createSeedState(): PersistedState {
-  return {
-    currentUserId: null,
-    darkMode: false,
-    announcement: null,
-    users: SEED_USERS,
-    folders: SEED_FOLDERS,
-    resources: SEED_RESOURCES,
-    exams: SEED_EXAMS,
-    versions: SEED_VERSIONS,
-    questions: SEED_QUESTIONS,
-    questionKeys: SEED_KEYS,
-    attempts: SEED_ATTEMPTS,
-    tickets: SEED_TICKETS,
-    notifications: SEED_NOTIFICATIONS,
-    revisions: SEED_REVISIONS,
-    auditLogs: SEED_AUDIT_LOGS,
-  };
-}
-
-function createEmptyProductionState(): PersistedState {
+function createEmptyState(): PersistedState {
   return {
     currentUserId: null,
     darkMode: false,
@@ -122,10 +88,10 @@ function loadInitialState(): { state: PersistedState; migrationWarning: string |
   const migration = migrateTicketsOnce();
   const migrationWarning = !migration.ok ? (migration.error ?? null) : null;
 
-  // On Staging & Production (Supabase configured), NEVER load SEED_KEYS or mock seedData
+  // On Staging & Production (Supabase configured), ALWAYS start clean and hydrate from Supabase
   if (isSupabaseConfigured) {
     return {
-      state: createEmptyProductionState(),
+      state: createEmptyState(),
       migrationWarning,
     };
   }
@@ -136,9 +102,9 @@ function loadInitialState(): { state: PersistedState; migrationWarning: string |
       return { state: JSON.parse(raw) as PersistedState, migrationWarning };
     }
   } catch {
-    // Fallback to seed data
+    // Fallback to clean empty state
   }
-  return { state: createSeedState(), migrationWarning };
+  return { state: createEmptyState(), migrationWarning };
 }
 
 interface AppContextValue {
@@ -167,7 +133,6 @@ interface AppContextValue {
 
   // Auth & Profile
   isGuest: boolean;
-  signInAsDemo: (userId: string) => void;
   signInWithEmail: (email: string, fullName?: string, yearId?: number | null) => void;
   signOut: () => void;
   clearGuestAttempts: () => void;
@@ -263,7 +228,6 @@ interface AppContextValue {
   getTicketAttachmentUrl: (attachmentId: string) => Promise<string | null>;
   markNotificationRead: (notificationId: string) => void;
   markAllNotificationsRead: () => void;
-  resetDemoData: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -545,28 +509,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return state.questionKeys[questionId];
     },
     [currentUser, state.questionKeys]
-  );
-
-  const signInAsDemo = useCallback(
-    (userId: string) => {
-      // Demo shortcuts are strictly forbidden when Supabase Auth is active or in production builds
-      if (isSupabaseConfigured || !import.meta.env.DEV) return;
-      const targetUser = stateRef.current.users.find((u) => u.userId === userId);
-      commitState((prev) => ({ ...prev, currentUserId: userId }));
-      if (targetUser) {
-        void socService.recordEvent({
-          user_id: targetUser.userId,
-          actor_name: targetUser.fullName,
-          actor_email: targetUser.email,
-          action: 'login_success',
-          result: 'success',
-          severity: 'low',
-          summary: `تسجيل دخول (${targetUser.role === 'admin' ? 'أدمن' : 'طالب'}): ${targetUser.fullName}`,
-          metadata: { role: targetUser.role },
-        });
-      }
-    },
-    [commitState]
   );
 
   const signInWithEmail = useCallback(
@@ -2221,17 +2163,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   }, [commitState]);
 
-  const resetDemoData = useCallback(() => {
-    const keepUserId = stateRef.current.currentUserId;
-    localStorage.removeItem(STORAGE_KEY);
-    const fresh: PersistedState = {
-      ...createSeedState(),
-      currentUserId: keepUserId,
-    };
-    stateRef.current = fresh;
-    setStateRaw(fresh);
-  }, []);
-
   const value: AppContextValue = {
     currentUser,
     authLoading,
@@ -2260,7 +2191,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     getReviewKeyForAttempt,
     getAdminQuestionKey,
     isGuest: !currentUser,
-    signInAsDemo,
     signInWithEmail,
     signOut,
     clearGuestAttempts,
@@ -2302,7 +2232,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     getTicketAttachmentUrl,
     markNotificationRead,
     markAllNotificationsRead,
-    resetDemoData,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
