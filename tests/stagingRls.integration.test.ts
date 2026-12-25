@@ -331,12 +331,21 @@ describe.skipIf(!hasStagingConfig)(
     });
 
     it('prevents a student from self-promoting, reading other profiles, reading question_keys, or directly updating academic_year_id', async () => {
-      // Cannot self-promote in user_roles
+      // Cannot self-promote in user_roles (with .select() + authoritative service_role DB check)
       const promo = await studentAClient
         .from('user_roles')
         .update({ role: 'admin' })
-        .eq('user_id', studentAId);
-      expect(promo.error !== null || (promo.data as unknown[] | null)?.length === 0).toBe(true);
+        .eq('user_id', studentAId)
+        .select('role');
+      expect(promo.error !== null || (promo.data ?? []).length === 0).toBe(true);
+
+      const verifyRole = await serviceClient
+        .from('user_roles')
+        .select('role')
+        .eq('user_id', studentAId)
+        .single();
+      expect(verifyRole.error).toBeNull();
+      expect(verifyRole.data?.role).toBe('student');
 
       // Cannot directly UPDATE academic_year_id on profiles (revoked at column level!)
       const directYear = await studentAClient
