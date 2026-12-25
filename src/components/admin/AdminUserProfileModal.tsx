@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState } from 'react';
+import { ModalLayer } from '../ModalLayer';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
@@ -41,20 +41,6 @@ export const AdminUserProfileModal: React.FC<{
   const [resetSending, setResetSending] = useState(false);
   const [resetFeedback, setResetFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Lock background page scroll so ONLY the modal body scrolls
-  useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onClose]);
-
   const userAttempts = attempts.filter((a) => a.userId === user.userId);
   const userTickets = tickets.filter((t) => t.userId === user.userId);
   const graded = userAttempts.filter((a) => a.score !== null && a.maxScore > 0);
@@ -91,17 +77,15 @@ export const AdminUserProfileModal: React.FC<{
     });
   };
 
-  return createPortal(
-    <div
+  return (
+    <ModalLayer onDismiss={onClose}
       dir="rtl"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
+      className="z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-4 backdrop-blur-xs"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="app-card flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl text-slate-900 dark:text-slate-100"
+        className="app-card flex w-full max-w-3xl flex-col overflow-hidden rounded-3xl text-slate-900 dark:text-slate-100"
       >
         {/* Pinned Header */}
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
@@ -139,7 +123,7 @@ export const AdminUserProfileModal: React.FC<{
         </div>
 
         {/* Strictly Contained Scrollable Body */}
-        <div className="tickets-scroll flex-1 space-y-6 overflow-y-auto overscroll-y-contain p-6">
+        <div data-scroll-lock-allow className="modal-scroll tickets-scroll space-y-6 p-6">
 
         {/* 3 Quick KPI Tiles */}
         <div className="grid grid-cols-3 gap-3">
@@ -413,7 +397,6 @@ export const AdminUserProfileModal: React.FC<{
         </div>
         </div>
       </div>
-    </div>,
-    document.body
+    </ModalLayer>
   );
 };

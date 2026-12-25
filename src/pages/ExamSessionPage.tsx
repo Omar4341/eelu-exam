@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ModalLayer } from '../components/ModalLayer';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -132,20 +133,6 @@ export const ExamSessionPage: React.FC = () => {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [questionMapOpen, setQuestionMapOpen] = useState(false);
 
-  // Lock page scroll & allow Esc when Question Map is open
-  useEffect(() => {
-    if (!questionMapOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setQuestionMapOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [questionMapOpen]);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeMatchLeftId, setActiveMatchLeftId] = useState<string | null>(null);
@@ -1496,13 +1483,11 @@ export const ExamSessionPage: React.FC = () => {
           (q) => activeAttempt?.answers[q.id]?.instantFeedback?.isCorrect === false
         );
         return (
-          <div
+          <ModalLayer onDismiss={() => setQuestionMapOpen(false)}
             dir="rtl"
-            role="dialog"
-            aria-modal="true"
             aria-labelledby="question-map-title"
             onClick={() => setQuestionMapOpen(false)}
-            className="qmap-backdrop fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 sm:px-4"
+            className="qmap-backdrop z-50 flex items-end justify-center bg-slate-950/55 sm:px-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -1548,7 +1533,7 @@ export const ExamSessionPage: React.FC = () => {
               </div>
 
               {/* Smooth Scrollable Question Number Grid (5 cols on mobile, 8 cols on desktop) */}
-              <div className="tickets-scroll flex-1 overflow-y-auto overscroll-y-contain border-t border-slate-100 px-5 py-4 sm:px-7 sm:py-5 dark:border-slate-800/90">
+              <div data-scroll-lock-allow className="modal-scroll tickets-scroll border-t border-slate-100 px-5 py-4 sm:px-7 sm:py-5 dark:border-slate-800/90">
                 <div className="grid grid-cols-5 gap-2.5 sm:grid-cols-8 sm:gap-2.5">
                   {orderedQuestions.map((q, idx) => {
                     const isCurrent = idx === currentIndex;
@@ -1616,20 +1601,25 @@ export const ExamSessionPage: React.FC = () => {
                 </span>
               </div>
             </div>
-          </div>
+          </ModalLayer>
         );
       })()}
 
       {/* Confirm Submit Modal */}
       {confirmSubmitOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+        <ModalLayer
+          onDismiss={() => { if (!isSubmitting) setConfirmSubmitOpen(false); }}
+          className="z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
+        >
           <div className="app-card w-full max-w-md rounded-3xl p-6 text-center">
-            <h3 className="font-heading text-xl font-black">تأكيد تسليم الاختبار</h3>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-              أجبت على {answeredCount} من أصل {orderedQuestions.length} أسئلة. بعد التسليم لا يمكنك
-              تعديل الإجابات.
-            </p>
-            <div className="mt-6 flex gap-3">
+            <h3 className="shrink-0 font-heading text-xl font-black">تأكيد تسليم الاختبار</h3>
+            <div data-scroll-lock-allow className="modal-scroll pb-2">
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                أجبت على {answeredCount} من أصل {orderedQuestions.length} أسئلة. بعد التسليم لا يمكنك
+                تعديل الإجابات.
+              </p>
+            </div>
+            <div className="modal-actions mt-4 flex gap-3">
               <button
                 type="button"
                 onClick={() => setConfirmSubmitOpen(false)}
@@ -1647,7 +1637,7 @@ export const ExamSessionPage: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </ModalLayer>
       )}
     </div>
   );

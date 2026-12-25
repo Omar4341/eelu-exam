@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { ModalLayer } from '../ModalLayer';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
@@ -111,21 +111,6 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
     setAutoResolved(false);
     setConsumedActionIds({});
   }, [open, mode]);
-
-  // Lock body scroll & close on Esc
-  useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open, onClose]);
 
   // Smooth inner scroll when new messages arrive
   useEffect(() => {
@@ -311,15 +296,13 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
     onChooseHuman(draft);
   };
 
-  return createPortal(
-    <div
+  return (
+    <ModalLayer onDismiss={onClose}
       dir="rtl"
       onClick={onClose}
-      className={`qmap-backdrop fixed inset-0 z-[75] flex justify-center bg-slate-950/65 backdrop-blur-[3px] ${
+      className={`qmap-backdrop z-[75] flex justify-center bg-slate-950/65 backdrop-blur-[3px] ${
         expanded ? 'items-center p-2 sm:p-4' : 'items-end p-0 sm:items-center sm:p-5'
       }`}
-      role="dialog"
-      aria-modal="true"
       aria-labelledby="support-bot-modal-title"
     >
       <div
@@ -329,7 +312,7 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
             ? 'h-[94dvh] max-w-4xl rounded-2xl'
             : step === 'chat'
               ? 'h-[88dvh] rounded-t-3xl sm:h-[min(84dvh,680px)] sm:max-w-2xl sm:rounded-2xl'
-              : 'max-h-[88dvh] rounded-t-3xl sm:max-h-[84dvh] sm:max-w-xl sm:rounded-2xl'
+              : 'rounded-t-3xl sm:max-w-xl sm:rounded-2xl'
         }`}
       >
         {/* Mobile Sheet Handle Pill */}
@@ -434,7 +417,7 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
 
         {/* STEP 0: Choice Gate — AI Assistant vs Human Support */}
         {step === 'choose' ? (
-          <div className="tickets-scroll flex-1 space-y-5 overflow-y-auto overscroll-y-contain px-5 py-5 sm:px-6 sm:py-6">
+          <div data-scroll-lock-allow className="modal-scroll tickets-scroll space-y-5 px-5 py-5 sm:px-6 sm:py-6">
             <div className="rounded-2xl border border-blue-200/75 bg-blue-50/70 p-4 dark:border-sky-500/20 dark:bg-sky-950/25">
               <p className="font-heading text-sm font-black text-slate-900 sm:text-base dark:text-white">
                 أهلاً يا {firstName} 👋 قبل ما نفتح تذكرة...
@@ -502,7 +485,7 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
           <div className="flex min-h-0 flex-1 flex-col">
             <div
               ref={scrollRef}
-              className="tickets-scroll min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-y-contain bg-white px-4 py-5 sm:px-6 dark:bg-[#0E1627]"
+              data-scroll-lock-allow className="modal-scroll tickets-scroll space-y-5 bg-white px-4 py-5 sm:px-6 dark:bg-[#0E1627]"
             >
               {/* Date Divider Pill (Identical to TicketsPage) */}
               <div className="flex justify-center">
@@ -711,7 +694,7 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
 
             {/* Quick Starter Suggestion Chips */}
             {!autoResolved && messages.length <= 2 && (
-              <div className="flex shrink-0 flex-wrap gap-1.5 border-t border-slate-200/70 bg-slate-50/50 px-4 py-2.5 sm:px-5 dark:border-slate-800/80 dark:bg-[#10192B]">
+              <div data-scroll-lock-allow className="flex max-h-[18dvh] shrink-0 flex-wrap gap-1.5 overflow-y-auto overscroll-contain border-t border-slate-200/70 bg-slate-50 px-4 py-2.5 sm:px-5 dark:border-slate-800/80 dark:bg-[#10192B]">
                 {QUICK_PROMPTS.map((chip) => (
                   <button
                     key={chip}
@@ -726,7 +709,7 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
             )}
 
             {/* Ticket-Style Sticky Footer Composer / Closed Bar */}
-            <div className="shrink-0 border-t border-slate-200/80 bg-slate-50/80 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-[#111B2E]">
+            <div className="shrink-0 border-t border-slate-200/80 bg-slate-50 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-[#111B2E]">
               {autoResolved ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-600 dark:border-slate-800 dark:bg-[#0D1526] dark:text-slate-300">
                   <span className="inline-flex items-center gap-2">
@@ -763,7 +746,7 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
                         }
                       }}
                       placeholder="اكتب رسالتك هنا (مثال: عملت فرقة تانية بالغلط وأنا فرقة أولى)..."
-                      className="tickets-scroll max-h-24 min-h-[38px] w-full resize-none overflow-y-auto bg-transparent py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white"
+                      className="tickets-scroll overscroll-contain max-h-24 min-h-[38px] w-full resize-none overflow-y-auto bg-transparent py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white"
                     />
                   </div>
 
@@ -781,7 +764,6 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
           </div>
         )}
       </div>
-    </div>,
-    document.body
+    </ModalLayer>
   );
 };

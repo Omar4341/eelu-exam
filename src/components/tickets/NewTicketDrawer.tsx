@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { ModalLayer } from '../ModalLayer';
 import {
   AlertCircle,
   ClipboardList,
@@ -72,20 +72,6 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
   }, [open, prefill, initialDraft]);
 
   useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open, onClose]);
-
-  useEffect(() => {
     return () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
@@ -148,19 +134,17 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
     onClose();
   };
 
-  return createPortal(
-    <div
+  return (
+    <ModalLayer onDismiss={onClose}
       dir="rtl"
       onClick={onClose}
-      className="qmap-backdrop fixed inset-0 z-[75] flex items-end justify-center bg-slate-950/65 p-0 backdrop-blur-[3px] sm:items-center sm:p-5"
-      role="dialog"
-      aria-modal="true"
+      className="qmap-backdrop z-[75] flex items-end justify-center bg-slate-950/65 p-0 backdrop-blur-[3px] sm:items-center sm:p-5"
       aria-labelledby="new-ticket-drawer-title"
     >
       {/* Centered Modal on Desktop / Bottom-Up Sheet on Mobile */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="ticket-modal-panel flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-slate-200/90 bg-white shadow-[0_28px_70px_-14px_rgba(14,51,93,0.45)] sm:max-h-[86dvh] sm:max-w-lg sm:rounded-3xl dark:border-slate-700/80 dark:bg-[#0D1526] dark:shadow-[0_28px_80px_-12px_rgba(0,0,0,0.85)]"
+        className="ticket-modal-panel flex w-full flex-col overflow-hidden rounded-t-3xl border border-slate-200/90 bg-white shadow-[0_28px_70px_-14px_rgba(14,51,93,0.45)] sm:max-w-lg sm:rounded-3xl dark:border-slate-700/80 dark:bg-[#0D1526] dark:shadow-[0_28px_80px_-12px_rgba(0,0,0,0.85)]"
       >
         {/* Mobile Sheet Handle Pill */}
         <div className="flex justify-center pt-2.5 pb-1 sm:hidden" aria-hidden="true">
@@ -197,8 +181,8 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
         </div>
 
         {/* Form with Inner-Only Scroll + Pinned Footer */}
-        <form onSubmit={(e) => void handleSubmit(e)} className="flex min-h-0 flex-1 flex-col">
-          <div className="tickets-scroll flex-1 space-y-4 overflow-y-auto overscroll-y-contain px-5 py-4 sm:px-6 sm:py-5">
+        <form onSubmit={(e) => void handleSubmit(e)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div data-scroll-lock-allow className="modal-scroll tickets-scroll space-y-4 px-5 py-4 sm:px-6 sm:py-5">
             {error && (
               <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -357,7 +341,7 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
           </div>
 
           {/* Pinned Footer */}
-          <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-slate-200/80 bg-slate-50/80 px-5 py-3.5 sm:px-6 sm:py-4 dark:border-slate-800 dark:bg-[#0B1220]">
+          <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-slate-200/80 bg-slate-50 px-5 py-3.5 sm:px-6 sm:py-4 dark:border-slate-800 dark:bg-[#0B1220]">
             <button
               type="button"
               onClick={onClose}
@@ -376,7 +360,6 @@ export const NewTicketDrawer: React.FC<NewTicketDrawerProps> = ({
           </div>
         </form>
       </div>
-    </div>,
-    document.body
+    </ModalLayer>
   );
 };

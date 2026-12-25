@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 const MascotIntro = lazy(() =>
   import('./MascotIntro').then((mod) => ({ default: mod.MascotIntro }))
@@ -31,15 +32,7 @@ export const SiteEntrySplash: React.FC = () => {
     return skip ? 'done' : 'intro';
   });
 
-  // Lock body scroll while intro is covering the screen
-  useEffect(() => {
-    if (phase === 'done') return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [phase]);
+  useBodyScrollLock(phase !== 'done');
 
   // Smooth fade from Mascot Intro -> Site Content
   useEffect(() => {
