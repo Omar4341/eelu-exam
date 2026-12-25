@@ -157,7 +157,6 @@ describe('socService (clean async data layer — zero demo data)', () => {
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
             resolved_by: null,
-            is_demo: false,
           },
         ],
       })

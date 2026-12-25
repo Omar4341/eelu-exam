@@ -7,7 +7,6 @@ import {
   CheckCheck,
   ChevronDown,
   ClipboardCheck,
-  GraduationCap,
   Home,
   LogOut,
   MessageSquare,

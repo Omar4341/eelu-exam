@@ -182,28 +182,6 @@ export const EtqanMascotLogo: React.FC<{
 };
 
 /**
- * Hand-drawn curved golden underline accent for hero display headings
- */
-export const HeroCurvedUnderline: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <svg
-    viewBox="0 0 420 22"
-    fill="none"
-    preserveAspectRatio="none"
-    className={`pointer-events-none mx-auto h-3.5 w-full max-w-[340px] sm:h-4 sm:max-w-[420px] ${className}`}
-    aria-hidden="true"
-  >
-    <path
-      d="M6 15.5C110 4.5 298 3.5 414 14.5"
-      pathLength={100}
-      stroke="#F5B82E"
-      strokeWidth="6"
-      strokeLinecap="round"
-      className="hero-underline-path"
-    />
-  </svg>
-);
-
-/**
  * 2. Hero & Watermark Editorial Scene
  * Matches both the vibrant Hero scene (steps/136/media_0.jpg) AND the subtle light-blue
  * watermark divider strip (user's 3rd uploaded reference image)!

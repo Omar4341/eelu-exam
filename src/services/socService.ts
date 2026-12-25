@@ -376,7 +376,6 @@ export const socService = {
       severity: input.severity ?? (input.result === 'blocked' ? 'high' : input.result === 'failure' ? 'medium' : 'low'),
       summary: input.summary,
       metadata: sanitizeSocMetadata(input.metadata),
-      is_demo: false,
     };
 
     const next: SocStoreState = {
@@ -666,7 +665,6 @@ export const socService = {
       severity: 'low',
       summary: `تحديث تنبيه SOC (${existing.title_ar}) إلى حالة: ${updated.status}`,
       metadata: { alert_id: alertId, status: updated.status },
-      is_demo: false,
     };
 
     const next: SocStoreState = {
@@ -772,7 +770,6 @@ export const socService = {
       revoked_by_name: null,
       revoked_at: null,
       revoke_reason: null,
-      is_demo: false,
     };
 
     const targetLabel =
@@ -799,7 +796,6 @@ export const socService = {
         target_ip: ban.target_ip,
         is_permanent: ban.is_permanent,
       },
-      is_demo: false,
     };
 
     const next: SocStoreState = {
@@ -863,7 +859,6 @@ export const socService = {
       severity: 'medium',
       summary: `رفع الحظر عن ${targetLabel}`,
       metadata: { ban_id: banId, revoke_reason: updated.revoke_reason },
-      is_demo: false,
     };
 
     const next: SocStoreState = {
@@ -974,7 +969,6 @@ export const socService = {
         window_minutes: updated.window_minutes,
         enabled: updated.enabled,
       },
-      is_demo: false,
     };
 
     const next: SocStoreState = {

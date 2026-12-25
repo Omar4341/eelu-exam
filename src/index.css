@@ -12,21 +12,6 @@
 
 @layer base {
   :root {
-    --dodger-100: #d6f3ff;
-    --dodger-200: #b5ecff;
-    --dodger-500: #1eb1ff;
-    --dodger-600: #0694ff;
-    --dodger-700: #0080ff;
-    --dodger-800: #0861c5;
-    --dodger-900: #0d549b;
-    --dodger-950: #0e335d;
-    --medium-blue: #013399;
-    --mint-bright: #4bf7a1;
-    --mint-action: #48b856;
-    --mint-pastel: #cbefd0;
-    --mint-seafoam: #d2f2df;
-    --aqua-bento: #4ee6df;
-
     --surface-page: #d8ecfa;
     --surface-card: #f2f8fe;
     --surface-soft: #e3f0fb;
@@ -90,17 +75,9 @@
       radial-gradient(circle at 0% 80%, rgba(6, 74, 96, 0.3) 0, transparent 36%);
   }
 
-  h1, h2, h3, h4, .font-heading, .font-taj {
+  h1, h2, h3, h4, .font-heading {
     font-family: "Tajawal", "Almarai", sans-serif;
   }
-}
-
-.hero-sky-bg {
-  background: linear-gradient(180deg, #dceefb 0%, #cde6fa 54%, #b9dcfa 100%);
-}
-
-.dark .hero-sky-bg {
-  background: linear-gradient(180deg, #0b111e 0%, #0f1b31 58%, #0e2849 100%);
 }
 
 .app-card {
@@ -128,101 +105,6 @@
   transform: translateY(-4px);
   box-shadow: 0 20px 36px -14px rgba(0, 128, 255, 0.24);
   border-color: rgba(0, 128, 255, 0.45);
-}
-
-.etqan-folder-sheet {
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.etqan-folder-card:hover .etqan-folder-sheet {
-  transform: translateY(-8px) rotate(-2deg);
-}
-
-.etqan-folder-flap {
-  transform-origin: bottom center;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.etqan-folder-card:hover .etqan-folder-flap {
-  transform: perspective(420px) rotateX(-16deg);
-}
-
-.etqan-folder-cover {
-  transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.etqan-folder-card:hover .etqan-folder-cover {
-  transform: scale(1.05);
-}
-
-/* Static KPI Cards — Smooth Entrance, Ambient Sheen & Icon Micro-Animation */
-@keyframes kpiFadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.kpi-stat-card {
-  position: relative;
-  overflow: hidden;
-  cursor: default;
-  user-select: none;
-  animation: kpiFadeUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.kpi-stat-card::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    115deg,
-    transparent 25%,
-    rgba(255, 255, 255, 0.22) 50%,
-    transparent 75%
-  );
-  transform: translateX(120%);
-  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
-}
-
-.kpi-stat-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 20px 36px -14px rgba(0, 128, 255, 0.28);
-}
-
-.kpi-stat-card:hover::after {
-  transform: translateX(-120%);
-}
-
-.kpi-stat-icon {
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.kpi-stat-card:hover .kpi-stat-icon {
-  transform: scale(1.12) rotate(-6deg);
-}
-
-/* Refined Editorial Announcement Entrance Animation */
-@keyframes announcementDrop {
-  from {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.announcement-banner-enter {
-  animation: announcementDrop 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Urgent Announcement Top Bar — Slide down (250ms), then single icon shake. No blinking. */
@@ -345,17 +227,6 @@
   }
 }
 
-@keyframes heroUnderlineDraw {
-  from {
-    stroke-dashoffset: 105;
-    opacity: 0.25;
-  }
-  to {
-    stroke-dashoffset: 0;
-    opacity: 1;
-  }
-}
-
 @keyframes heroFloatA {
   0%, 100% {
     transform: translate3d(0, 0, 0);
@@ -397,12 +268,6 @@
   animation: heroFadeUp 480ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
 }
 
-.hero-underline-path {
-  stroke-dasharray: 105;
-  stroke-dashoffset: 0;
-  animation: heroUnderlineDraw 650ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
-}
-
 .hero-float-a {
   animation: heroFloatA 8s ease-in-out infinite;
   will-change: transform;
@@ -416,10 +281,6 @@
 .hero-glow-orb {
   animation: heroGlowBreath 7.5s ease-in-out infinite;
   will-change: transform, opacity;
-}
-
-.bassthalk-nav-shadow {
-  box-shadow: 0 18px 34px -8px rgba(0, 102, 214, 0.36), 0 6px 14px -6px rgba(14, 51, 93, 0.18);
 }
 
 .touch-target {

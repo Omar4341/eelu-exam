@@ -57,7 +57,6 @@ export interface Folder {
   coverImageUrl?: string;
   coverFit?: 'auto' | 'contain' | 'cover';
   allowGuest?: boolean;
-  isFavorite?: boolean;
   hasNewExams?: boolean;
   isArchived?: boolean;
 }
@@ -80,13 +79,6 @@ export interface FolderResource {
 export interface QuestionOption {
   id: string;
   text: string;
-}
-
-export interface MatchingPairPrompt {
-  leftId: string;
-  leftText: string;
-  rightId: string;
-  rightText: string;
 }
 
 /**
@@ -198,18 +190,6 @@ export interface Attempt {
   needsManualGrading: boolean;
   lastSyncedAt: string;
   answers: Record<string, AttemptAnswer>;
-}
-
-export interface GradeRevision {
-  id: string;
-  attemptId: string;
-  questionId: string;
-  oldScore: number | null;
-  newScore: number;
-  changedBy: string;
-  changedByName: string;
-  reason: string;
-  createdAt: string;
 }
 
 export interface TicketMessage {

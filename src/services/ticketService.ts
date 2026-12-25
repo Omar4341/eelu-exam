@@ -17,23 +17,12 @@ import type {
   UserProfile,
 } from '../types/domain';
 
-export const STATE_STORAGE_KEY = 'etqan_state_v2';
-export const TICKETS_BACKUP_KEY = 'etqan_tickets_backup_v1';
-export const TICKETS_MIGRATED_FLAG = 'etqan_tickets_migrated_v1';
-export const TICKET_COUNTER_KEY = 'etqan_ticket_seq_v1';
+const TICKET_COUNTER_KEY = 'etqan_ticket_seq_v1';
 
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
-}
-
-export interface MigrationResult {
-  ok: boolean;
-  migrated: boolean;
-  alreadyMigrated?: boolean;
-  convertedCount?: number;
-  error?: string;
 }
 
 export interface TicketListItem extends Ticket {
@@ -161,135 +150,7 @@ function getNextTicketNumber(
 }
 
 /**
- * Safely migrates old localStorage ticket data ONCE:
- * - Saves a full backup copy first (`etqan_tickets_backup_v1`).
- * - If saving the backup fails (e.g. QuotaExceededError), ABORTS immediately
- *   without modifying old data and without setting the migrated flag.
- * - Converts 'replied' -> 'answered', maps legacy categories, assigns TKT-1001+
- *   numbers, and backfills lastMessagePreview / lastActivityAt.
- */
-export function migrateTicketsOnce(
-  storage: StorageLike | null = getDefaultStorage()
-): MigrationResult {
-  if (!storage) {
-    return { ok: true, migrated: false };
-  }
-
-  try {
-    if (storage.getItem(TICKETS_MIGRATED_FLAG) === '1') {
-      return { ok: true, migrated: false, alreadyMigrated: true };
-    }
-  } catch {
-    return { ok: false, migrated: false, error: 'تعذر قراءة حالة التحديث من التخزين المحلي.' };
-  }
-
-  let rawState: string | null = null;
-  try {
-    rawState = storage.getItem(STATE_STORAGE_KEY);
-  } catch {
-    return { ok: false, migrated: false, error: 'تعذر قراءة البيانات المحفوظة من التخزين المحلي.' };
-  }
-
-  // Fresh install (no old data to convert)
-  if (!rawState) {
-    try {
-      storage.setItem(TICKETS_MIGRATED_FLAG, '1');
-    } catch {
-      // Non-fatal on empty state
-    }
-    return { ok: true, migrated: false };
-  }
-
-  // CONDITION 1: Backup MUST succeed before touching or migrating any old data!
-  try {
-    storage.setItem(TICKETS_BACKUP_KEY, rawState);
-  } catch {
-    return {
-      ok: false,
-      migrated: false,
-      error:
-        'تعذر حفظ نسخة احتياطية من البيانات القديمة (مساحة التخزين ممتلئة). لم يتم تشغيل التحديث ولم تتغير بياناتك القديمة.',
-    };
-  }
-
-  // Parse and convert safely
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(rawState) as Record<string, unknown>;
-  } catch {
-    return {
-      ok: false,
-      migrated: false,
-      error: 'تنسيق البيانات القديمة غير صالح. تم الاحتفاظ بنسخة احتياطية دون تعديل.',
-    };
-  }
-
-  const rawTickets = Array.isArray(parsed.tickets) ? (parsed.tickets as Record<string, unknown>[]) : [];
-  const rawUsers = Array.isArray(parsed.users) ? (parsed.users as UserProfile[]) : [];
-
-  let seq = 1000;
-  for (const t of rawTickets) {
-    seq = Math.max(seq, parseTicketNumberSeq(t.ticketNumber));
-  }
-
-  const migratedTickets: Ticket[] = rawTickets.map((raw) => {
-    const existingNum = parseTicketNumberSeq(raw.ticketNumber);
-    const ticketNumber = existingNum > 0 ? `TKT-${existingNum}` : `TKT-${++seq}`;
-    const messages = Array.isArray(raw.messages) ? (raw.messages as TicketMessage[]) : [];
-    const createdAt = typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString();
-    const updatedAt = typeof raw.updatedAt === 'string' ? raw.updatedAt : createdAt;
-    const meta = computeLastMessageMeta(messages, updatedAt);
-    const user = rawUsers.find((u) => u.userId === raw.userId);
-
-    return {
-      id: typeof raw.id === 'string' ? raw.id : `tkt-${seq}`,
-      ticketNumber,
-      userId: typeof raw.userId === 'string' ? raw.userId : '',
-      studentName: typeof raw.studentName === 'string' ? raw.studentName : user?.fullName ?? 'طالب',
-      studentAcademicYearId:
-        typeof raw.studentAcademicYearId === 'number'
-          ? raw.studentAcademicYearId
-          : (user?.academicYearId ?? null),
-      subject: typeof raw.subject === 'string' ? raw.subject : 'بدون عنوان',
-      category: normalizeTicketCategory(raw.category),
-      status: normalizeTicketStatus(raw.status),
-      relatedExamId: typeof raw.relatedExamId === 'string' ? raw.relatedExamId : undefined,
-      messages,
-      lastMessagePreview: meta.lastMessagePreview,
-      lastActivityAt: meta.lastActivityAt,
-      createdAt,
-      updatedAt,
-    };
-  });
-
-  const nextState = {
-    ...parsed,
-    tickets: migratedTickets,
-  };
-
-  try {
-    storage.setItem(STATE_STORAGE_KEY, JSON.stringify(nextState));
-    storage.setItem(TICKET_COUNTER_KEY, String(seq));
-    storage.setItem(TICKETS_MIGRATED_FLAG, '1');
-  } catch {
-    // Do NOT set migrated flag if saving converted data failed; backup remains intact
-    return {
-      ok: false,
-      migrated: false,
-      error:
-        'مساحة التخزين ممتلئة أثناء حفظ البيانات المحدّثة. لم يتم تفعيل التحديث وما زالت النسخة الاحتياطية محفوظة.',
-    };
-  }
-
-  return {
-    ok: true,
-    migrated: true,
-    convertedCount: migratedTickets.length,
-  };
-}
-
-/**
- * Ensures any in-memory Ticket object has canonical fields (useful if migration didn't run on full storage).
+ * Ensures any in-memory Ticket object has canonical fields.
  */
 export function normalizeTicketRecord(t: Ticket, users: UserProfile[]): Ticket {
   const user = users.find((u) => u.userId === t.userId);
@@ -396,13 +257,6 @@ function mapRemoteTicketRow(row: Record<string, unknown>, users: UserProfile[]):
  * when Supabase is configured, with local fallback for unit tests.
  */
 export const ticketService = {
-  async migrateOnce(storage?: StorageLike): Promise<MigrationResult> {
-    if (isSupabaseConfigured) {
-      return { ok: true, migrated: false };
-    }
-    return migrateTicketsOnce(storage);
-  },
-
   async fetchRemoteTickets(users: UserProfile[] = []): Promise<Ticket[] | null> {
     if (!isSupabaseConfigured || !supabase) return null;
     const { data, error } = await supabase

@@ -18,6 +18,7 @@ import {
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { safeHttpsUrl, safeYouTubeEmbedUrl } from '../lib/safeUrl';
 import { examService } from '../services/examService';
+import { fileService } from '../services/fileService';
 import { platformService } from '../services/platformService';
 import { socService } from '../services/socService';
 import type { SocEventAction } from '../types/soc';
@@ -30,7 +31,6 @@ import type {
   ExamVersion,
   Folder,
   FolderResource,
-  GradeRevision,
   InstantCheckFeedback,
   PlatformAnnouncement,
   QuestionKey,
@@ -56,11 +56,10 @@ interface PersistedState {
   attempts: Attempt[];
   tickets: Ticket[];
   notifications: AppNotification[];
-  revisions: GradeRevision[];
   auditLogs: AuditLogEntry[];
 }
 
-export const GUEST_USER_ID = 'guest';
+const GUEST_USER_ID = 'guest';
 
 function readInitialDarkMode(): boolean {
   try {
@@ -85,7 +84,6 @@ function createEmptyState(): PersistedState {
     attempts: [],
     tickets: [],
     notifications: [],
-    revisions: [],
     auditLogs: [],
   };
 }
@@ -105,7 +103,6 @@ interface AppContextValue {
   attempts: Attempt[];
   tickets: Ticket[];
   notifications: AppNotification[];
-  revisions: GradeRevision[];
   auditLogs: AuditLogEntry[];
 
   // Student-safe getters (never expose keys before review is allowed)
@@ -118,7 +115,6 @@ interface AppContextValue {
   isGuest: boolean;
   signInWithEmail: (email: string, fullName?: string, yearId?: number | null) => void;
   signOut: () => void;
-  clearGuestAttempts: () => void;
   updateAcademicYear: (userId: string, yearId: number) => void;
   autoChangeStudentAcademicYear: (targetYearId: number) => Promise<{
     ok: boolean;
@@ -128,7 +124,6 @@ interface AppContextValue {
     toYearId?: number;
   }>;
   updateUserRole: (userId: string, role: UserRole) => void;
-  toggleFavoriteFolder: (folderId: string) => void;
 
   // Exam Engine (mirrors server RPCs, StrictMode-safe synchronous ref transitions)
   startOrResumeAttempt: (examId: string) => { attempt?: Attempt; error?: string };
@@ -202,7 +197,6 @@ interface AppContextValue {
   terminateAttempt: (attemptId: string) => void;
 
   // Tickets & Notifications (routed through async ticketService)
-  ticketMigrationWarning: string | null;
   refreshTickets: () => Promise<void>;
   listTickets: (filters?: {
     status?: 'all' | TicketStatus;
@@ -221,7 +215,6 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setStateRaw] = useState<PersistedState>(createEmptyState);
-  const ticketMigrationWarning: string | null = null;
   const stateRef = useRef<PersistedState>(state);
   const [searchQuery, setSearchQuery] = useState('');
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
@@ -575,16 +568,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isSupabaseConfigured && supabase) {
       void supabase.auth.signOut();
     }
+    fileService.revokeCachedUrls();
     commitState((prev) => ({
       ...prev,
       currentUserId: null,
-      attempts: prev.attempts.filter((a) => a.userId !== GUEST_USER_ID),
-    }));
-  }, [commitState]);
-
-  const clearGuestAttempts = useCallback(() => {
-    commitState((prev) => ({
-      ...prev,
       attempts: prev.attempts.filter((a) => a.userId !== GUEST_USER_ID),
     }));
   }, [commitState]);
@@ -815,18 +802,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           'user',
           userId,
           `تغيير صلاحية المستخدم إلى ${role === 'admin' ? 'أدمن' : 'طالب'}`
-        ),
-      }));
-    },
-    [commitState]
-  );
-
-  const toggleFavoriteFolder = useCallback(
-    (folderId: string) => {
-      commitState((prev) => ({
-        ...prev,
-        folders: prev.folders.map((f) =>
-          f.id === folderId ? { ...f, isFavorite: !f.isFavorite } : f
         ),
       }));
     },
@@ -2020,18 +1995,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           answers: regraded.answers,
         };
 
-        const revision: GradeRevision = {
-          id: `rev-${Date.now()}`,
-          attemptId,
-          questionId,
-          oldScore,
-          newScore: manualRawScore,
-          changedBy: actor.userId,
-          changedByName: actor.fullName,
-          reason: reason || (oldScore === null ? 'تصحيح أولي للمقال' : 'إعادة تصحيح'),
-          createdAt: now,
-        };
-
         const studentNotif: AppNotification = {
           id: `notif-${Date.now()}`,
           userId: attempt.userId,
@@ -2045,7 +2008,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return {
           ...prev,
           attempts: prev.attempts.map((a) => (a.id === attemptId ? finalAttempt : a)),
-          revisions: [revision, ...prev.revisions],
           notifications: [studentNotif, ...prev.notifications],
           auditLogs: appendAudit(
             prev,
@@ -2284,7 +2246,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     attempts: state.attempts,
     tickets: state.tickets,
     notifications: state.notifications.filter((n) => n.userId === currentUser?.userId),
-    revisions: state.revisions,
     auditLogs: state.auditLogs,
     getQuestionsForExam,
     getReviewKeyForAttempt,
@@ -2292,11 +2253,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     isGuest: !currentUser,
     signInWithEmail,
     signOut,
-    clearGuestAttempts,
     updateAcademicYear,
     autoChangeStudentAcademicYear,
     updateUserRole,
-    toggleFavoriteFolder,
     startOrResumeAttempt,
     saveAttemptAnswers,
     lockAndCheckAnswer,
@@ -2324,7 +2283,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     importQuestionsBulk,
     gradeEssayAnswer,
     terminateAttempt,
-    ticketMigrationWarning,
     refreshTickets,
     listTickets,
     createTicket,

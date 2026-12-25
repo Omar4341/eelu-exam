@@ -10,14 +10,7 @@ import {
   getAttachmentRecord,
 } from '../src/lib/attachmentStore';
 import { MAX_TICKET_IMAGE_BYTES, validateImageBytes } from '../src/lib/imageValidation';
-import {
-  migrateTicketsOnce,
-  STATE_STORAGE_KEY,
-  TICKETS_BACKUP_KEY,
-  TICKETS_MIGRATED_FLAG,
-  ticketService,
-  type StorageLike,
-} from '../src/services/ticketService';
+import { ticketService, type StorageLike } from '../src/services/ticketService';
 import type { Ticket, UserProfile } from '../src/types/domain';
 
 function createMemoryStorage(options?: { failOnKeys?: string[] }): StorageLike & {
@@ -93,76 +86,6 @@ describe('validateImageBytes (magic bytes, no SVG, max 2MB)', () => {
     oversized.set(PNG_SAMPLE, 0);
     const res = validateImageBytes(oversized, 'huge.png');
     expect(res.ok).toBe(false);
-  });
-});
-
-describe('migrateTicketsOnce (safe backup-first one-time migration)', () => {
-  it('backs up old data, converts replied -> answered, adds TKT numbers, and runs only once', () => {
-    const storage = createMemoryStorage();
-    const legacyState = {
-      users: USERS,
-      tickets: [
-        {
-          id: 'tkt-old-1',
-          userId: 'stu-1',
-          studentName: 'أحمد محمود',
-          subject: 'تذكرة قديمة',
-          category: 'tech',
-          status: 'replied',
-          createdAt: '2026-12-10T10:00:00Z',
-          updatedAt: '2026-12-10T12:00:00Z',
-          messages: [
-            {
-              id: 'm1',
-              senderId: 'stu-1',
-              senderName: 'أحمد محمود',
-              senderRole: 'student',
-              body: 'آخر رسالة قديمة',
-              createdAt: '2026-12-10T12:00:00Z',
-            },
-          ],
-        },
-      ],
-    };
-    const rawBefore = JSON.stringify(legacyState);
-    storage.setItem(STATE_STORAGE_KEY, rawBefore);
-
-    const first = migrateTicketsOnce(storage);
-    expect(first.ok).toBe(true);
-    expect(first.migrated).toBe(true);
-    expect(first.convertedCount).toBe(1);
-
-    // Exact backup preserved
-    expect(storage.getItem(TICKETS_BACKUP_KEY)).toBe(rawBefore);
-    expect(storage.getItem(TICKETS_MIGRATED_FLAG)).toBe('1');
-
-    const migrated = JSON.parse(storage.getItem(STATE_STORAGE_KEY)!) as { tickets: Ticket[] };
-    expect(migrated.tickets[0].status).toBe('answered');
-    expect(migrated.tickets[0].category).toBe('technical');
-    expect(migrated.tickets[0].ticketNumber).toBe('TKT-1001');
-    expect(migrated.tickets[0].lastMessagePreview).toBe('آخر رسالة قديمة');
-
-    // Second run is a strict no-op
-    const second = migrateTicketsOnce(storage);
-    expect(second.ok).toBe(true);
-    expect(second.migrated).toBe(false);
-    expect(second.alreadyMigrated).toBe(true);
-  });
-
-  it('aborts migration and leaves old data completely untouched if backup write fails', () => {
-    const storage = createMemoryStorage({ failOnKeys: [TICKETS_BACKUP_KEY] });
-    const legacyRaw = JSON.stringify({
-      users: USERS,
-      tickets: [{ id: 'old', status: 'replied', subject: 'قديمة', messages: [] }],
-    });
-    storage.setItem(STATE_STORAGE_KEY, legacyRaw);
-
-    const res = migrateTicketsOnce(storage);
-    expect(res.ok).toBe(false);
-    expect(res.migrated).toBe(false);
-    // Old data is strictly unmodified and migrated flag is NOT set
-    expect(storage.getItem(STATE_STORAGE_KEY)).toBe(legacyRaw);
-    expect(storage.getItem(TICKETS_MIGRATED_FLAG)).toBeNull();
   });
 });
 

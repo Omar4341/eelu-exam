@@ -296,7 +296,7 @@ export const AdminSocTab: React.FC = () => {
 
   return (
     <div dir="rtl" className="space-y-5">
-      {/* 1. SOC Header Card: Title, Local Mode Note, Demo Controls, 4 Tabs & Rules Gear */}
+      {/* 1. SOC Header Card: Title, 4 Tabs & Rules Gear */}
       <div className="app-card space-y-4 rounded-3xl p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">

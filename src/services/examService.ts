@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { extractServerFileId } from './fileService';
 import type {
   AnswerPayload,
   Attempt,
@@ -42,12 +43,14 @@ function mapFolder(row: Record<string, unknown>): Folder {
 }
 
 function mapResource(row: Record<string, unknown>): FolderResource {
+  const url = String(row.url ?? '');
   return {
     id: String(row.id),
     folderId: String(row.folder_id),
     resourceType: (row.resource_type as FolderResource['resourceType']) ?? 'link',
     title: String(row.title ?? ''),
-    url: String(row.url ?? ''),
+    url,
+    fileId: extractServerFileId(url) ?? undefined,
     description: typeof row.description === 'string' ? row.description : undefined,
     durationOrSize: typeof row.duration_or_size === 'string' ? row.duration_or_size : undefined,
     allowGuest: Boolean(row.allow_guest),
@@ -322,22 +325,5 @@ export const examService = {
     } catch {
       return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
-  },
-
-  async gradeEssayRemote(
-    attemptId: string,
-    questionId: string,
-    manualScore: number,
-    feedback: string,
-    reason: string
-  ) {
-    if (!isSupabaseConfigured || !supabase) return null;
-    return supabase.rpc('grade_essay_answer', {
-      p_attempt_id: attemptId,
-      p_question_id: questionId,
-      p_manual_score: manualScore,
-      p_feedback: feedback,
-      p_reason: reason,
-    });
   },
 };

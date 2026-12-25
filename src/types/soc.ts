@@ -1,4 +1,4 @@
-// Schema-aligned SOC types matching planned Supabase tables:
+// Schema-aligned SOC types matching Supabase tables:
 // soc_events, soc_alerts, soc_bans, soc_rules
 
 export type SocSeverity = 'critical' | 'high' | 'medium' | 'low';
@@ -31,7 +31,7 @@ export type SocBanTargetType = 'user' | 'ip';
 
 export type SocBanStatus = 'active' | 'revoked' | 'expired';
 
-/** Mirrors planned `public.soc_events` table */
+/** Mirrors `public.soc_events` table */
 export interface SocEvent {
   id: string;
   created_at: string;
@@ -45,10 +45,9 @@ export interface SocEvent {
   severity: SocSeverity;
   summary: string;
   metadata: Record<string, unknown>;
-  is_demo?: boolean;
 }
 
-/** Mirrors planned `public.soc_rules` table */
+/** Mirrors `public.soc_rules` table */
 export interface SocRule {
   id: string;
   rule_key: SocRuleKey;
@@ -62,7 +61,7 @@ export interface SocRule {
   updated_at: string;
 }
 
-/** Mirrors planned `public.soc_alerts` table */
+/** Mirrors `public.soc_alerts` table */
 export interface SocAlert {
   id: string;
   rule_key: SocRuleKey;
@@ -80,10 +79,9 @@ export interface SocAlert {
   created_at: string;
   updated_at: string;
   resolved_by: string | null;
-  is_demo?: boolean;
 }
 
-/** Mirrors planned `public.soc_bans` table */
+/** Mirrors `public.soc_bans` table */
 export interface SocBan {
   id: string;
   target_type: SocBanTargetType;
@@ -101,7 +99,6 @@ export interface SocBan {
   revoked_by_name: string | null;
   revoked_at: string | null;
   revoke_reason: string | null;
-  is_demo?: boolean;
 }
 
 export interface SocOverviewStats {

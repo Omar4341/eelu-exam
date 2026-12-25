@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { executePasswordReset } from '../src/services/authService';
 import { validateEmailFields, type EmailMessage } from '../worker/src/gmailSmtp';
-import {
-  createWorkerHandler,
-  NEUTRAL_FORGOT_PASSWORD_MESSAGE,
-} from '../worker/src/index';
+import { createWorkerHandler } from '../worker/src/index';
 import {
   buildCspHeader,
   hashRateLimitKey,

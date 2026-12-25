@@ -100,7 +100,6 @@ export const TicketsPage: React.FC = () => {
     currentUser,
     exams,
     tickets,
-    ticketMigrationWarning,
     refreshTickets,
     listTickets,
     replyToTicket,
@@ -379,14 +378,6 @@ export const TicketsPage: React.FC = () => {
         mobileShowChat ? 'pt-3 pb-3 lg:pt-4 lg:pb-4' : 'pt-4 pb-6'
       }`}
     >
-      {/* Migration Warning Banner (if backup failed due to full localStorage) */}
-      {ticketMigrationWarning && (
-        <div className="mb-4 flex items-center gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{ticketMigrationWarning}</span>
-        </div>
-      )}
-
       {/* Top Page Header (Hidden on Mobile while viewing an open chat so conversation fits 100% of screen) */}
       <div
         className={`mb-4 flex-wrap items-center justify-between gap-4 ${
