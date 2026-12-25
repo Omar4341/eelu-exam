@@ -38,13 +38,17 @@ function session(guest = false) {
       attempt_id: base.id, exam_version_id: base.examVersionId, status: base.status, server_now: now,
     })),
     fetchAttemptRemote: vi.fn<AttemptApi['fetchAttemptRemote']>(async () => ({ ...base })),
+    fetchAttemptQuestionsRemote: vi.fn<AttemptApi['fetchAttemptQuestionsRemote']>(async () => [{ ...q }]),
     saveAnswersRemote: vi.fn<AttemptApi['saveAnswersRemote']>(async (_id, _answers, seq) => ack(seq)),
     lockAndCheckAnswerRemote: vi.fn<AttemptApi['lockAndCheckAnswerRemote']>(async () => response({ ok: true, locked: true, feedback })),
     submitAttemptRemote: vi.fn<AttemptApi['submitAttemptRemote']>(async () => response(receipt)),
     checkGuestAnswerRemote: vi.fn<AttemptApi['checkGuestAnswerRemote']>(async () => ({ ok: true, feedback })),
     gradeGuestAnswersRemote: vi.fn<AttemptApi['gradeGuestAnswersRemote']>(async () => ({ mode: 'details', scores: { q1: 2 } })),
   };
-  const publish = vi.fn((attempt: Attempt) => { state.attempts = [attempt]; });
+  const publish = vi.fn((attempt: Attempt, _event: string, assigned?: StudentQuestion[]) => {
+    state.attempts = [attempt];
+    if (assigned) state.questions = assigned;
+  });
   const engine = createAttemptEngine(() => state, publish, api);
   return { api, state, engine, publish };
 }
@@ -53,6 +57,8 @@ function memoryStorage() {
   const data = new Map<string, string>();
   return {
     data,
+    get length() { return data.size; },
+    key: vi.fn((i: number) => Array.from(data.keys())[i] ?? null),
     getItem: vi.fn((key: string) => data.get(key) ?? null),
     setItem: vi.fn((key: string, value: string) => { data.set(key, value); }),
     removeItem: vi.fn((key: string) => { data.delete(key); }),
@@ -87,6 +93,42 @@ describe('Student attempt acknowledgements', () => {
     api.startAttemptRemote.mockResolvedValueOnce(null);
     expect((await engine.startOrResumeAttempt(exam.id)).error).toBeTruthy();
     api.fetchAttemptRemote.mockResolvedValueOnce({ ...base, examVersionId: 'previous' });
+    expect((await engine.startOrResumeAttempt(exam.id)).error).toBeTruthy();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('loads the first assignment after the start RPC, then restores the matching local draft', async () => {
+    const { state, engine, api } = session();
+    state.questions = [];
+    const local = examDraft(base.userId, base.id, memoryStorage());
+    local.save(draft, 0);
+    const result = await engine.startOrResumeAttempt(exam.id);
+    if (!result.attempt) throw new Error(result.error);
+    expect(api.fetchAttemptQuestionsRemote).toHaveBeenCalledWith(exam.id, [q.id]);
+    expect(api.startAttemptRemote.mock.invocationCallOrder[0]).toBeLessThan(api.fetchAttemptQuestionsRemote.mock.invocationCallOrder[0]);
+    expect(state.questions).toEqual([q]);
+    expect(local.restore(result.attempt, result.questions).answers).toEqual(draft);
+    expect((await engine.lockAndCheckAnswer(base.id, q.id, answer, 1)).ok).toBe(true);
+  });
+
+  it('only fetches missing IDs for a newer version and keeps server order', async () => {
+    const { engine, api } = session();
+    const q2 = { ...q, id: 'q2' };
+    api.fetchAttemptRemote.mockResolvedValueOnce({ ...base, questionOrder: ['q2', 'q1'] });
+    api.fetchAttemptQuestionsRemote.mockResolvedValueOnce([q2]);
+    const result = await engine.startOrResumeAttempt(exam.id);
+    expect(api.fetchAttemptQuestionsRemote).toHaveBeenCalledWith(exam.id, ['q2']);
+    expect(result.attempt && result.questions).toEqual([q2, q]);
+  });
+
+  it('does not publish incomplete questions, unrelated rows, or a delayed response after logout', async () => {
+    const { state, engine, api, publish } = session();
+    state.questions = [];
+    for (const rows of [null, [], [{ ...q, id: 'q-other' }], [{ ...q, examId: 'other' }], [{ ...q, archivedAt: now }]]) {
+      api.fetchAttemptQuestionsRemote.mockResolvedValueOnce(rows);
+      expect((await engine.startOrResumeAttempt(exam.id)).error).toBeTruthy();
+    }
+    api.fetchAttemptQuestionsRemote.mockImplementationOnce(async () => { engine.reset(); return [q]; });
     expect((await engine.startOrResumeAttempt(exam.id)).error).toBeTruthy();
     expect(publish).not.toHaveBeenCalled();
   });
@@ -187,10 +229,33 @@ describe('Student attempt acknowledgements', () => {
 });
 
 describe('Guest practice', () => {
+  it('uses a fair draw for each block and keeps grouped questions in order', async () => {
+    const { engine, state } = session(true);
+    state.exams[0].shuffleQuestions = true;
+    state.questions = [
+      { ...q, groupId: 'g' }, { ...q, id: 'q2', sortOrder: 2 },
+      { ...q, id: 'q3', sortOrder: 3, groupId: 'g' }, { ...q, id: 'q4', sortOrder: 4 },
+    ];
+    // For three blocks, 2^32 - 1 must be discarded before selecting index 0.
+    const draws = [0xffffffff, 0, 1];
+    const rng = vi.spyOn(crypto, 'getRandomValues').mockImplementation(array => {
+      if (!(array instanceof Uint32Array) || !draws.length) throw new Error('Unexpected random draw');
+      array[0] = draws.shift()!;
+      return array;
+    });
+    try {
+      const { attempt } = await engine.startOrResumeAttempt(exam.id);
+      expect(attempt?.questionOrder).toEqual(['q4', 'q2', 'q1', 'q3']);
+      expect(draws).toEqual([]);
+    } finally {
+      rng.mockRestore();
+    }
+  });
+
   it('turns an accepted alternative into full marks without needing a local answer key', async () => {
     const { engine, state, api } = session(true);
     state.questions[0].questionType = 'fill_blank';
-    api.checkGuestAnswerRemote.mockResolvedValueOnce({ ok: true, feedback: { isCorrect: true, correctAnswer: 'one' } });
+    api.checkGuestAnswerRemote.mockResolvedValueOnce({ ok: true, feedback: { isCorrect: true } });
     const { attempt } = await engine.startOrResumeAttempt(exam.id);
     const id = attempt!.id;
     const locked = await engine.lockAndCheckAnswer(id, q.id, { type: 'fill_blank', text: '1' }, 1);
@@ -203,10 +268,15 @@ describe('Guest practice', () => {
   it('preserves partial matching credit for instant feedback', async () => {
     const { engine, state, api } = session(true);
     state.questions[0].questionType = 'matching';
-    api.checkGuestAnswerRemote.mockResolvedValueOnce({ ok: true, feedback: { isCorrect: false, correctAnswer: { a: '1', b: '2' } } });
+    api.checkGuestAnswerRemote.mockResolvedValueOnce({ ok: true, feedback: { isCorrect: false } });
+    api.gradeGuestAnswersRemote.mockResolvedValueOnce({ mode: 'details', scores: { q1: 1 } });
     const id = (await engine.startOrResumeAttempt(exam.id)).attempt!.id;
-    await engine.lockAndCheckAnswer(id, q.id, { type: 'matching', pairs: { a: '1' } }, 1);
+    const payload = { type: 'matching' as const, pairs: { a: '1' } };
+    const locked = await engine.lockAndCheckAnswer(id, q.id, payload, 1);
+    expect(locked.ok && locked.answer?.instantFeedback).toEqual({ isCorrect: false });
+    expect(state.attempts[0].answers.q1.autoRawScore).toBeUndefined();
     expect((await engine.submitAttempt(id)).attempt?.score).toBe(5);
+    expect(api.gradeGuestAnswersRemote).toHaveBeenCalledWith(exam.id, { q1: payload });
   });
 
   it('only sends unconfirmed objective answers and keeps the practice retryable if a grade is missing', async () => {
@@ -286,13 +356,45 @@ describe('Account and attempt specific drafts', () => {
     first.restore(base, [q]);
     first.save(draft, 0);
     first.markSynced(0);
-    expect(JSON.parse(Array.from(store.data.values())[0])).toEqual({ answers: {}, index: 0 });
+    expect(JSON.parse(Array.from(store.data.values())[0])).toEqual({ answers: {}, index: 0, savedAt: expect.any(String) });
     const second = examDraft(base.userId, base.id, store);
     second.restore(base, [q]);
     second.save({ q1: { payload: other, clientSeq: 2 } }, 0);
     first.markSynced(0);
     first.clearSubmitted({ ...base, status: 'graded', score: 10, submittedAt: now });
     expect(second.restore(base, [q]).answers.q1.payload).toEqual(other);
+  });
+
+  it('expires only dated drafts older than a week for the same account and scans once', () => {
+    const store = memoryStorage();
+    const ago = (days: number) => JSON.stringify({ answers: {}, index: 0, savedAt: new Date(Date.now() - days * 86400000).toISOString() });
+    const prefix = 'etqan_draft_v2_' + base.userId + '_';
+    store.data.set(prefix + 'old', ago(8));
+    store.data.set(prefix + 'recent', ago(2));
+    store.data.set(prefix + base.id, ago(9));
+    store.data.set(prefix + 'undated', '{}');
+    store.data.set(prefix + 'legacy', '{');
+    store.data.set('etqan_draft_v2_other_old', ago(8));
+    const student = examDraft(base.userId, base.id, store);
+    student.restore(base, [q]);
+    expect(student.save(draft, 0)).toBe(true);
+    expect(store.removeItem).toHaveBeenCalledTimes(1);
+    expect(store.removeItem).toHaveBeenCalledWith(prefix + 'old');
+    expect(store.data.has(prefix + 'old')).toBe(false);
+    expect(store.data.size).toBe(5);
+    expect(Date.parse(JSON.parse(store.data.get(prefix + base.id)!).savedAt)).toBeGreaterThan(Date.now() - 60000);
+    store.key.mockClear();
+    expect(student.save(draft, 0)).toBe(true);
+    expect(store.key).not.toHaveBeenCalled();
+  });
+
+  it('can still save the active attempt if storage enumeration is unavailable', () => {
+    const store = memoryStorage();
+    store.data.set('unrelated', 'value');
+    store.key.mockImplementationOnce(() => { throw new Error('enumeration unavailable'); });
+    const student = examDraft(base.userId, base.id, store);
+    expect(student.save(draft, 0)).toBe(true);
+    expect(student.restore(base, [q]).answers).toEqual(draft);
   });
 
   it('does not use storage in guest mode, and tolerates corrupt or unavailable local storage', () => {

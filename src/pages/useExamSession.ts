@@ -66,7 +66,7 @@ export function useExamSession(examId: string) {
       }
       const attempt = result.attempt;
       const store = examDraft(userId, attempt.id);
-      const restored = store.restore(attempt, questions);
+      const restored = store.restore(attempt, result.questions);
       draft.current = store;
       offset.current = result.clockOffsetMs ?? 0;
       nextSeq.current = restored.nextSeq;
@@ -84,7 +84,7 @@ export function useExamSession(examId: string) {
       }
     });
     return () => { cancelled = true; };
-  }, [attemptId, examId, initError, questions, startOrResumeAttempt, userId]);
+  }, [attemptId, examId, initError, startOrResumeAttempt, userId]);
 
   function remember() {
     if (isGuest || submitting.current) return;

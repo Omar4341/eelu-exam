@@ -30,7 +30,8 @@
 - **جلسة امتحان آمنة ومقاومة لانقطاع النت:**
   - دعم 6 أنواع أسئلة (اختيار واحد، متعدد، صح/خطأ، أكمل، توصيل، مقالي بمرفق صورة).
   - فصل تام لمفاتيح الإجابات (`question_keys`) — لا تصل لمتصفح الطالب قبل القفل أو التسليم.
-  - التصحيح الفوري يقفل إجابة السؤال على السيرفر أولاً (`lock_and_check_answer`) قبل عرض النتيجة.
+  - يتلقى الزائر نتيجة صح أو خطأ فقط، ويحتسب الخادم درجات التوصيل الجزئية عند التسليم.
+  - التصحيح الفوري للطالب المسجّل يقفل إجابة السؤال على السيرفر أولاً (`lock_and_check_answer`) قبل عرض النتيجة.
   - توزيع الدرجات المتساوي (`src/lib/grading.ts`) والمزامنة التسلسلية (`client_seq`).
 - **الذكاء الاصطناعي من الخادم (Gemini):**
   - استخراج الأسئلة من النصوص وملفات PDF والصور للأدمن (`aal2`).
@@ -55,7 +56,7 @@ pnpm dev                     # يفتح http://localhost:5173 مع Proxy تلق�
 
 ### أوامر الاختبار والبناء
 ```bash
-pnpm test          # تشغيل اختبارات الوحدة المحلية فقط، مع استبعاد اختبار Staging
+pnpm test          # اختبارات محلية تشمل PostgreSQL في الذاكرة عبر PGlite، من دون اتصال بـ Staging
 pnpm test:staging  # تشغيل اختبارات SQL/RLS الحقيقية على بيئة Staging فقط
 pnpm build         # فحص TypeScript (بما فيه noUnusedLocals/Parameters) وبناء dist/
 ```
@@ -71,7 +72,7 @@ etqan/
 ├── docs/
 │   ├── TEAM_SETUP.md            # دليل إعداد الفريق والعمل على dev
 │   └── STAGING_STEP1_SETUP.md   # مرجع إعداد OAuth وSMTP وTurnstile وأول أدمن
-├── supabase/migrations/         # 0001 → 0008 (الجداول، RLS، RPCs، الملفات، التذاكر، SOC)
+├── supabase/migrations/         # ملفات SQL مرتبة حسب الإصدار، وتشمل RLS وRPCs وSOC
 ├── worker/src/                  # Cloudflare Worker (Auth, R2 Files, Tickets Email, SOC, Gemini AI)
 ├── src/
 │   ├── components/              # Layout, Admin tabs, SOC drawers, Auth/MFA/Turnstile, Tickets

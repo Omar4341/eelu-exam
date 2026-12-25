@@ -333,9 +333,9 @@ async function syncAuthBanWithWorker(
 export const socService = {
   async recordEvent(input: RecordSocEventInput): Promise<SocActionResult<SocEvent>> {
     if (isSupabaseConfigured && supabase) {
-      // Only forward client-reportable telemetry; server RPCs already log admin_action & data_export
+      // Only the server can confirm administrative events and exports.
       if (!CLIENT_TELEMETRY_ACTIONS.has(input.action)) {
-        return { ok: true };
+        return { ok: false, error: 'This action is server-only and cannot be recorded from the client.' };
       }
       try {
         const token = await getAccessToken();
@@ -353,7 +353,6 @@ export const socService = {
             result: input.result,
             severity: input.severity,
             summary: input.summary,
-            actor_email: input.actor_email ?? undefined,
             metadata: sanitizeSocMetadata(input.metadata),
           }),
         });

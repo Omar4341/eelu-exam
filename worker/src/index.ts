@@ -58,6 +58,20 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
     async fetch(request: Request, env: WorkerEnv): Promise<Response> {
       const url = new URL(request.url);
       const pathname = url.pathname;
+      const isLocalHost = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+
+      // 0. Enforce HTTPS with permanent 301 redirect for all non-local plaintext requests (I2)
+      if (url.protocol === 'http:' && !isLocalHost) {
+        url.protocol = 'https:';
+        return new Response(null, {
+          status: 301,
+          headers: {
+            Location: url.toString(),
+            'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
 
       // 1. Non-API requests serve the built React SPA via Cloudflare Workers Static Assets
       if (!pathname.startsWith('/api/')) {
@@ -69,7 +83,9 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
           headers.set('X-Frame-Options', 'DENY');
           headers.set('Referrer-Policy', pathname === '/reset-password' ? 'no-referrer' : 'strict-origin-when-cross-origin');
           headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-          headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+          headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+          headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+          headers.set('Cross-Origin-Resource-Policy', 'same-origin');
           if (pathname === '/reset-password') {
             headers.set('Cache-Control', 'no-store');
           } else if (pathname.startsWith('/assets/')) {
@@ -135,8 +151,58 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
         const cfIp = getTrustedCloudflareIp(request);
         const ipForLimit = cfIp ?? 'unknown';
 
+        const body = await readJsonObject(request, 8192);
+        const normalizedEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        if (normalizedEmail.length > 254 || !SIMPLE_EMAIL_RE.test(normalizedEmail)) {
+          return jsonResponse({ ok: false, error: 'يرجى إدخال بريد إلكتروني صحيح.' }, 400, request, env);
+        }
+
+        // Verify Turnstile ONCE BEFORE consuming the reset quota (L5):
+        // Failed captcha checks use a separate generous anti-flood bucket so they never burn reset slots.
+        const captchaCheck = await verifyTurnstileTokenOnce(
+          typeof body.turnstileToken === 'string' && body.turnstileToken.length <= 2048 ? body.turnstileToken : undefined,
+          cfIp,
+          env,
+          fetchFn
+        );
+        if (!captchaCheck.ok) {
+          const failHash = await hashRateLimitKey('forgot:captcha-fail:ip', ipForLimit, pepper);
+          const failLimit = await rateLimiter.consume(failHash, 30, 3600);
+          if (!failLimit.storageError && !failLimit.allowed) {
+            return jsonResponse(
+              {
+                ok: false,
+                code: 'RATE_LIMITED',
+                error: 'تم تجاوز عدد محاولات التحقق الأمني المسموح بها. يرجى الانتظار والمحاولة لاحقاً.',
+              },
+              429,
+              request,
+              env,
+              {
+                'Retry-After': String(failLimit.retryAfterSec),
+                'X-RateLimit-Remaining': '0',
+              }
+            );
+          }
+          const extraHeaders: Record<string, string> = {};
+          if (!failLimit.storageError) {
+            extraHeaders['X-RateLimit-Remaining'] = String(failLimit.remaining);
+            if (failLimit.remaining <= 5) {
+              extraHeaders['Retry-After'] = String(Math.max(1, failLimit.retryAfterSec || 60));
+            }
+          }
+          return jsonResponse(
+            { ok: false, code: captchaCheck.code, error: captchaCheck.error },
+            captchaCheck.status,
+            request,
+            env,
+            extraHeaders
+          );
+        }
+
+        // Post-Turnstile reset budget: 10/hour per trusted Cloudflare IP (never X-Forwarded-For)
         const ipHash = await hashRateLimitKey('forgot:ip', ipForLimit, pepper);
-        const ipLimit = await rateLimiter.consume(ipHash, 3, 3600);
+        const ipLimit = await rateLimiter.consume(ipHash, 10, 3600);
         if (ipLimit.storageError) {
           return jsonResponse(
             { ok: false, code: 'SERVICE_UNAVAILABLE', error: 'الخدمة غير متاحة مؤقتاً. حاول بعد قليل.' },
@@ -155,32 +221,14 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
             429,
             request,
             env,
-            { 'Retry-After': String(ipLimit.retryAfterSec) }
+            {
+              'Retry-After': String(ipLimit.retryAfterSec),
+              'X-RateLimit-Remaining': '0',
+            }
           );
         }
 
-        const body = await readJsonObject(request, 8192);
-        const normalizedEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-        if (normalizedEmail.length > 254 || !SIMPLE_EMAIL_RE.test(normalizedEmail)) {
-          return jsonResponse({ ok: false, error: 'يرجى إدخال بريد إلكتروني صحيح.' }, 400, request, env);
-        }
-
-        // Verify Turnstile ONCE here before touching Supabase `/auth/v1/recover`
-        const captchaCheck = await verifyTurnstileTokenOnce(
-          typeof body.turnstileToken === 'string' && body.turnstileToken.length <= 2048 ? body.turnstileToken : undefined,
-          cfIp,
-          env,
-          fetchFn
-        );
-        if (!captchaCheck.ok) {
-          return jsonResponse(
-            { ok: false, code: captchaCheck.code, error: captchaCheck.error },
-            captchaCheck.status,
-            request,
-            env
-          );
-        }
-
+        // Per-email budget: 3/hour; still returns neutral 200 so account existence cannot be enumerated
         const emailHash = await hashRateLimitKey('forgot:email', normalizedEmail, pepper);
         const emailLimit = await rateLimiter.consume(emailHash, 3, 3600);
         if (emailLimit.storageError) {
@@ -191,7 +239,14 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
             env
           );
         }
-        const neutral = () => jsonResponse({ ok: true, message: NEUTRAL_FORGOT_PASSWORD_MESSAGE }, 200, request, env);
+        const neutral = () =>
+          jsonResponse(
+            { ok: true, message: NEUTRAL_FORGOT_PASSWORD_MESSAGE },
+            200,
+            request,
+            env,
+            { 'X-RateLimit-Remaining': String(ipLimit.remaining) }
+          );
         if (!emailLimit.allowed) return neutral();
 
         const supabaseBase = normalizeExactOrigin(env.SUPABASE_URL);
@@ -209,7 +264,7 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
               recoverHeaders['Sb-Forwarded-For'] = cfIp;
             }
 
-            await fetchFn(`${supabaseBase}/auth/v1/recover`, {
+            const recoverRes = await fetchFn(`${supabaseBase}/auth/v1/recover`, {
               method: 'POST',
               headers: recoverHeaders,
               body: JSON.stringify({
@@ -217,6 +272,10 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
                 redirect_to: redirectTo,
               }),
             });
+            // Never surface GoTrue 429/4xx to clients (prevents L2 enumeration oracle)
+            if (recoverRes.status === 429) {
+              console.warn('[auth/forgot-password] Upstream GoTrue email rate limit reached (429)');
+            }
           } catch {
             // Swallow lookup/account existence errors to preserve neutral response
           }
@@ -275,11 +334,6 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
       // - NEVER returns or logs the reset link or token anywhere!
       const adminResetMatch = /^\/api\/admin\/users\/([^/]+)\/send-password-reset$/.exec(pathname);
       if (adminResetMatch && request.method === 'POST') {
-        const targetUserId = decodeURIComponent(adminResetMatch[1]);
-        if (!UUID_RE.test(targetUserId)) {
-          return jsonResponse({ ok: false, error: 'معرّف المستخدم غير صالح.' }, 400, request, env);
-        }
-
         const verified = await verifySupabaseActor(request, env, fetchFn);
         if (!verified.ok) {
           return jsonResponse(
@@ -288,6 +342,11 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
             request,
             env
           );
+        }
+
+        const targetUserId = decodeURIComponent(adminResetMatch[1]);
+        if (!UUID_RE.test(targetUserId)) {
+          return jsonResponse({ ok: false, error: 'معرّف المستخدم غير صالح.' }, 400, request, env);
         }
 
         if (verified.actor.role !== 'admin') {
@@ -525,11 +584,6 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
       // - Sends a clean Arabic LINK-ONLY email via internal Gmail SMTPS (NEVER includes message body or attachments)
       const ticketNotifyMatch = /^\/api\/tickets\/([^/]+)\/notify-reply$/.exec(pathname);
       if (ticketNotifyMatch && request.method === 'POST') {
-        const ticketId = decodeURIComponent(ticketNotifyMatch[1]);
-        if (!UUID_RE.test(ticketId)) {
-          return jsonResponse({ ok: false, error: 'معرّف التذكرة غير صالح.' }, 400, request, env);
-        }
-
         const verified = await verifySupabaseActor(request, env, fetchFn);
         if (!verified.ok) {
           return jsonResponse(
@@ -538,6 +592,11 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
             request,
             env
           );
+        }
+
+        const ticketId = decodeURIComponent(ticketNotifyMatch[1]);
+        if (!UUID_RE.test(ticketId)) {
+          return jsonResponse({ ok: false, error: 'معرّف التذكرة غير صالح.' }, 400, request, env);
         }
 
         if (verified.actor.role !== 'admin') {

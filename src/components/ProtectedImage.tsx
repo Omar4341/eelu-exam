@@ -1,35 +1,35 @@
 import React, { useEffect, useState } from 'react';
-import { safeMediaPreviewUrl } from '../lib/safeUrl';
+import { inlineImageUrl, safeHttpsUrl } from '../lib/safeUrl';
 import { fileService, isServerFileRef } from '../services/fileService';
 
 interface ProtectedImageProps extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'src'> {
   src: string;
 }
 
-/**
- * Renders either a safe public image URL or a private `/api/files/:id` R2 asset
- * fetched with `Authorization: Bearer` (never putting JWTs in URL query strings).
- */
-export const ProtectedImage: React.FC<ProtectedImageProps> = ({ src, alt = '', ...rest }) => {
-  const [resolved, setResolved] = useState<string>(() =>
-    isServerFileRef(src) ? '' : (safeMediaPreviewUrl(src) ?? '')
-  );
-
+/** Resolve private R2 references with authenticated requests before rendering them. */
+export function useImageSource(src: string): string | null {
+  const [download, setDownload] = useState<{ src: string; url: string } | null>(null);
+  const serverFile = isServerFileRef(src);
   useEffect(() => {
-    if (!isServerFileRef(src)) {
-      setResolved(safeMediaPreviewUrl(src) ?? '');
-      return;
-    }
+    if (!serverFile) return;
     let active = true;
-    setResolved('');
-    void fileService.getFileDisplayUrl(src).then((url) => {
-      if (active && url) setResolved(url);
+    setDownload(null);
+    void fileService.getFileDisplayUrl(src).then(url => {
+      if (active && url) setDownload({ src, url });
     });
-    return () => {
-      active = false;
-    };
-  }, [src]);
+    return () => { active = false; };
+  }, [serverFile, src]);
+  if (!serverFile) return inlineImageUrl(src);
+  return download?.src === src ? download.url : null;
+}
 
-  if (!resolved) return null;
-  return <img src={resolved} alt={alt} {...rest} />;
+export const ProtectedImage: React.FC<ProtectedImageProps> = ({ src, alt = '', ...rest }) => {
+  const resolved = useImageSource(src);
+  if (resolved) return <img src={resolved} alt={alt} {...rest} />;
+  const external = safeHttpsUrl(src);
+  return external ? (
+    <a href={external} target="_blank" rel="noopener noreferrer" className="font-bold underline">
+      فتح {alt || 'الصورة'} في نافذة جديدة
+    </a>
+  ) : null;
 };

@@ -71,6 +71,17 @@ describe('Practice grading contract', () => {
     expect(res.headers.get('Cache-Control')).toBe('no-store');
   });
 
+  it('uses Cloudflare-compatible redirect: manual (never redirect: error) and rejects 3xx redirects', async () => {
+    const { send, fetchFn } = practice(true);
+    const res = await send({ answers });
+    expect(res.status).toBe(200);
+    for (const [, init] of fetchFn.mock.calls) {
+      expect(init?.redirect).toBe('manual');
+    }
+    fetchFn.mockResolvedValueOnce(new Response(null, { status: 302, headers: { Location: 'https://evil.example' } }));
+    expect((await send({ answers })).status).toBe(503);
+  });
+
   it('supplies a retry time when the practice batch budget is reached', async () => {
     const { send } = practice(true);
     for (let i = 0; i < 6; i++) expect((await send({ answers })).status).toBe(200);

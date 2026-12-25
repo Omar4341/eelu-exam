@@ -30,8 +30,12 @@ function toKey(id: string, row: unknown): QuestionKey | null {
   return {
     questionId: id, correctAnswer: row.correct_answer as QuestionKey['correctAnswer'],
     acceptedAnswers: Array.isArray(row.accepted_answers) ? row.accepted_answers.filter(s => typeof s === 'string') : [],
-    explanation: typeof row.explanation === 'string' ? row.explanation : undefined,
   };
+}
+
+function parsePositiveNumber(value: unknown): number | null {
+  const num = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  return Number.isFinite(num) && num > 0 ? num : null;
 }
 
 async function gradePractice(
@@ -53,8 +57,9 @@ async function gradePractice(
     const byId = new Map(rows.map(r => [r.id, r]));
     for (const id of slice) {
       const row = byId.get(id);
-      if (!row || typeof row.raw_points !== 'number' || !(row.raw_points > 0)) return null;
-      const item: Item = { id, rawPoints: row.raw_points, questionType: row.question_type as Item['questionType'] };
+      const rawPoints = row ? parsePositiveNumber(row.raw_points) : null;
+      if (!row || rawPoints === null) return null;
+      const item: Item = { id, rawPoints, questionType: row.question_type as Item['questionType'] };
       items.push(item);
       const payload = answers.get(id);
       if (!payload) continue;
@@ -67,8 +72,9 @@ async function gradePractice(
     }
   }
   if (!summary) return { mode: 'details', scores };
-  if (typeof exam.total_points !== 'number' || !(exam.total_points > 0) || typeof exam.equal_weight !== 'boolean') return null;
-  const result = calculateGrade({ equalWeight: exam.equal_weight, totalPoints: exam.total_points }, items,
+  const totalPoints = parsePositiveNumber(exam.total_points);
+  if (totalPoints === null || typeof exam.equal_weight !== 'boolean') return null;
+  const result = calculateGrade({ equalWeight: exam.equal_weight, totalPoints }, items,
     {}, { questionOrder: order, answers: responses }, now, scores);
   return { mode: 'summary', score: result.score, maxScore: result.maxScore, hasEssay: result.needsManualGrading };
 }
@@ -90,12 +96,21 @@ export async function handleGuestExam(
   const base = normalizeExactOrigin(env.SUPABASE_URL);
   if (!base || !env.SUPABASE_SERVICE_ROLE_KEY) return unavailable();
   const read: ReadRows = async query => {
+    // Cloudflare Workers (workerd) only accepts redirect: 'follow' | 'manual' (NOT 'error').
+    // Using 'manual' + explicit 3xx rejection preserves anti-redirect protection natively on Cloudflare.
     const res = await fetchFn(base + '/rest/v1/' + query, {
-      method: 'GET', redirect: 'error', headers: {
+      method: 'GET', redirect: 'manual', headers: {
         Authorization: 'Bearer ' + env.SUPABASE_SERVICE_ROLE_KEY, apikey: env.SUPABASE_SERVICE_ROLE_KEY,
       },
     });
-    if (!res.ok) throw new Error('Practice data unavailable');
+    if (res.status >= 300 && res.status < 400) {
+      console.error('[guest-exam] Unexpected redirect from PostgREST', { status: res.status });
+      throw new Error('Unexpected redirect');
+    }
+    if (!res.ok) {
+      console.error('[guest-exam] PostgREST read failed', { status: res.status });
+      throw new Error('Practice data unavailable');
+    }
     const rows: unknown = await res.json();
     if (!Array.isArray(rows) || !rows.every(isRecord)) throw new Error('Invalid practice data');
     return rows;
@@ -123,12 +138,11 @@ export async function handleGuestExam(
   const [question] = await read('questions?id=eq.' + id + '&exam_id=eq.' + examId +
     '&archived_at=is.null&select=id,question_type,raw_points&limit=1');
   if (question?.id !== id || question.question_type !== payload.type) throw new RequestError(400);
-  if (typeof question.raw_points !== 'number' || !(question.raw_points > 0)) return unavailable();
-  const [row] = await read('question_keys?question_id=eq.' + id + '&select=correct_answer,accepted_answers,explanation&limit=1');
+  const rawPoints = parsePositiveNumber(question.raw_points);
+  if (rawPoints === null) return unavailable();
+  const [row] = await read('question_keys?question_id=eq.' + id + '&select=correct_answer,accepted_answers&limit=1');
   const key = toKey(id, row);
   if (!key) return unavailable();
-  const raw = autoGradeQuestionRaw({ questionType: payload.type, rawPoints: question.raw_points }, key, { payload });
-  return jsonResponse({ ok: true, feedback: {
-    isCorrect: raw === question.raw_points, correctAnswer: key.correctAnswer, explanation: key.explanation,
-  } }, 200, request, env);
+  const raw = autoGradeQuestionRaw({ questionType: payload.type, rawPoints }, key, { payload });
+  return jsonResponse({ ok: true, feedback: { isCorrect: raw === rawPoints } }, 200, request, env);
 }

@@ -18,8 +18,11 @@ describe('Static asset caching', () => {
   it('has exactly one matching cache rule per Worker exclusion and no HTML cache rule', () => {
     const config = readFileSync('wrangler.toml', 'utf8');
     const patterns = JSON.parse(config.match(/^run_worker_first\s*=\s*(\[[^\]]+\])/m)![1]) as string[];
-    const rules = readFileSync('public/_headers', 'utf8').trim().split(/\r?\n\s*\r?\n/)
+    const rules = readFileSync('public/_headers', 'utf8').replace(/\r/g, '').trim().split(/\r?\n\s*\r?\n/)
       .map(rule => rule.split(/\r?\n\s+Cache-Control:\s+/));
+    expect(rules.shift()).toEqual([
+      '/*\n  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload\n  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Resource-Policy: same-origin',
+    ]);
     const expected = [['/assets/*', year], ...paths.map(path => [path, week])];
     expect(rules.sort()).toEqual(expected.sort());
     expect(patterns.sort()).toEqual(['/*', ...expected.map(([path]) => '!' + path)].sort());
@@ -36,6 +39,9 @@ describe('Static asset caching', () => {
       ['/team/omar.jpg', week], ['/admin', 'no-cache'], ['/reset-password', 'no-store']]) {
       const res = await worker.fetch(new Request(env.APP_ORIGIN + path), env);
       expect(res.headers.get('Cache-Control')).toBe(cache);
+      expect(res.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains; preload');
+      expect(res.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
+      expect(res.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
     }
   });
 });

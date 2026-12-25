@@ -155,7 +155,8 @@ export type AnswerPayload =
 
 export interface InstantCheckFeedback {
   isCorrect: boolean;
-  correctAnswer: QuestionKey['correctAnswer'];
+  // Only authenticated feedback can include an answer or explanation.
+  correctAnswer?: QuestionKey['correctAnswer'];
   explanation?: string;
 }
 

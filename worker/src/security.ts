@@ -1,3 +1,5 @@
+import { AVATAR_ORIGIN } from '../../src/lib/safeUrl';
+
 export interface R2ObjectBodyLike {
   body: ReadableStream<Uint8Array> | null;
   size: number;
@@ -149,7 +151,7 @@ export function buildCspHeader(env: Pick<WorkerEnv, 'APP_ORIGIN' | 'SUPABASE_URL
     "script-src 'self' https://challenges.cloudflare.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
-    "img-src 'self' data: blob: https:",
+    "img-src 'self' data: blob: " + AVATAR_ORIGIN,
     'frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com',
     `connect-src ${connectSources}`,
     "object-src 'none'",
@@ -166,9 +168,12 @@ export function buildApiHeaders(
   const headers = new Headers({
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
     Vary: request.method === 'OPTIONS' ? 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers' : 'Origin',
   });
 
@@ -325,7 +330,8 @@ function decodeVerifiedJwtPayload(token: string): Record<string, unknown> {
     const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
     const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
     const json = atob(padded);
-    return JSON.parse(json) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(json);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
   } catch {
     return {};
   }
@@ -387,6 +393,10 @@ export async function verifySupabaseActor(
   }
 
   const claims = decodeVerifiedJwtPayload(token);
+  if (claims.exp !== undefined && (typeof claims.exp !== 'number' || !Number.isFinite(claims.exp) ||
+      claims.exp <= Date.now() / 1000)) {
+    return { ok: false, status: 401, code: 'INVALID_SESSION', error: 'جلسة الدخول غير صالحة أو منتهية.' };
+  }
   const rawAal = typeof claims.aal === 'string' ? claims.aal : '';
   const aal: VerifiedActor['aal'] = rawAal === 'aal2' ? 'aal2' : rawAal === 'aal1' ? 'aal1' : '';
 

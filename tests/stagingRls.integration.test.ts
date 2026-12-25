@@ -613,14 +613,56 @@ describe.skipIf(!hasStagingConfig)(
       expect(sub1Data.needs_manual_grading).toBe(true);
       expect(sub1Data.status).toBe('submitted');
 
-      // Double submit returns exact same result idempotently
+      // Double submit with conflicting answers returns already_submitted=true & NEVER overwrites score or answers (L7)
       const sub2 = await studentBClient.rpc('submit_attempt', {
         p_attempt_id: attemptBId,
-        p_final_answers: {},
-        p_client_seq: 2,
+        p_final_answers: {
+          [year1McqQuestionId]: { type: 'single_choice', optionId: 'a' },
+          [year1EssayQuestionId]: { type: 'essay', text: 'TAMPERED' },
+        },
+        p_client_seq: 99,
       });
       expect(sub2.error).toBeNull();
-      expect((sub2.data as { score?: number })?.score).toBe(5);
+      expect((sub2.data as { score?: number; already_submitted?: boolean })?.score).toBe(5);
+      expect((sub2.data as { already_submitted?: boolean })?.already_submitted).toBe(true);
+
+      // I4: Mismatched answer type & non-existent optionId rejected with SQLSTATE 22023 on real Staging Postgres
+      const badTypeSave = await studentAClient.rpc('save_attempt_answers', {
+        p_attempt_id: attemptAId,
+        p_answers: { [year1McqQuestionId]: { type: 'essay', text: 'wrong type' } },
+        p_client_seq: 5,
+      });
+      expect(badTypeSave.error).not.toBeNull();
+      expect(badTypeSave.error?.code).toBe('22023');
+
+      const badOptionSave = await studentAClient.rpc('save_attempt_answers', {
+        p_attempt_id: attemptAId,
+        p_answers: { [year1McqQuestionId]: { type: 'single_choice', optionId: 'nonexistent-opt' } },
+        p_client_seq: 6,
+      });
+      expect(badOptionSave.error).not.toBeNull();
+      expect(badOptionSave.error?.code).toBe('22023');
+
+      // L7: Parallel concurrent submit_attempt calls serialize atomically via FOR UPDATE
+      const [par1, par2] = await Promise.all([
+        studentAClient.rpc('submit_attempt', {
+          p_attempt_id: attemptAId,
+          p_final_answers: { [year1EssayQuestionId]: { type: 'essay', text: 'PARALLEL A' } },
+          p_client_seq: 10,
+        }),
+        studentAClient.rpc('submit_attempt', {
+          p_attempt_id: attemptAId,
+          p_final_answers: { [year1EssayQuestionId]: { type: 'essay', text: 'PARALLEL B' } },
+          p_client_seq: 10,
+        }),
+      ]);
+      expect(par1.error).toBeNull();
+      expect(par2.error).toBeNull();
+      const p1 = par1.data as { score?: number; submitted_at?: string; already_submitted?: boolean };
+      const p2 = par2.data as { score?: number; submitted_at?: string; already_submitted?: boolean };
+      expect(p1.score).toBe(p2.score);
+      expect(p1.submitted_at).toBe(p2.submitted_at);
+      expect([p1.already_submitted, p2.already_submitted].sort()).toEqual([false, true]);
 
       // Post-submit review keys work for own finished attempt (and never leak grading_instructions)
       const reviewKeys = await studentBClient.rpc('get_attempt_review_keys', {

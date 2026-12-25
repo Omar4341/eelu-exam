@@ -2,10 +2,31 @@ import type { Attempt, StudentQuestion } from '../types/domain';
 import { isRecord, parseDraftPayload, type AnswerDraft } from './examPayload';
 
 // A draft is scoped to the account and the server-issued attempt. Guests never use storage.
-type StorageAccess = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+type StorageAccess = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'length' | 'key'>;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+function cleanOldDrafts(store: StorageAccess, prefix: string, currentKey: string) {
+  const cutoff = Date.now() - WEEK_MS;
+  for (let i = store.length - 1; i >= 0; i--) {
+    const key = store.key(i);
+    if (!key || key === currentKey || !key.startsWith(prefix)) continue;
+    try {
+      const raw = store.getItem(key);
+      if (!raw) continue;
+      const item: unknown = JSON.parse(raw);
+      // Leave older formats without a timestamp and newer edits from other tabs alone.
+      if (isRecord(item) && typeof item.savedAt === 'string' && Date.parse(item.savedAt) < cutoff &&
+          store.getItem(key) === raw) store.removeItem(key);
+    } catch {
+      // An unreadable entry should never block the active save.
+    }
+  }
+}
 
 export function examDraft(userId: string | undefined, attemptId: string | null, storage?: StorageAccess) {
-  const key = userId && userId !== 'guest' && attemptId ? 'etqan_draft_v2_' + userId + '_' + attemptId : null;
+  const prefix = 'etqan_draft_v2_' + userId + '_';
+  const key = userId && userId !== 'guest' && attemptId ? prefix + attemptId : null;
+  let cleanupPending = true;
   const legacyDraft = 'etqan_draft_' + attemptId;
   const legacyIndex = 'etqan_idx_' + attemptId;
   // Never replace or remove a snapshot changed by another tab since our last read/write.
@@ -15,8 +36,13 @@ export function examDraft(userId: string | undefined, attemptId: string | null, 
     if (!key) return false;
     try {
       const store = storage ?? localStorage;
+      // Scan once per opened attempt, never on every keystroke.
+      if (cleanupPending) {
+        cleanupPending = false;
+        try { cleanOldDrafts(store, prefix, key); } catch { /* Storage enumeration can be disabled. */ }
+      }
       if (lastSnapshot !== undefined && store.getItem(key) !== lastSnapshot) return false;
-      const serialized = JSON.stringify({ answers, index });
+      const serialized = JSON.stringify({ answers, index, savedAt: new Date().toISOString() });
       store.setItem(key, serialized);
       lastSnapshot = serialized;
       return true;

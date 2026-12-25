@@ -519,7 +519,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             </button>
 
             {currentQuestion.imageUrl && (
-              <img
+              <ProtectedImage
                 src={currentQuestion.imageUrl}
                 alt="صورة السؤال"
                 className="mt-4 max-h-72 rounded-xl border border-slate-200 object-contain dark:border-slate-700"
@@ -542,7 +542,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 {currentQuestion.options?.map((opt, idx) => {
                   const selected =
                     currentPayload.type === 'single_choice' && currentPayload.optionId === opt.id;
-                  const isCorrectOpt = isLocked && feedback?.correctAnswer === opt.id;
+                  const isCorrectOpt = isLocked && (feedback?.correctAnswer === opt.id || (selected && feedback?.isCorrect));
                   const isWrongSelected = isLocked && selected && !isCorrectOpt;
 
                   const cardCls = isCorrectOpt
@@ -597,14 +597,12 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                   const selectedIds =
                     currentPayload.type === 'multiple_choice' ? currentPayload.optionIds : [];
                   const checked = selectedIds.includes(opt.id);
-                  const isCorrectOpt =
-                    isLocked &&
-                    Array.isArray(feedback?.correctAnswer) &&
-                    feedback.correctAnswer.includes(opt.id);
+                  const key = feedback?.correctAnswer;
+                  const isCorrectOpt = isLocked && (Array.isArray(key) ? key.includes(opt.id) : checked && feedback?.isCorrect);
 
                   const cardCls = isCorrectOpt
                     ? 'border-emerald-500 bg-emerald-50 text-emerald-950 dark:border-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-100'
-                    : isLocked && checked && !isCorrectOpt
+                    : isLocked && checked && Array.isArray(key) && !isCorrectOpt
                       ? 'border-rose-400 bg-rose-50 text-rose-950 dark:border-rose-600 dark:bg-rose-950/40 dark:text-rose-100'
                       : checked
                         ? 'border-[#0080FF] bg-blue-50 text-[#0080FF] dark:bg-blue-950/50 dark:text-blue-200'
@@ -666,7 +664,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                   const Icon = item.icon;
                   const selected =
                     currentPayload.type === 'true_false' && currentPayload.value === item.value;
-                  const isCorrectOpt = isLocked && feedback?.correctAnswer === item.value;
+                  const isCorrectOpt = isLocked && (feedback?.correctAnswer === item.value || (selected && feedback?.isCorrect));
                   const isWrongSelected = isLocked && selected && !isCorrectOpt;
 
                   const cls = isCorrectOpt

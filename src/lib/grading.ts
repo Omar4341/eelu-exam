@@ -291,7 +291,7 @@ export function isAllowedImageUpload(file: { name: string; type: string; size: n
   ok: boolean;
   reason?: string;
 } {
-  const MAX_BYTES = 3 * 1024 * 1024; // 3MB
+  const MAX_BYTES = 2 * 1024 * 1024; // 2MB
   const lowerName = file.name.toLowerCase();
   if (file.type === 'image/svg+xml' || lowerName.endsWith('.svg')) {
     return { ok: false, reason: 'ملفات SVG غير مسموح بها لأسباب أمنية.' };
@@ -301,7 +301,7 @@ export function isAllowedImageUpload(file: { name: string; type: string; size: n
     return { ok: false, reason: 'يُسمح فقط بصور PNG أو JPG أو WebP.' };
   }
   if (file.size > MAX_BYTES) {
-    return { ok: false, reason: 'حجم الصورة يجب ألا يتجاوز 3 ميجابايت.' };
+    return { ok: false, reason: 'حجم الصورة يجب ألا يتجاوز 2 ميجابايت.' };
   }
   return { ok: true };
 }

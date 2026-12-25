@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProtectedImage } from '../src/components/ProtectedImage';
 import { ExamSessionPage } from '../src/pages/ExamSessionPage';
 import { ResultsPage } from '../src/pages/ResultsPage';
 
@@ -40,6 +41,17 @@ beforeEach(() => {
 });
 
 describe('Exam and result screen states', () => {
+  it('embeds approved images and offers external study images as explicit links', () => {
+    const render = (src: string) => renderToStaticMarkup(createElement(ProtectedImage, { src, alt: 'صورة السؤال' }));
+    expect(render('/team/example.jpg')).toContain('<img');
+    expect(render('https://lh3.googleusercontent.com/avatar')).toContain('<img');
+    const external = render('https://cdn.example.com/study.jpg');
+    expect(external).not.toContain('<img');
+    expect(external).toContain('href="https://cdn.example.com/study.jpg"');
+    expect(external).toContain('rel="noopener noreferrer"');
+    expect(render('/api/files/11111111-1111-4111-8111-111111111111')).toBe('');
+  });
+
   it('waits for the catalog and never offers persistent storage for a guest', () => {
     fixture.app.catalogLoading = true;
     expect(renderPage()).toContain('تحميل الاختبار');
@@ -50,6 +62,27 @@ describe('Exam and result screen states', () => {
     expect(html).toContain('تأكيد الإجابة والتحقق الفوري');
     fixture.workspace.instantCheck = false;
     expect(renderPage()).not.toContain('تأكيد الإجابة والتحقق الفوري');
+  });
+
+  it('marks a guest selection correct from the boolean verdict without showing an answer key', () => {
+    const { workspace, attempt } = fixture;
+    const original = workspace.questions;
+    const payload = { type: 'single_choice', optionId: 'a' };
+    const question = { ...original[0], questionType: 'single_choice', options: [{ id: 'a', text: 'اختيار' }] };
+    workspace.questions = [question];
+    workspace.localAnswers = { q1: { payload } };
+    attempt.answers = { q1: { payload, locked: true, instantFeedback: { isCorrect: true } } };
+    try {
+      const html = renderPage();
+      expect(html).toContain('إجابة صحيحة! أحسنت');
+      expect(html).toContain('border-emerald-500 bg-emerald-50');
+      expect(html).not.toContain('الإجابة الصحيحة:');
+      expect(html).not.toContain('border-rose-400 bg-rose-50');
+    } finally {
+      workspace.questions = original;
+      workspace.localAnswers = {};
+      attempt.answers = {};
+    }
   });
 
   it('shows unconfirmed save and retry messages without a false success', () => {

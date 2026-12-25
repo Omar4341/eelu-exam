@@ -21,20 +21,31 @@ type RpcResult = Promise<{ data: unknown; error: unknown } | null>;
 export interface AttemptApi {
   startAttemptRemote(examId: string): RpcResult;
   fetchAttemptRemote(attemptId: string, userId: string): Promise<Attempt | null>;
+  fetchAttemptQuestionsRemote(examId: string, ids: string[]): Promise<StudentQuestion[] | null>;
   saveAnswersRemote(attemptId: string, answers: Record<string, AnswerPayload>, seq: number): RpcResult;
   lockAndCheckAnswerRemote(attemptId: string, id: string, payload: AnswerPayload, seq: number): RpcResult;
   submitAttemptRemote(attemptId: string, answers: Record<string, AnswerPayload>, seq: number): RpcResult;
   checkGuestAnswerRemote(examId: string, questionId: string, payload: AnswerPayload): Promise<{
-    ok: boolean; feedback?: InstantCheckFeedback;
+    ok: boolean; feedback?: Pick<InstantCheckFeedback, 'isCorrect'>;
   }>;
   gradeGuestAnswersRemote(examId: string, answers: Record<string, AnswerPayload>): Promise<PracticeGrade | null>;
 }
 
 type AttemptResult = { attempt: Attempt; error?: never; clockOffsetMs?: number } | { error: string; attempt?: never };
+type StartResult = { attempt: Attempt; questions: StudentQuestion[]; clockOffsetMs?: number; error?: never } |
+  { error: string; attempt?: never };
 type ActionResult = { ok: true; answer?: AttemptAnswer } | { ok: false; error: string };
 const unavailable = 'المحاولة غير متاحة حاليًا. أعد فتح الاختبار.';
 const saveFailed = 'لم يؤكد الخادم حفظ الإجابة. حاول مرة أخرى.';
 const submitFailed = 'لم نتأكد من التسليم. احتفظنا بإجاباتك في الصفحة. حاول التسليم مرة أخرى.';
+
+// Rejection sampling keeps the final, incomplete range from biasing a shuffle.
+function randomIndex(size: number, word: Uint32Array<ArrayBuffer>) {
+  const range = 2 ** 32;
+  const limit = range - (range % size);
+  do { crypto.getRandomValues(word); } while (word[0] >= limit);
+  return word[0] % size;
+}
 
 function localOrder(snap: ExamState, exam: Exam) {
   const examId = exam.id;
@@ -68,8 +79,9 @@ function localOrder(snap: ExamState, exam: Exam) {
         blocks.push([id]);
       }
     }
+    const word = new Uint32Array(1);
     for (let i = blocks.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = randomIndex(i + 1, word);
       [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
     }
     activeQuestionIds = blocks.flat();
@@ -108,11 +120,11 @@ function receiptFor(attempt: Attempt, data: unknown): Attempt | null {
 /** Per-provider coordinator. Each operation re-reads committed state after earlier requests finish. */
 export function createAttemptEngine(
   read: () => ExamState,
-  publish: (attempt: Attempt, event: 'started' | 'updated' | 'submitted') => void,
+  publish: (attempt: Attempt, event: 'started' | 'updated' | 'submitted', questions?: StudentQuestion[]) => void,
   api: AttemptApi | null
 ) {
   let generation = 0;
-  const starts = new Map<string, Promise<AttemptResult>>();
+  const starts = new Map<string, Promise<StartResult>>();
   const writes = new Map<string, Promise<void>>();
 
   function reset() {
@@ -139,7 +151,7 @@ export function createAttemptEngine(
     return next;
   }
 
-  async function start(examId: string): Promise<AttemptResult> {
+  async function start(examId: string): Promise<StartResult> {
     const epoch = generation;
     const snap = read();
     const actor = snap.users.find(u => u.userId === snap.currentUserId);
@@ -155,9 +167,11 @@ export function createAttemptEngine(
     if (!guest && !active && actor?.role !== 'admin' && exam.maxAttempts > 0 && attempts.length >= exam.maxAttempts) {
       return { error: 'لقد استنفدت الحد الأقصى للمحاولات.' };
     }
-    const available = new Set(snap.questions.filter(q => q.examId === examId && !q.archivedAt).map(q => q.id));
-    if (!available.size) return { error: 'لا توجد أسئلة متاحة في هذا الاختبار.' };
+    const questions = snap.questions.filter(q => q.examId === examId && !q.archivedAt);
     if (api && !guest) {
+      // Student RLS makes a first attempt's questions visible only after start_attempt.
+      const version = snap.versions.find(v => v.id === exam.currentVersionId && v.examId === examId);
+      if (!active && version?.questionIds.length === 0) return { error: 'لا توجد أسئلة مضافة في هذا الاختبار بعد.' };
       const started = await api.startAttemptRemote(examId);
       const data = started?.data;
       if (!started || started.error || !isRecord(data) || typeof data.attempt_id !== 'string' ||
@@ -168,14 +182,25 @@ export function createAttemptEngine(
       if (generation !== epoch || read().currentUserId !== userId || !attempt || attempt.userId !== userId ||
           attempt.examId !== examId || attempt.id !== data.attempt_id || attempt.status !== 'in_progress' ||
           attempt.examVersionId !== data.exam_version_id) return { error: unavailable };
-      if (!attempt.questionOrder.length || new Set(attempt.questionOrder).size !== attempt.questionOrder.length ||
-          attempt.questionOrder.some(id => !available.has(id))) {
-        return { error: 'لم يكتمل تحميل أسئلة المحاولة. أعد تحميل الصفحة قبل بدء الحل.' };
+      const incomplete = { error: 'لم يكتمل تحميل أسئلة المحاولة. أعد تحميل الصفحة قبل بدء الحل.' };
+      if (!attempt.questionOrder.length || new Set(attempt.questionOrder).size !== attempt.questionOrder.length) return incomplete;
+      const available = new Map(questions.map(q => [q.id, q]));
+      const missing = attempt.questionOrder.filter(id => !available.has(id));
+      if (missing.length) {
+        const loaded = await api.fetchAttemptQuestionsRemote(examId, missing);
+        if (generation !== epoch || read().currentUserId !== userId) return { error: unavailable };
+        const expected = new Set(missing);
+        if (!loaded || loaded.length !== missing.length) return incomplete;
+        for (const question of loaded) {
+          if (question.examId !== examId || question.archivedAt || !expected.delete(question.id)) return incomplete;
+          available.set(question.id, question);
+        }
       }
-      publish(attempt, active?.id === attempt.id ? 'updated' : 'started');
-      return { attempt, clockOffsetMs };
+      const assigned = attempt.questionOrder.map(id => available.get(id)!);
+      publish(attempt, active?.id === attempt.id ? 'updated' : 'started', missing.length ? assigned : undefined);
+      return { attempt, questions: assigned, clockOffsetMs };
     }
-    if (!guest && active) return { attempt: active };
+    if (!guest && active) return { attempt: active, questions };
     const order = localOrder(snap, exam);
     if (!order.length) return { error: 'لا توجد أسئلة مضافة في هذا الاختبار بعد.' };
     const now = new Date();
@@ -188,10 +213,10 @@ export function createAttemptEngine(
       lastSyncedAt: now.toISOString(), answers: {},
     };
     publish(attempt, 'started');
-    return { attempt };
+    return { attempt, questions };
   }
 
-  function startOrResumeAttempt(examId: string): Promise<AttemptResult> {
+  function startOrResumeAttempt(examId: string): Promise<StartResult> {
     const key = JSON.stringify([read().currentUserId, examId]);
     const existing = starts.get(key);
     if (existing) return existing;
@@ -266,11 +291,15 @@ export function createAttemptEngine(
       const current = owned(id);
       if (generation !== epoch || current?.status !== 'in_progress' || typeof feedback?.isCorrect !== 'boolean') return failure;
       answer.locked = true;
-      answer.instantFeedback = feedback;
       if (attempt.userId === GUEST_USER_ID) {
-        // The Worker can accept alternative fill-in spellings absent from correctAnswer.
-        answer.autoRawScore = feedback.isCorrect ? question.rawPoints : question.questionType === 'matching'
-          ? autoGradeQuestionRaw(question, { questionId: qid, correctAnswer: feedback.correctAnswer }, answer) : 0;
+        answer.instantFeedback = { isCorrect: feedback.isCorrect };
+        // A partially correct matching answer needs the batch grader at submission.
+        // In offline practice the local grader already calculated the exact score.
+        if (api && (feedback.isCorrect || question.questionType !== 'matching')) {
+          answer.autoRawScore = feedback.isCorrect ? question.rawPoints : 0;
+        }
+      } else {
+        answer.instantFeedback = feedback;
       }
       publish({ ...current, answers: { ...current.answers, [qid]: answer }, lastSyncedAt: answer.updatedAt }, 'updated');
       return { ok: true, answer };

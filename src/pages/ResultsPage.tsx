@@ -736,7 +736,7 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                 {isExpanded && (
                   <div className="space-y-4 border-t border-slate-100 px-5 pt-4 pb-6 dark:border-slate-800">
                     {q.imageUrl && (
-                      <img
+                      <ProtectedImage
                         src={q.imageUrl}
                         alt="صورة السؤال"
                         className="max-h-72 rounded-2xl border border-slate-200 object-contain dark:border-slate-700"

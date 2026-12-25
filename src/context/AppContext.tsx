@@ -234,14 +234,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const engine = useMemo(() => createAttemptEngine(
     () => stateRef.current,
-    (attempt, event) => {
+    (attempt, event, assigned) => {
       const snapshot = stateRef.current;
       if ((snapshot.currentUserId ?? GUEST_USER_ID) !== attempt.userId) return;
       const guest = attempt.userId === GUEST_USER_ID;
       const exam = snapshot.exams.find(e => e.id === attempt.examId);
       if (!exam) return;
+      const assignedIds = assigned && new Set(assigned.map(q => q.id));
       commitState(prev => ({
         ...prev,
+        questions: assigned && assignedIds
+          ? [...prev.questions.filter(q => !assignedIds.has(q.id)), ...assigned]
+          : prev.questions,
         attempts: [attempt, ...prev.attempts.filter(a => a.id !== attempt.id && !(guest && a.userId === GUEST_USER_ID))],
         auditLogs: event === 'submitted' && !guest
           ? appendAudit(prev, 'ATTEMPT_SUBMITTED', 'attempt', attempt.id,
@@ -541,10 +545,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const exam = state.exams.find((e) => e.id === attempt.examId);
       if (!exam || exam.reviewPolicy === 'never') return null;
       if (exam.reviewPolicy === 'after_grading' && attempt.status !== 'graded') return null;
-      const feedback = attempt.answers[questionId]?.instantFeedback;
-      if (actorId === GUEST_USER_ID && feedback) {
-        return { questionId, correctAnswer: feedback.correctAnswer, explanation: feedback.explanation };
-      }
+      if (actorId === GUEST_USER_ID) return null;
       return state.questionKeys[questionId] ?? null;
     },
     [state.attempts, state.exams, state.questionKeys, currentUser]

@@ -13,6 +13,14 @@ describe('Spreadsheet exports', () => {
     expect(csvCell(null)).toBe('""');
   });
 
+  it('caps the original cell at 5000 code units before escaping and keeps Unicode characters intact', () => {
+    const long = 'س'.repeat(5000);
+    expect(csvCell(long.repeat(2))).toBe('"' + long + '"');
+    expect(csvCell('=' + long)).toBe('"\'=' + long.slice(1) + '"');
+    expect(csvCell(long.slice(1) + '📚')).toBe('"' + long.slice(1) + '"');
+    expect(csvCell('"'.repeat(7000))).toBe('"'.repeat(10002));
+  });
+
   it('protects names, email and exam title in the results file without altering grades or the BOM', () => {
     const csv = buildResultsCsv([{
       student: { fullName: '=طالب, "تجريبي"', email: '+student@example.org', academicYearId: 1 },

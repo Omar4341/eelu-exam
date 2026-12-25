@@ -24,7 +24,7 @@ import {
 import { FolderCoverImage } from '../components/FolderCoverImage';
 import { useApp } from '../context/AppContext';
 import { getAttachmentObjectUrl } from '../lib/attachmentStore';
-import { safeHttpsUrl, safeMediaPreviewUrl, safeYouTubeEmbedUrl } from '../lib/safeUrl';
+import { inlineImageUrl, safeHttpsUrl, safeMediaPreviewUrl, safeYouTubeEmbedUrl } from '../lib/safeUrl';
 import type { FolderResource } from '../types/domain';
 
 type ResourceFilterTab = 'all' | 'exam' | 'pdf' | 'video' | 'image' | 'link';
@@ -33,7 +33,7 @@ export const SubjectDetailPage: React.FC = () => {
   const { folderId } = useParams<{ folderId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { currentUser, isGuest, folders, resources, exams, attempts, getQuestionsForExam } = useApp();
+  const { currentUser, isGuest, folders, resources, exams, versions, attempts, getQuestionsForExam } = useApp();
 
   const initialTab = (searchParams.get('type') as ResourceFilterTab) || 'all';
   const [tab, setTab] = useState<ResourceFilterTab>(initialTab);
@@ -54,7 +54,7 @@ export const SubjectDetailPage: React.FC = () => {
       return;
     }
     if (res.resourceType === 'image') {
-      const safeImg = safeMediaPreviewUrl(targetUrl);
+      const safeImg = inlineImageUrl(targetUrl);
       if (safeImg) setPreviewImage({ title: res.title, url: safeImg });
       return;
     }
@@ -424,7 +424,8 @@ export const SubjectDetailPage: React.FC = () => {
               }
             >
               {folderExams.map((exam) => {
-                const examQuestions = getQuestionsForExam(exam.id);
+                const questionCount = versions.find(v => v.id === exam.currentVersionId && v.examId === exam.id)
+                  ?.questionIds.length ?? getQuestionsForExam(exam.id).length;
                 const userAttempts = isGuest
                   ? []
                   : attempts.filter(
@@ -444,7 +445,7 @@ export const SubjectDetailPage: React.FC = () => {
                       currentUser?.role === 'admin'));
 
                 const activeAnswered = active ? Object.keys(active.answers).length : 0;
-                const activeTotal = active ? active.questionOrder.length : examQuestions.length;
+                const activeTotal = active ? active.questionOrder.length : questionCount;
                 const activePct =
                   activeTotal > 0 ? Math.round((activeAnswered / activeTotal) * 100) : 0;
 
@@ -466,7 +467,7 @@ export const SubjectDetailPage: React.FC = () => {
                         <div className="absolute top-3 right-3 z-20 flex flex-wrap gap-2">
                           <span className="inline-flex items-center gap-1 rounded-lg bg-white/95 px-2.5 py-1 text-xs font-extrabold text-slate-800 shadow-xs">
                             <FileText className="h-3.5 w-3.5 text-[#0080FF]" />
-                            {examQuestions.length} سؤال
+                            {questionCount} سؤال
                           </span>
                           <span className="inline-flex items-center gap-1 rounded-lg bg-white/95 px-2.5 py-1 text-xs font-extrabold text-slate-800 shadow-xs">
                             <RotateCcw className="h-3.5 w-3.5 text-emerald-600" />
@@ -512,7 +513,7 @@ export const SubjectDetailPage: React.FC = () => {
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                                 <FileText className="h-3.5 w-3.5 text-[#0080FF]" />
-                                {examQuestions.length} سؤال
+                                {questionCount} سؤال
                               </span>
                               <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                                 <RotateCcw className="h-3.5 w-3.5 text-emerald-600" />
@@ -701,7 +702,7 @@ export const SubjectDetailPage: React.FC = () => {
                 </div>
               );
 
-              if (res.resourceType === 'video' || res.resourceType === 'image' || res.fileId) {
+              if (res.resourceType === 'video' || res.fileId || (res.resourceType === 'image' && inlineImageUrl(res.url))) {
                 return (
                   <button
                     key={res.id}

@@ -140,6 +140,7 @@ describe('Step 2 Security — Worker Guest Check-Answer Route (allow_guest + Rat
       if (url.includes(`/rest/v1/question_keys?question_id=eq.${QUESTION_ID}`)) {
         // Worker select query must NOT select grading_instructions
         expect(url).not.toContain('grading_instructions');
+        expect(url).not.toContain('explanation');
         return new Response(
           JSON.stringify([
             {
@@ -174,21 +175,11 @@ describe('Step 2 Security — Worker Guest Check-Answer Route (allow_guest + Rat
 
     const okRes = await handler.fetch(makeReq('EXTENDS'), STAGING_ENV);
     expect(okRes.status).toBe(200);
-    const okBody = (await okRes.json()) as {
-      ok: boolean;
-      feedback: { isCorrect: boolean; correctAnswer: string };
-    };
-    expect(okBody.ok).toBe(true);
-    expect(okBody.feedback.isCorrect).toBe(true);
-    expect(okBody.feedback.correctAnswer).toBe('extends');
+    expect(await okRes.json()).toEqual({ ok: true, feedback: { isCorrect: true } });
 
     const wrongRes = await handler.fetch(makeReq('implements'), STAGING_ENV);
     expect(wrongRes.status).toBe(200);
-    const wrongBody = (await wrongRes.json()) as {
-      ok: boolean;
-      feedback: { isCorrect: boolean };
-    };
-    expect(wrongBody.feedback.isCorrect).toBe(false);
+    expect(await wrongRes.json()).toEqual({ ok: true, feedback: { isCorrect: false } });
 
     // Exhaust the 40 req/min guest limit -> 41st returns 429
     for (let i = 0; i < 38; i += 1) {

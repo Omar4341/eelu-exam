@@ -272,6 +272,22 @@ export const examService = {
     return mapAttempt(result.data, rows);
   },
 
+  /** Load only questions newly assigned by start_attempt, after their RLS grant takes effect. */
+  async fetchAttemptQuestionsRemote(examId: string, ids: string[]): Promise<StudentQuestion[] | null> {
+    if (!isSupabaseConfigured || !supabase) return null;
+    const questions: StudentQuestion[] = [];
+    // Bound the PostgREST query length even for a large imported exam.
+    const pageSize = 60;
+    for (let start = 0; start < ids.length; start += pageSize) {
+      const page = ids.slice(start, start + pageSize);
+      const { data, error } = await supabase.from('questions').select('*')
+        .eq('exam_id', examId).is('archived_at', null).in('id', page).abortSignal(requestDeadline());
+      if (error || !Array.isArray(data) || data.length !== page.length) return null;
+      questions.push(...data.map(mapQuestion));
+    }
+    return questions;
+  },
+
   async saveAnswersRemote(
     attemptId: string,
     answers: Record<string, AnswerPayload>,
@@ -345,7 +361,7 @@ export const examService = {
     examId: string,
     questionId: string,
     payload: AnswerPayload
-  ): Promise<{ ok: boolean; feedback?: InstantCheckFeedback; error?: string }> {
+  ): Promise<{ ok: boolean; feedback?: Pick<InstantCheckFeedback, 'isCorrect'>; error?: string }> {
     try {
       const res = await fetch(`/api/public/exams/${encodeURIComponent(examId)}/check-answer`, {
         method: 'POST', signal: requestDeadline(),
@@ -354,13 +370,13 @@ export const examService = {
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
-        feedback?: InstantCheckFeedback;
+        feedback?: Pick<InstantCheckFeedback, 'isCorrect'>;
         error?: string;
       };
-      if (!res.ok || !data.ok) {
+      if (!res.ok || data.ok !== true || typeof data.feedback?.isCorrect !== 'boolean') {
         return { ok: false, error: data.error ?? 'تعذر التحقق من الإجابة حالياً.' };
       }
-      return { ok: true, feedback: data.feedback };
+      return { ok: true, feedback: { isCorrect: data.feedback.isCorrect } };
     } catch {
       return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
