@@ -83,7 +83,8 @@ export function normalizeExactOrigin(rawOrigin: string | undefined): string | nu
   if (!trimmed || trimmed.includes('*')) return null;
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+    if (trimmed !== parsed.origin && trimmed !== parsed.origin + '/') return null;
     if (parsed.pathname !== '/' && parsed.pathname !== '') return null;
     if (parsed.search || parsed.hash) return null;
     return parsed.origin;
@@ -110,7 +111,7 @@ export function isAllowedOrigin(
     return true;
   }
 
-  const localhostAllowed = env.ALLOW_LOCALHOST === 'true' && env.ENVIRONMENT !== 'production';
+  const localhostAllowed = env.ALLOW_LOCALHOST === 'true' && env.ENVIRONMENT === 'staging';
   if (localhostAllowed && LOCALHOST_DEV_ORIGINS.has(requestOrigin)) {
     return true;
   }
@@ -145,14 +146,14 @@ export function buildCspHeader(env: Pick<WorkerEnv, 'APP_ORIGIN' | 'SUPABASE_URL
 
   return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
+    "script-src 'self' https://challenges.cloudflare.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
     'frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com',
     `connect-src ${connectSources}`,
     "object-src 'none'",
-    "base-uri 'self'",
+    "base-uri 'none'",
     "frame-ancestors 'none'",
     "form-action 'self'",
   ].join('; ');
@@ -168,7 +169,7 @@ export function buildApiHeaders(
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
-    Vary: 'Origin',
+    Vary: request.method === 'OPTIONS' ? 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers' : 'Origin',
   });
 
   const origin = request.headers.get('Origin');
@@ -176,6 +177,7 @@ export function buildApiHeaders(
     headers.set('Access-Control-Allow-Origin', origin);
     headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    headers.set('Access-Control-Expose-Headers', 'Retry-After');
   }
 
   return headers;

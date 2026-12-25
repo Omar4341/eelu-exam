@@ -1,11 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  autoGradeQuestionRaw,
-  gradeAttempt,
-  isWithinSubmissionWindow,
-  mergeAnswersBySeq,
-  sanitizeQuestionForStudent,
-} from '../lib/grading';
+import { gradeAttempt, sanitizeQuestionForStudent } from '../lib/grading';
+import { createAttemptEngine, GUEST_USER_ID, type AttemptEngine } from '../services/attemptEngine';
 import {
   ticketService,
   type CreateTicketInput,
@@ -18,12 +13,12 @@ import {
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { safeHttpsUrl, safeYouTubeEmbedUrl } from '../lib/safeUrl';
 import { examService } from '../services/examService';
+import { createAdminCatalogActions, type AdminCatalog, type AdminCatalogActions } from '../services/adminCatalog';
 import { fileService } from '../services/fileService';
 import { platformService } from '../services/platformService';
 import { socService } from '../services/socService';
 import type { SocEventAction } from '../types/soc';
 import type {
-  AnswerPayload,
   AppNotification,
   Attempt,
   AuditLogEntry,
@@ -31,7 +26,6 @@ import type {
   ExamVersion,
   Folder,
   FolderResource,
-  InstantCheckFeedback,
   PlatformAnnouncement,
   QuestionKey,
   StudentQuestion,
@@ -42,24 +36,17 @@ import type {
   UserRole,
 } from '../types/domain';
 
-interface PersistedState {
+interface PersistedState extends AdminCatalog {
   currentUserId: string | null;
   darkMode: boolean;
   announcement: PlatformAnnouncement | null;
   users: UserProfile[];
-  folders: Folder[];
   resources: FolderResource[];
-  exams: Exam[];
-  versions: ExamVersion[];
-  questions: StudentQuestion[];
-  questionKeys: Record<string, QuestionKey>;
   attempts: Attempt[];
   tickets: Ticket[];
   notifications: AppNotification[];
   auditLogs: AuditLogEntry[];
 }
-
-const GUEST_USER_ID = 'guest';
 
 function generateUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -99,9 +86,10 @@ function createEmptyState(): PersistedState {
   };
 }
 
-interface AppContextValue {
+interface AppContextValue extends AttemptEngine, AdminCatalogActions {
   currentUser: UserProfile | null;
   authLoading: boolean;
+  catalogLoading: boolean;
   darkMode: boolean;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -136,23 +124,6 @@ interface AppContextValue {
   }>;
   updateUserRole: (userId: string, role: UserRole) => void;
 
-  // Exam Engine (mirrors server RPCs, StrictMode-safe synchronous ref transitions)
-  startOrResumeAttempt: (examId: string) => { attempt?: Attempt; error?: string };
-  saveAttemptAnswers: (
-    attemptId: string,
-    incoming: Record<string, { payload: AnswerPayload; clientSeq: number }>
-  ) => { ok: boolean; error?: string; serverNow: string };
-  lockAndCheckAnswer: (
-    attemptId: string,
-    questionId: string,
-    payload: AnswerPayload,
-    clientSeq: number
-  ) => { ok: boolean; locked?: boolean; feedback?: InstantCheckFeedback; error?: string };
-  submitAttempt: (
-    attemptId: string,
-    finalAnswers?: Record<string, { payload: AnswerPayload; clientSeq: number }>
-  ) => { attempt?: Attempt; error?: string };
-
   // Admin Operations
   announcement: PlatformAnnouncement | null;
   setAnnouncement: (
@@ -173,31 +144,18 @@ interface AppContextValue {
       role?: UserRole;
     }
   ) => void;
-  createFolder: (folder: Omit<Folder, 'id'>) => void;
   updateFolder: (folderId: string, patch: Partial<Omit<Folder, 'id'>>) => void;
   deleteFolder: (folderId: string) => void;
   updateFolderCover: (folderId: string, coverImageUrl: string | undefined) => void;
   addFolderResource: (res: Omit<FolderResource, 'id'>) => void;
   archiveFolderResource: (resourceId: string) => void;
-  createExam: (exam: Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>) => string;
   updateExam: (examId: string, patch: Partial<Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>>) => void;
   deleteExam: (examId: string) => void;
   reorderExamUnitTag: (examId: string, unitTag: string, direction: 'up' | 'down') => void;
   reorderQuestionInExam: (examId: string, questionId: string, direction: 'up' | 'down') => void;
   assignQuestionsUnitTag: (examId: string, questionIds: string[], newUnitTag: string) => void;
   renameExamUnitTag: (examId: string, oldUnitTag: string, newUnitTag: string) => void;
-  addQuestionWithKey: (
-    question: Omit<StudentQuestion, 'id' | 'sortOrder'>,
-    key: Omit<QuestionKey, 'questionId'>
-  ) => void;
   archiveQuestion: (questionId: string) => void;
-  importQuestionsBulk: (
-    examId: string,
-    items: Array<{
-      question: Omit<StudentQuestion, 'id' | 'examId' | 'sortOrder'>;
-      key: Omit<QuestionKey, 'questionId'>;
-    }>
-  ) => number;
   gradeEssayAnswer: (
     attemptId: string,
     questionId: string,
@@ -224,10 +182,47 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+const appendAudit = (
+  prev: PersistedState,
+  action: string,
+  targetType: string,
+  targetId: string,
+  summary: string
+): AuditLogEntry[] => {
+  const actor = prev.users.find((u) => u.userId === prev.currentUserId);
+  const entry: AuditLogEntry = {
+    id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    actorId: actor?.userId ?? 'system',
+    actorName: actor?.fullName ?? 'النظام',
+    action,
+    targetType,
+    targetId,
+    summary,
+    createdAt: new Date().toISOString(),
+  };
+
+  const socAction: SocEventAction =
+    action === 'ATTEMPT_SUBMITTED' ? 'exam_submit' : 'admin_action';
+  void socService.recordEvent({
+    user_id: actor?.userId ?? null,
+    actor_name: actor?.fullName ?? 'النظام',
+    actor_email: actor?.email ?? null,
+    action: socAction,
+    result: 'success',
+    severity: 'low',
+    summary,
+    metadata: { legacy_action: action, target_type: targetType, target_id: targetId },
+  });
+
+  return [entry, ...prev.auditLogs];
+};
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setStateRaw] = useState<PersistedState>(createEmptyState);
   const stateRef = useRef<PersistedState>(state);
   const [searchQuery, setSearchQuery] = useState('');
+  const [catalogLoading, setCatalogLoading] = useState(isSupabaseConfigured);
+  const hydrationSeqRef = useRef(0);
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
 
   const commitState = useCallback((updater: (prev: PersistedState) => PersistedState) => {
@@ -237,10 +232,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return next;
   }, []);
 
+  const engine = useMemo(() => createAttemptEngine(
+    () => stateRef.current,
+    (attempt, event) => {
+      const snapshot = stateRef.current;
+      if ((snapshot.currentUserId ?? GUEST_USER_ID) !== attempt.userId) return;
+      const guest = attempt.userId === GUEST_USER_ID;
+      const exam = snapshot.exams.find(e => e.id === attempt.examId);
+      if (!exam) return;
+      commitState(prev => ({
+        ...prev,
+        attempts: [attempt, ...prev.attempts.filter(a => a.id !== attempt.id && !(guest && a.userId === GUEST_USER_ID))],
+        auditLogs: event === 'submitted' && !guest
+          ? appendAudit(prev, 'ATTEMPT_SUBMITTED', 'attempt', attempt.id,
+              'تسليم اختبار «' + exam.title + '» بدرجة ' + attempt.score + '/' + attempt.maxScore)
+          : prev.auditLogs,
+      }));
+      if (event === 'started') {
+        const actor = snapshot.users.find(u => u.userId === attempt.userId);
+        void socService.recordEvent({
+          user_id: actor?.userId ?? null,
+          actor_name: actor?.fullName ?? 'زائر',
+          actor_email: actor?.email ?? null,
+          action: 'exam_start', result: 'success', severity: 'low',
+          summary: 'بدء محاولة رقم ' + attempt.attemptNumber + ' في اختبار «' + exam.title + '»',
+          metadata: { exam_id: exam.id, attempt_id: attempt.id, guest },
+        });
+      }
+    },
+    isSupabaseConfigured ? examService : null
+  ), [commitState]);
+  const { startOrResumeAttempt, saveAttemptAnswers, lockAndCheckAnswer, submitAttempt } = engine;
+
+  const clearSession = useCallback(() => {
+    engine.reset();
+    fileService.revokeCachedUrls();
+    setSearchQuery('');
+    commitState(prev => ({ ...createEmptyState(), darkMode: prev.darkMode }));
+  }, [commitState, engine]);
+
   const refreshAuditLogs = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) return;
+    const session = hydrationSeqRef.current;
     const logs = await platformService.fetchAdminAuditLogs(100);
-    if (logs) {
+    if (logs && session === hydrationSeqRef.current) {
       commitState((prev) => ({ ...prev, auditLogs: logs }));
     }
   }, [commitState]);
@@ -275,10 +310,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState, refreshAuditLogs]
   );
 
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
-
   // Step 1: Hydrate live Supabase Auth session, profile, and authoritative role from Postgres
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
@@ -288,7 +319,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const client = supabase;
     let active = true;
-    let hydrationSeq = 0;
 
     const hydrateSession = async (
       authUser: {
@@ -298,8 +328,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         created_at?: string;
       } | null
     ) => {
-      const seq = ++hydrationSeq;
+      const seq = ++hydrationSeqRef.current;
       if (!active) return;
+      if (stateRef.current.currentUserId !== (authUser?.id ?? null)) {
+        clearSession();
+        setAuthLoading(true);
+        setCatalogLoading(true);
+      }
       if (!authUser) {
         const [guestCatalog, activeAnnouncement] = await Promise.all([
           examService.fetchCatalogAndAttempts({
@@ -308,10 +343,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }),
           platformService.fetchActiveAnnouncement(),
         ]);
-        if (!active || seq !== hydrationSeq) return;
+        if (!active || seq !== hydrationSeqRef.current) return;
         commitState((prev) => ({
           ...prev,
           currentUserId: null,
+          users: [],
           announcement: activeAnnouncement,
           folders: guestCatalog?.folders ?? prev.folders,
           resources: guestCatalog?.resources ?? prev.resources,
@@ -324,11 +360,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLogs: [],
           questionKeys: {},
         }));
-        setAuthLoading(false);
         return;
       }
 
-      try {
+      {
         const [profileRes, roleRes] = await Promise.all([
           client
             .from('profiles')
@@ -342,7 +377,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             .maybeSingle(),
         ]);
 
-        if (!active || seq !== hydrationSeq) return;
+        if (!active || seq !== hydrationSeqRef.current) return;
 
         const role: UserRole = roleRes.data?.role === 'admin' ? 'admin' : 'student';
         const fallbackName =
@@ -365,9 +400,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         commitState((prev) => ({
           ...prev,
           currentUserId: profile.userId,
-          users: prev.users.some((u) => u.userId === profile.userId)
-            ? prev.users.map((u) => (u.userId === profile.userId ? profile : u))
-            : [profile, ...prev.users],
+          users: [profile],
+          ...(role === 'admin' ? {} : { questionKeys: {}, auditLogs: [] }),
         }));
         setAuthLoading(false);
 
@@ -408,9 +442,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           isVerifiedAdmin ? platformService.fetchAdminAuditLogs(100) : Promise.resolve(null),
         ]);
 
-        if (!active || seq !== hydrationSeq) return;
+        if (!active || seq !== hydrationSeqRef.current || profile.userId !== stateRef.current.currentUserId) return;
         commitState((prev) => {
-          const baseUsers = adminUsersList ?? prev.users.filter((u) => u.userId !== profile.userId);
+          const baseUsers = adminUsersList ?? [];
           const mergedUsers = baseUsers.some((u) => u.userId === profile.userId)
             ? baseUsers.map((u) => (u.userId === profile.userId ? profile : u))
             : [profile, ...baseUsers];
@@ -436,21 +470,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               : {}),
           };
         });
-      } finally {
-        if (active && seq === hydrationSeq) setAuthLoading(false);
       }
     };
 
     const { data: sub } = client.auth.onAuthStateChange((event, session) => {
       if (event === 'TOKEN_REFRESHED') return;
-      void hydrateSession(session?.user ?? null);
+      // Supabase may repeat SIGNED_IN on focus. Preserve edits in an open exam.
+      if (event === 'SIGNED_IN' && session?.user.id === stateRef.current.currentUserId) return;
+      const task = hydrateSession(session?.user ?? null);
+      const seq = hydrationSeqRef.current;
+      void task.catch(() => {
+        if (active && seq === hydrationSeqRef.current) clearSession();
+      }).finally(() => {
+        if (active && seq === hydrationSeqRef.current) {
+          setAuthLoading(false);
+          setCatalogLoading(false);
+        }
+      });
     });
 
     return () => {
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, [commitState]);
+  }, [clearSession, commitState]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -473,41 +516,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [state.users, state.currentUserId]
   );
 
-  const appendAudit = (
-    prev: PersistedState,
-    action: string,
-    targetType: string,
-    targetId: string,
-    summary: string
-  ): AuditLogEntry[] => {
-    const actor = prev.users.find((u) => u.userId === prev.currentUserId);
-    const entry: AuditLogEntry = {
-      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      actorId: actor?.userId ?? 'system',
-      actorName: actor?.fullName ?? 'النظام',
-      action,
-      targetType,
-      targetId,
-      summary,
-      createdAt: new Date().toISOString(),
-    };
-
-    const socAction: SocEventAction =
-      action === 'ATTEMPT_SUBMITTED' ? 'exam_submit' : 'admin_action';
-    void socService.recordEvent({
-      user_id: actor?.userId ?? null,
-      actor_name: actor?.fullName ?? 'النظام',
-      actor_email: actor?.email ?? null,
-      action: socAction,
-      result: 'success',
-      severity: 'low',
-      summary,
-      metadata: { legacy_action: action, target_type: targetType, target_id: targetId },
-    });
-
-    return [entry, ...prev.auditLogs];
-  };
-
   const getQuestionsForExam = useCallback(
     (examId: string): StudentQuestion[] => {
       return state.questions
@@ -527,11 +535,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       const actorId = currentUser?.userId ?? GUEST_USER_ID;
       if (attempt.userId !== actorId) return null;
-      // STRICT RULE: Answer keys NEVER leave the server while attempt is in_progress
-      if (attempt.status === 'in_progress') return null;
+      // Reviews are separate from a single answer's instant feedback.
+      if (!attempt.questionOrder.includes(questionId) ||
+          (attempt.status !== 'submitted' && attempt.status !== 'graded')) return null;
       const exam = state.exams.find((e) => e.id === attempt.examId);
       if (!exam || exam.reviewPolicy === 'never') return null;
-      if (exam.reviewPolicy === 'after_grading' && attempt.needsManualGrading) return null;
+      if (exam.reviewPolicy === 'after_grading' && attempt.status !== 'graded') return null;
+      const feedback = attempt.answers[questionId]?.instantFeedback;
+      if (actorId === GUEST_USER_ID && feedback) {
+        return { questionId, correctAnswer: feedback.correctAnswer, explanation: feedback.explanation };
+      }
       return state.questionKeys[questionId] ?? null;
     },
     [state.attempts, state.exams, state.questionKeys, currentUser]
@@ -588,16 +601,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const signOut = useCallback(() => {
+    hydrationSeqRef.current++;
     if (isSupabaseConfigured && supabase) {
+      clearSession();
+      setAuthLoading(false);
+      setCatalogLoading(false);
       void supabase.auth.signOut();
+      return;
     }
+    engine.reset();
     fileService.revokeCachedUrls();
-    commitState((prev) => ({
-      ...prev,
-      currentUserId: null,
-      attempts: prev.attempts.filter((a) => a.userId !== GUEST_USER_ID),
-    }));
-  }, [commitState]);
+    commitState(prev => ({ ...prev, currentUserId: null, attempts: prev.attempts.filter(a => a.userId !== GUEST_USER_ID) }));
+  }, [clearSession, commitState, engine]);
 
   const updateAcademicYear = useCallback(
     async (userId: string, yearId: number): Promise<{ ok: boolean; error?: string }> => {
@@ -875,479 +890,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
-  // StrictMode-safe synchronous start/resume using stateRef (supports ephemeral Guest attempts)
-  const startOrResumeAttempt = useCallback(
-    (examId: string): { attempt?: Attempt; error?: string } => {
-      const snap = stateRef.current;
-      const actor = snap.users.find((u) => u.userId === snap.currentUserId);
-      const isGuestActor = !actor;
-      const actorId = actor?.userId ?? GUEST_USER_ID;
-
-      const exam = snap.exams.find((e) => e.id === examId);
-      if (!exam || (!exam.isPublished && actor?.role !== 'admin')) {
-        return { error: 'الاختبار غير متاح حالياً.' };
-      }
-
-      if (isGuestActor && !exam.allowGuest) {
-        void socService.recordEvent({
-          user_id: null,
-          actor_name: 'زائر',
-          action: 'permission_denied',
-          result: 'blocked',
-          severity: 'medium',
-          summary: `منع زائر من بدء اختبار مقفول: ${exam.title}`,
-          metadata: { exam_id: exam.id },
-        });
-        return {
-          error:
-            'GUEST_LOCKED:هذا الامتحان متاح للطلاب المسجلين فقط. سجّل دخولك أو أنشئ حسابك لبدء الامتحان.',
-        };
-      }
-
-      if (!isGuestActor) {
-        const existingActive = snap.attempts.find(
-          (a) => a.examId === examId && a.userId === actorId && a.status === 'in_progress'
-        );
-        if (existingActive) {
-          return { attempt: existingActive };
-        }
-
-        const userAttempts = snap.attempts.filter(
-          (a) => a.examId === examId && a.userId === actorId
-        );
-        if (exam.maxAttempts > 0 && userAttempts.length >= exam.maxAttempts && actor.role !== 'admin') {
-          return { error: `لقد استنفدت الحد الأقصى للمحاولات (${exam.maxAttempts}).` };
-        }
-      }
-
-      const version = snap.versions.find((v) => v.id === exam.currentVersionId);
-      const activeExamQs = snap.questions
-        .filter((q) => q.examId === examId && !q.archivedAt)
-        .sort((a, b) => a.sortOrder - b.sortOrder);
-      const qById = new Map(activeExamQs.map((q) => [q.id, q]));
-
-      // Respect the admin's exact display order (sortOrder) while keeping version scoping intact
-      let activeQuestionIds = version?.questionIds.length
-        ? [...version.questionIds]
-            .filter((id) => qById.has(id))
-            .sort((a, b) => (qById.get(a)?.sortOrder ?? 0) - (qById.get(b)?.sortOrder ?? 0))
-        : activeExamQs.map((q) => q.id);
-
-      // If shuffle is enabled on this exam, shuffle while keeping multi-part questions adjacent
-      if (exam.shuffleQuestions && activeQuestionIds.length > 1) {
-        const blocks: string[][] = [];
-        const groupMap = new Map<string, string[]>();
-        for (const id of activeQuestionIds) {
-          const gId = qById.get(id)?.groupId;
-          if (gId) {
-            if (!groupMap.has(gId)) {
-              const arr: string[] = [];
-              groupMap.set(gId, arr);
-              blocks.push(arr);
-            }
-            groupMap.get(gId)!.push(id);
-          } else {
-            blocks.push([id]);
-          }
-        }
-        for (let i = blocks.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
-        }
-        activeQuestionIds = blocks.flat();
-      }
-
-      if (activeQuestionIds.length === 0) {
-        return { error: 'لا توجد أسئلة مضافة في هذا الاختبار بعد.' };
-      }
-
-      const now = new Date();
-      const endsAt = exam.durationMinutes
-        ? new Date(now.getTime() + exam.durationMinutes * 60 * 1000).toISOString()
-        : null;
-
-      const priorCount = snap.attempts.filter(
-        (a) => a.examId === examId && a.userId === actorId
-      ).length;
-
-      const newAttempt: Attempt = {
-        id: isGuestActor
-          ? `guest-att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-          : `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        examId: exam.id,
-        examVersionId: exam.currentVersionId,
-        userId: actorId,
-        attemptNumber: isGuestActor ? 1 : priorCount + 1,
-        questionOrder: activeQuestionIds,
-        status: 'in_progress',
-        startedAt: now.toISOString(),
-        endsAt,
-        submittedAt: null,
-        score: null,
-        maxScore: exam.totalPoints,
-        needsManualGrading: false,
-        lastSyncedAt: now.toISOString(),
-        answers: {},
-      };
-
-      commitState((prev) => ({
-        ...prev,
-        attempts: isGuestActor
-          ? [newAttempt, ...prev.attempts.filter((a) => a.userId !== GUEST_USER_ID)]
-          : [newAttempt, ...prev.attempts],
-      }));
-
-      void socService.recordEvent({
-        user_id: actor?.userId ?? null,
-        actor_name: actor?.fullName ?? 'زائر',
-        actor_email: actor?.email ?? null,
-        action: 'exam_start',
-        result: 'success',
-        severity: 'low',
-        summary: `بدء محاولة #${newAttempt.attemptNumber} في اختبار «${exam.title}»`,
-        metadata: { exam_id: exam.id, attempt_id: newAttempt.id, guest: isGuestActor },
-      });
-
-      if (isSupabaseConfigured && !isGuestActor) {
-        void examService.startAttemptRemote(exam.id).then((res) => {
-          if (!res || res.error || !res.data) return;
-          const d = res.data as Record<string, unknown>;
-          const remoteId = String(d.attempt_id ?? '');
-          if (!remoteId) return;
-          commitState((prev) => ({
-            ...prev,
-            attempts: prev.attempts.map((a) =>
-              a.id === newAttempt.id
-                ? {
-                    ...a,
-                    id: remoteId,
-                    examVersionId: String(d.exam_version_id ?? a.examVersionId),
-                    startedAt: String(d.started_at ?? a.startedAt),
-                    endsAt: typeof d.ends_at === 'string' ? d.ends_at : null,
-                    questionOrder: Array.isArray(d.question_order)
-                      ? d.question_order.map(String)
-                      : a.questionOrder,
-                  }
-                : a
-            ),
-          }));
-        });
-      }
-
-      return { attempt: newAttempt };
-    },
-    [commitState]
-  );
-
-  const saveAttemptAnswers = useCallback(
-    (
-      attemptId: string,
-      incoming: Record<string, { payload: AnswerPayload; clientSeq: number }>
-    ) => {
-      const serverNow = new Date().toISOString();
-      const snap = stateRef.current;
-      const actor = snap.users.find((u) => u.userId === snap.currentUserId);
-      const actorId = actor?.userId ?? GUEST_USER_ID;
-      const target = snap.attempts.find((a) => a.id === attemptId);
-      if (!target || target.userId !== actorId) {
-        return { ok: false, error: 'المحاولة غير موجودة.', serverNow };
-      }
-      if (target.status !== 'in_progress') {
-        return { ok: false, error: 'تم إغلاق هذه المحاولة بالفعل.', serverNow };
-      }
-      if (!isWithinSubmissionWindow(target.endsAt, serverNow)) {
-        return { ok: false, error: 'انتهى وقت الاختبار وفترة السماح.', serverNow };
-      }
-
-      commitState((prev) => ({
-        ...prev,
-        attempts: prev.attempts.map((a) => {
-          if (a.id !== attemptId) return a;
-          // Never overwrite answers that were already locked by instant check!
-          const filteredIncoming: Record<string, { payload: AnswerPayload; clientSeq: number }> = {};
-          for (const [qId, item] of Object.entries(incoming)) {
-            if (!a.answers[qId]?.locked) {
-              filteredIncoming[qId] = item;
-            }
-          }
-          return {
-            ...a,
-            answers: mergeAnswersBySeq(a.answers, filteredIncoming, serverNow),
-            lastSyncedAt: serverNow,
-          };
-        }),
-      }));
-
-      if (isSupabaseConfigured && actor) {
-        const remotePayload: Record<string, AnswerPayload> = {};
-        let maxSeq = 0;
-        for (const [qId, item] of Object.entries(incoming)) {
-          if (!target.answers[qId]?.locked) {
-            remotePayload[qId] = item.payload;
-            if (item.clientSeq > maxSeq) maxSeq = item.clientSeq;
-          }
-        }
-        if (Object.keys(remotePayload).length > 0) {
-          void examService.saveAnswersRemote(attemptId, remotePayload, maxSeq);
-        }
-      }
-
-      return { ok: true, serverNow };
-    },
-    [commitState]
-  );
-
-  /**
-   * Server-side instant check & permanent answer lock for a single question.
-   * Once checked, the question CANNOT be modified again and its score is counted immediately.
-   */
-  const lockAndCheckAnswer = useCallback(
-    (
-      attemptId: string,
-      questionId: string,
-      payload: AnswerPayload,
-      clientSeq: number
-    ): { ok: boolean; locked?: boolean; feedback?: InstantCheckFeedback; error?: string } => {
-      const serverNow = new Date().toISOString();
-      const snap = stateRef.current;
-      const actor = snap.users.find((u) => u.userId === snap.currentUserId);
-      const actorId = actor?.userId ?? GUEST_USER_ID;
-      const target = snap.attempts.find((a) => a.id === attemptId);
-
-      if (!target || target.userId !== actorId) {
-        return { ok: false, error: 'المحاولة غير موجودة.' };
-      }
-      if (target.status !== 'in_progress') {
-        return { ok: false, error: 'تم إغلاق هذه المحاولة بالفعل.' };
-      }
-
-      // STRICT LOCK GUARD: If already locked, refuse any modification and return existing feedback!
-      const existingAns = target.answers[questionId];
-      if (existingAns?.locked) {
-        return {
-          ok: true,
-          locked: true,
-          feedback: existingAns.instantFeedback,
-        };
-      }
-
-      const question = snap.questions.find((q) => q.id === questionId);
-      const key = snap.questionKeys[questionId];
-      if (!question) {
-        return { ok: false, error: 'السؤال غير موجود.' };
-      }
-      if (question.questionType === 'essay') {
-        return { ok: false, error: 'السؤال المقالي يصححه المدرّس بعد التسليم.' };
-      }
-
-      const tempAnswer = {
-        questionId,
-        payload,
-        clientSeq,
-        updatedAt: serverNow,
-      };
-
-      // On Staging/Production (Supabase configured), question_keys are NEVER in the browser:
-      // Lock FIRST on server (`lock_and_check_answer` RPC for students, rate-limited Worker for guests)
-      if (isSupabaseConfigured) {
-        commitState((prev) => ({
-          ...prev,
-          attempts: prev.attempts.map((a) =>
-            a.id === attemptId
-              ? {
-                  ...a,
-                  lastSyncedAt: serverNow,
-                  answers: {
-                    ...a.answers,
-                    [questionId]: {
-                      ...tempAnswer,
-                      locked: true,
-                    },
-                  },
-                }
-              : a
-          ),
-        }));
-
-        if (actor) {
-          void examService
-            .lockAndCheckAnswerRemote(attemptId, questionId, payload, clientSeq)
-            .then((res) => {
-              const fb = (res?.data as { feedback?: InstantCheckFeedback } | null)?.feedback;
-              if (!fb) return;
-              commitState((prev) => ({
-                ...prev,
-                attempts: prev.attempts.map((a) =>
-                  a.id === attemptId && a.answers[questionId]
-                    ? {
-                        ...a,
-                        answers: {
-                          ...a.answers,
-                          [questionId]: {
-                            ...a.answers[questionId],
-                            locked: true,
-                            instantFeedback: fb,
-                          },
-                        },
-                      }
-                    : a
-                ),
-              }));
-            });
-        } else {
-          void examService.checkGuestAnswerRemote(target.examId, questionId, payload).then((res) => {
-            if (!res.ok || !res.feedback) return;
-            commitState((prev) => ({
-              ...prev,
-              attempts: prev.attempts.map((a) =>
-                a.id === attemptId && a.answers[questionId]
-                  ? {
-                      ...a,
-                      answers: {
-                        ...a.answers,
-                        [questionId]: {
-                          ...a.answers[questionId],
-                          locked: true,
-                          instantFeedback: res.feedback,
-                        },
-                      },
-                    }
-                  : a
-              ),
-            }));
-          });
-        }
-
-        return { ok: true, locked: true };
-      }
-
-      const rawEarned = autoGradeQuestionRaw(question, key, tempAnswer) ?? 0;
-      const isCorrect = rawEarned >= question.rawPoints;
-      const feedback: InstantCheckFeedback = {
-        isCorrect,
-        correctAnswer: key?.correctAnswer ?? null,
-        explanation: key?.explanation,
-      };
-
-      commitState((prev) => ({
-        ...prev,
-        attempts: prev.attempts.map((a) =>
-          a.id === attemptId
-            ? {
-                ...a,
-                lastSyncedAt: serverNow,
-                answers: {
-                  ...a.answers,
-                  [questionId]: {
-                    ...tempAnswer,
-                    locked: true,
-                    autoRawScore: rawEarned,
-                    instantFeedback: feedback,
-                  },
-                },
-              }
-            : a
-        ),
-      }));
-
-      return { ok: true, locked: true, feedback };
-    },
-    [commitState]
-  );
-
-  const submitAttempt = useCallback(
-    (
-      attemptId: string,
-      finalAnswers?: Record<string, { payload: AnswerPayload; clientSeq: number }>
-    ): { attempt?: Attempt; error?: string } => {
-      const serverNow = new Date().toISOString();
-      const snap = stateRef.current;
-      const target = snap.attempts.find((a) => a.id === attemptId);
-      if (!target) return { error: 'المحاولة غير موجودة.' };
-
-      // Idempotent double-submit protection
-      if (target.status === 'submitted' || target.status === 'graded') {
-        return { attempt: target };
-      }
-      if (target.status === 'terminated') {
-        return { error: 'تم إنهاء هذه المحاولة من قِبل الأدمن.' };
-      }
-
-      const exam = snap.exams.find((e) => e.id === target.examId);
-      if (!exam) return { error: 'الاختبار غير موجود.' };
-
-      const mergedAnswers = finalAnswers
-        ? mergeAnswersBySeq(target.answers, finalAnswers, serverNow)
-        : target.answers;
-
-      const draftAttempt: Attempt = { ...target, answers: mergedAnswers };
-      const graded = gradeAttempt(exam, snap.questions, snap.questionKeys, draftAttempt, serverNow);
-
-      const submittedAttempt: Attempt = {
-        ...draftAttempt,
-        status: graded.needsManualGrading ? 'submitted' : 'graded',
-        submittedAt: serverNow,
-        lastSyncedAt: serverNow,
-        score: graded.score,
-        maxScore: graded.maxScore,
-        needsManualGrading: graded.needsManualGrading,
-        answers: graded.answers,
-      };
-
-      commitState((prev) => ({
-        ...prev,
-        attempts: prev.attempts.map((a) => (a.id === attemptId ? submittedAttempt : a)),
-        auditLogs:
-          target.userId === GUEST_USER_ID
-            ? prev.auditLogs
-            : appendAudit(
-                prev,
-                'ATTEMPT_SUBMITTED',
-                'attempt',
-                attemptId,
-                `تسليم اختبار "${exam.title}" — الدرجة: ${submittedAttempt.score}/${submittedAttempt.maxScore}${
-                  submittedAttempt.needsManualGrading ? ' (بانتظار تصحيح المقالي)' : ''
-                }`
-              ),
-      }));
-
-      if (isSupabaseConfigured && target.userId !== GUEST_USER_ID) {
-        const finalPayloadMap: Record<string, AnswerPayload> = {};
-        let maxSeq = 0;
-        for (const [qId, ans] of Object.entries(mergedAnswers)) {
-          if (!ans.locked) {
-            finalPayloadMap[qId] = ans.payload;
-            if (ans.clientSeq > maxSeq) maxSeq = ans.clientSeq;
-          }
-        }
-        void examService.submitAttemptRemote(attemptId, finalPayloadMap, maxSeq).then(async (res) => {
-          if (!res || res.error || !res.data) return;
-          const d = res.data as Record<string, unknown>;
-          const reviewKeys = await examService.fetchAttemptReviewKeysRemote(attemptId);
-          commitState((prev) => ({
-            ...prev,
-            questionKeys: { ...prev.questionKeys, ...reviewKeys },
-            attempts: prev.attempts.map((a) =>
-              a.id === attemptId
-                ? {
-                    ...a,
-                    status: (d.status as Attempt['status']) ?? a.status,
-                    score: typeof d.score === 'number' ? d.score : a.score,
-                    maxScore: typeof d.max_score === 'number' ? d.max_score : a.maxScore,
-                    needsManualGrading: Boolean(d.needs_manual_grading),
-                    submittedAt: typeof d.submitted_at === 'string' ? d.submitted_at : a.submittedAt,
-                  }
-                : a
-            ),
-          }));
-        });
-      }
-
-      return { attempt: submittedAttempt };
-    },
-    [commitState]
-  );
-
   const addUser = useCallback(
     (data: {
       fullName: string;
@@ -1442,21 +984,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
-  const createFolder = useCallback(
-    (folder: Omit<Folder, 'id'>) => {
-      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
-      if (actor?.role !== 'admin') return;
-      const id = generateUuid();
-      const created: Folder = { ...folder, id };
-      commitState((prev) => ({
+  const { createFolder, createExam, addQuestionWithKey, importQuestionsBulk } = useMemo(
+    () => createAdminCatalogActions({
+      read: () => stateRef.current,
+      adminId: () => {
+        const { users, currentUserId } = stateRef.current;
+        return users.some(u => u.userId === currentUserId && u.role === 'admin') ? currentUserId : null;
+      },
+      session: () => hydrationSeqRef.current,
+      nextId: generateUuid,
+      remote: isSupabaseConfigured ? examService : null,
+      commit: (update, ...audit) => commitState(prev => ({
         ...prev,
-        folders: [...prev.folders, created],
-        auditLogs: appendAudit(prev, 'FOLDER_CREATED', 'folder', id, `إنشاء مجلد مادة: ${folder.title}`),
-      }));
-      if (isSupabaseConfigured) {
-        void examService.createFolderRemote(created, actor.userId);
-      }
-    },
+        ...update(prev),
+        auditLogs: appendAudit(prev, ...audit),
+      })),
+    }),
     [commitState]
   );
 
@@ -1580,39 +1123,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isSupabaseConfigured) {
         void examService.archiveFolderResourceRemote(resourceId);
       }
-    },
-    [commitState]
-  );
-
-  const createExam = useCallback(
-    (examData: Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>): string => {
-      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
-      const examId = generateUuid();
-      const versionId = generateUuid();
-      const now = new Date().toISOString();
-      const newVersion: ExamVersion = {
-        id: versionId,
-        examId,
-        versionNumber: 1,
-        questionIds: [],
-        createdAt: now,
-      };
-      const newExam: Exam = {
-        ...examData,
-        id: examId,
-        currentVersionId: versionId,
-        createdAt: now,
-      };
-      commitState((prev) => ({
-        ...prev,
-        exams: [newExam, ...prev.exams],
-        versions: [newVersion, ...prev.versions],
-        auditLogs: appendAudit(prev, 'EXAM_CREATED', 'exam', examId, `إنشاء اختبار جديد: ${examData.title}`),
-      }));
-      if (isSupabaseConfigured) {
-        void examService.createExamRemote(newExam, newVersion, actor?.userId);
-      }
-      return examId;
     },
     [commitState]
   );
@@ -1949,66 +1459,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
-  const addQuestionWithKey = useCallback(
-    (
-      questionData: Omit<StudentQuestion, 'id' | 'sortOrder'>,
-      keyData: Omit<QuestionKey, 'questionId'>
-    ) => {
-      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
-      if (actor?.role !== 'admin') return;
-      const qId = generateUuid();
-      const now = new Date().toISOString();
-      let remotePayload: { q: StudentQuestion; key: QuestionKey; ver: ExamVersion } | null = null;
-
-      commitState((prev) => {
-        const existingExamQs = prev.questions.filter(
-          (q) => q.examId === questionData.examId && !q.archivedAt
-        );
-        const newQ: StudentQuestion = {
-          ...questionData,
-          id: qId,
-          sortOrder: existingExamQs.length + 1,
-        };
-        const newKey: QuestionKey = { ...keyData, questionId: qId };
-
-        const examVersions = prev.versions.filter((v) => v.examId === questionData.examId);
-        const nextVersionNum = examVersions.reduce((m, v) => Math.max(m, v.versionNumber), 0) + 1;
-        const newVersionId = generateUuid();
-        const newVersion: ExamVersion = {
-          id: newVersionId,
-          examId: questionData.examId,
-          versionNumber: nextVersionNum,
-          questionIds: [...existingExamQs.map((q) => q.id), qId],
-          createdAt: now,
-        };
-        remotePayload = { q: newQ, key: newKey, ver: newVersion };
-
-        return {
-          ...prev,
-          questions: [...prev.questions, newQ],
-          questionKeys: { ...prev.questionKeys, [qId]: newKey },
-          versions: [newVersion, ...prev.versions],
-          exams: prev.exams.map((e) =>
-            e.id === questionData.examId ? { ...e, currentVersionId: newVersionId } : e
-          ),
-          auditLogs: appendAudit(
-            prev,
-            'QUESTION_ADDED',
-            'exam',
-            questionData.examId,
-            `إضافة سؤال (${questionData.questionType}) وإنشاء الإصدار رقم ${nextVersionNum}`
-          ),
-        };
-      });
-
-      if (isSupabaseConfigured && remotePayload) {
-        const p = remotePayload as { q: StudentQuestion; key: QuestionKey; ver: ExamVersion };
-        void examService.addQuestionsWithKeysRemote([p.q], [p.key], p.ver, actor.userId);
-      }
-    },
-    [commitState]
-  );
-
   const archiveQuestion = useCallback(
     (questionId: string) => {
       const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
@@ -2054,78 +1504,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isSupabaseConfigured && createdVersion) {
         void examService.archiveQuestionRemote(questionId, now, createdVersion, actor.userId);
       }
-    },
-    [commitState]
-  );
-
-  const importQuestionsBulk = useCallback(
-    (
-      examId: string,
-      items: Array<{
-        question: Omit<StudentQuestion, 'id' | 'examId' | 'sortOrder'>;
-        key: Omit<QuestionKey, 'questionId'>;
-      }>
-    ): number => {
-      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
-      if (actor?.role !== 'admin' || items.length === 0) {
-        return 0;
-      }
-      const now = new Date().toISOString();
-      let remoteBatch: { qs: StudentQuestion[]; keys: QuestionKey[]; ver: ExamVersion } | null =
-        null;
-      commitState((prev) => {
-        const existingExamQs = prev.questions.filter((q) => q.examId === examId && !q.archivedAt);
-        const addedQuestions: StudentQuestion[] = [];
-        const addedKeys: Record<string, QuestionKey> = {};
-        const addedKeysList: QuestionKey[] = [];
-
-        items.forEach((item, idx) => {
-          const qId = generateUuid();
-          addedQuestions.push({
-            ...item.question,
-            id: qId,
-            examId,
-            sortOrder: existingExamQs.length + idx + 1,
-          });
-          const keyObj: QuestionKey = { ...item.key, questionId: qId };
-          addedKeys[qId] = keyObj;
-          addedKeysList.push(keyObj);
-        });
-
-        const examVersions = prev.versions.filter((v) => v.examId === examId);
-        const nextVersionNum = examVersions.reduce((m, v) => Math.max(m, v.versionNumber), 0) + 1;
-        const newVersionId = generateUuid();
-        const newVersion: ExamVersion = {
-          id: newVersionId,
-          examId,
-          versionNumber: nextVersionNum,
-          questionIds: [...existingExamQs.map((q) => q.id), ...addedQuestions.map((q) => q.id)],
-          createdAt: now,
-        };
-        remoteBatch = { qs: addedQuestions, keys: addedKeysList, ver: newVersion };
-
-        return {
-          ...prev,
-          questions: [...prev.questions, ...addedQuestions],
-          questionKeys: { ...prev.questionKeys, ...addedKeys },
-          versions: [newVersion, ...prev.versions],
-          exams: prev.exams.map((e) =>
-            e.id === examId ? { ...e, currentVersionId: newVersionId } : e
-          ),
-          auditLogs: appendAudit(
-            prev,
-            'QUESTIONS_IMPORTED',
-            'exam',
-            examId,
-            `استيراد ${addedQuestions.length} أسئلة للاختبار وإنشاء الإصدار ${nextVersionNum}`
-          ),
-        };
-      });
-      if (isSupabaseConfigured && remoteBatch) {
-        const b = remoteBatch as { qs: StudentQuestion[]; keys: QuestionKey[]; ver: ExamVersion };
-        void examService.addQuestionsWithKeysRemote(b.qs, b.keys, b.ver, actor.userId);
-      }
-      return items.length;
     },
     [commitState]
   );
@@ -2444,6 +1822,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     () => ({
       currentUser,
       authLoading,
+      catalogLoading,
       darkMode: state.darkMode,
       searchQuery,
       setSearchQuery,
@@ -2505,6 +1884,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [
       currentUser,
       authLoading,
+      catalogLoading,
       state.darkMode,
       searchQuery,
       toggleDarkMode,

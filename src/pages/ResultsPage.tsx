@@ -28,7 +28,9 @@ import { MathBlock } from '../components/MathBlock';
 import { ProtectedImage } from '../components/ProtectedImage';
 import { useApp } from '../context/AppContext';
 import { translateText } from '../lib/translate';
-import type { AttemptAnswer, Folder, QuestionKey, StudentQuestion } from '../types/domain';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { examService } from '../services/examService';
+import type { Attempt, AttemptAnswer, Folder, QuestionKey, StudentQuestion } from '../types/domain';
 
 const SUBJECT_ACCENT: Record<
   Folder['icon'],
@@ -146,6 +148,18 @@ function getShortCorrectAnswerLabel(q: StudentQuestion, key: QuestionKey | null)
 
 export const ResultsPage: React.FC = () => {
   const { attemptId } = useParams<{ attemptId?: string }>();
+  const { currentUser, authLoading, catalogLoading } = useApp();
+  if (authLoading || catalogLoading) return <div role="status" className="p-10 text-center">جارٍ تحميل النتائج…</div>;
+  return <ResultView key={(currentUser?.userId ?? 'guest') + '/' + (attemptId ?? '')} attemptId={attemptId} />;
+};
+
+interface ResultDetails {
+  attempt: Attempt;
+  keys: Record<string, QuestionKey>;
+  keysUnavailable: boolean;
+}
+
+const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
   const navigate = useNavigate();
   const { currentUser, isGuest, attempts, exams, folders, getQuestionsForExam, getReviewKeyForAttempt } =
     useApp();
@@ -158,7 +172,37 @@ export const ResultsPage: React.FC = () => {
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>('all');
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
 
-  const activeDetailAttempt = attemptId ? attempts.find((a) => a.id === attemptId) : undefined;
+  const userId = currentUser?.userId;
+  const admin = currentUser?.role === 'admin';
+  const cached = attemptId ? attempts.find(a => a.id === attemptId &&
+    (admin || a.userId === (userId ?? 'guest')) && (a.status === 'graded' || a.status === 'submitted')) : undefined;
+  const [detail, setDetail] = useState<ResultDetails | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const loadRemote = isSupabaseConfigured && !admin && Boolean(userId && attemptId);
+  useEffect(() => {
+    if (!loadRemote || !userId || !attemptId) return;
+    let cancelled = false;
+    setFailed(false);
+    setDetail(null);
+    async function load(id: string, owner: string) {
+      const attempt = await examService.fetchAttemptRemote(id, owner);
+      if (cancelled) return;
+      if (!attempt || attempt.id !== id || attempt.userId !== owner ||
+          (attempt.status !== 'submitted' && attempt.status !== 'graded') || attempt.score === null) {
+        setFailed(true);
+        return;
+      }
+      const policy = exams.find(e => e.id === attempt.examId)?.reviewPolicy;
+      const allowed = policy === 'after_submit' || (policy === 'after_grading' && attempt.status === 'graded');
+      const keys = allowed ? await examService.fetchAttemptReviewKeysRemote(id).catch(() => null) : {};
+      if (!cancelled) setDetail({ attempt, keys: keys ?? {}, keysUnavailable: keys === null });
+    }
+    void load(attemptId, userId).catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [attemptId, exams, loadRemote, retry, userId]);
+
+  const activeDetailAttempt = loadRemote ? detail?.attempt : cached;
   const targetDetailPct =
     activeDetailAttempt && activeDetailAttempt.maxScore > 0
       ? Math.round(((activeDetailAttempt.score ?? 0) / activeDetailAttempt.maxScore) * 100)
@@ -216,7 +260,21 @@ export const ResultsPage: React.FC = () => {
   // 1. Detail Result & Collapsible Question Review View
   // =========================================================================
   if (attemptId) {
-    const attempt = attempts.find((a) => a.id === attemptId);
+    if (loadRemote && !detail) {
+      return (
+        <div className="app-card mx-auto mt-8 max-w-lg space-y-4 rounded-3xl p-8 text-center" role="status">
+          {cached?.score != null && <p className="font-bold">الدرجة المسجلة {cached.score} من {cached.maxScore}</p>}
+          {failed ? (
+            <>
+              <p>تعذّر تحميل تفاصيل هذه المحاولة. يمكنك إعادة المحاولة أو العودة إلى نتائجك.</p>
+              <button type="button" className="mx-3 font-bold underline" onClick={() => setRetry(n => n + 1)}>إعادة المحاولة</button>
+              <Link to="/results" className="font-bold underline">كل النتائج</Link>
+            </>
+          ) : <p>جارٍ تحميل تفاصيل النتيجة…</p>}
+        </div>
+      );
+    }
+    const attempt = activeDetailAttempt;
     const exam = attempt ? exams.find((e) => e.id === attempt.examId) : null;
 
     if (!attempt || !exam) {
@@ -226,6 +284,21 @@ export const ResultsPage: React.FC = () => {
             المحاولة غير موجودة.
           </div>
         </div>
+      );
+    }
+
+    if (isGuest && attempt.practiceSummaryOnly) {
+      return (
+        <section className="app-card mx-auto mt-10 max-w-xl space-y-5 rounded-3xl p-8 text-center">
+          <h1 className="font-heading text-2xl font-black">نتيجة تدريب {exam.title}</h1>
+          <p className="text-3xl font-black text-blue-600">{attempt.score} من {attempt.maxScore}</p>
+          <p>التصحيح الفوري مغلق لهذا الاختبار. تظهر لك الدرجة الإجمالية فقط، ولا تُحفظ في حساب.</p>
+          {attempt.needsManualGrading && <p>الجزء المقالي للتدريب فقط ولا يُرسل للمدرّس.</p>}
+          <div className="flex justify-center gap-4">
+            <Link className="font-bold underline" to="/subjects">الرجوع للمواد</Link>
+            <Link className="font-bold underline" to="/register">إنشاء حساب</Link>
+          </div>
+        </section>
       );
     }
 
@@ -256,7 +329,8 @@ export const ResultsPage: React.FC = () => {
     const ringOffset = ringCircumference * (1 - Math.min(100, Math.max(0, animatedPct)) / 100);
 
     const statusMessage = attempt.needsManualGrading
-      ? 'تم استلام إجاباتك بنجاح — بانتظار تصحيح الأسئلة المقالية من المدرّس'
+      ? isGuest ? 'درجتك للأسئلة الموضوعية فقط. الإجابات المقالية للتدريب ولا تُرسل للمدرّس.'
+        : 'تم استلام إجاباتك بنجاح، وهي بانتظار تصحيح الأسئلة المقالية من المدرّس'
       : pct >= 85
         ? 'أداء استثنائي! استمر على هذا المستوى الرائع'
         : pct >= 60
@@ -269,7 +343,7 @@ export const ResultsPage: React.FC = () => {
 
     const reviewItems = ordered.map((q, idx) => {
       const ans = attempt.answers[q.id];
-      const key = getReviewKeyForAttempt(attempt.id, q.id);
+      const key = loadRemote ? detail?.keys[q.id] ?? null : getReviewKeyForAttempt(attempt.id, q.id);
       const isEssay = q.questionType === 'essay';
       const isPending =
         isEssay && (ans?.manualRawScore === null || ans?.manualRawScore === undefined);
@@ -424,7 +498,7 @@ export const ResultsPage: React.FC = () => {
                   {attempt.needsManualGrading ? (
                     <>
                       <Hourglass className="h-3.5 w-3.5" />
-                      بانتظار تصحيح المقالي
+                      {isGuest ? 'المقالي للتدريب' : 'بانتظار تصحيح المقالي'}
                     </>
                   ) : (
                     <>
@@ -529,6 +603,12 @@ export const ResultsPage: React.FC = () => {
           </div>
         </div>
 
+        {detail?.keysUnavailable && (
+          <p role="alert" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">
+            تعذّر تحميل نموذج الإجابة. درجتك محفوظة.{' '}
+            <button type="button" className="font-bold underline" onClick={() => setRetry(n => n + 1)}>أعد المحاولة</button>
+          </p>
+        )}
         {/* Review Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
@@ -546,7 +626,7 @@ export const ResultsPage: React.FC = () => {
                 ? [
                     {
                       id: 'pending',
-                      label: `بانتظار التصحيح (${reviewItems.filter((i) => i.isPending).length})`,
+                      label: `${isGuest ? 'تدريب مقالي' : 'بانتظار التصحيح'} (${reviewItems.filter((i) => i.isPending).length})`,
                     },
                   ]
                 : []),
@@ -615,7 +695,7 @@ export const ResultsPage: React.FC = () => {
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-bold">
                         {isPending ? (
                           <span className="text-amber-600 dark:text-amber-400">
-                            بانتظار تصحيح المدرّس
+                            {isGuest ? 'تدريب بدون تصحيح' : 'بانتظار تصحيح المدرّس'}
                           </span>
                         ) : (
                           <>
@@ -689,13 +769,13 @@ export const ResultsPage: React.FC = () => {
 
                             const cardCls = isRightOption
                               ? 'border-emerald-400 bg-emerald-50/80 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
-                              : studentPicked && !isRightOption
+                              : studentPicked && key && !isRightOption
                                 ? 'border-rose-400 bg-rose-50/80 text-rose-950 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200'
                                 : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300';
 
                             const badgeStyle = isRightOption
                               ? 'bg-[#10B981] text-white'
-                              : studentPicked && !isRightOption
+                              : studentPicked && key && !isRightOption
                                 ? 'bg-rose-500 text-white'
                                 : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
 
@@ -715,7 +795,7 @@ export const ResultsPage: React.FC = () => {
                                 {isRightOption && (
                                   <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
                                 )}
-                                {studentPicked && !isRightOption && (
+                                {studentPicked && key && !isRightOption && (
                                   <XCircle className="h-5 w-5 shrink-0 text-rose-500" />
                                 )}
                               </div>
@@ -738,7 +818,7 @@ export const ResultsPage: React.FC = () => {
 
                           const cls = isRight
                             ? 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
-                            : studentPicked && !isRight
+                            : studentPicked && key && !isRight
                               ? 'border-rose-400 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200'
                               : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300';
 
@@ -750,7 +830,7 @@ export const ResultsPage: React.FC = () => {
                               <span>{item.label}</span>
                               <Icon className="h-4 w-4" />
                               {isRight && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
-                              {studentPicked && !isRight && (
+                              {studentPicked && key && !isRight && (
                                 <XCircle className="h-4 w-4 text-rose-500" />
                               )}
                             </div>

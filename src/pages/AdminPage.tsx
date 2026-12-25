@@ -39,6 +39,7 @@ import { ProtectedImage } from '../components/ProtectedImage';
 import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import { AdminSocTab } from '../components/admin/AdminSocTab';
 import { AdminTestsTab } from '../components/admin/AdminTestsTab';
+import { useAdminSave } from '../components/admin/useAdminSave';
 import { AdminUserProfileModal } from '../components/admin/AdminUserProfileModal';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/academicYears';
@@ -74,6 +75,7 @@ export const AdminPage: React.FC = () => {
     addUser,
   } = useApp();
 
+  const save = useAdminSave();
   const [searchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as AdminTab) || 'overview';
   const [tab, setTab] = useState<AdminTab>(initialTab);
@@ -267,6 +269,7 @@ export const AdminPage: React.FC = () => {
     setFldDesc('');
     setFldCoverFit('auto');
     setFldAllowGuest(false);
+    save.clearError();
     setFolderModalOpen(true);
   };
 
@@ -279,10 +282,16 @@ export const AdminPage: React.FC = () => {
     setFldDesc(f.description);
     setFldCoverFit(f.coverFit ?? 'auto');
     setFldAllowGuest(Boolean(f.allowGuest));
+    save.clearError();
     setFolderModalOpen(true);
   };
 
-  const handleSaveFolder = (e: React.FormEvent) => {
+  const openFolderExam = () => {
+    save.clearError();
+    setFolderExamModalOpen(true);
+  };
+
+  const handleSaveFolder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fldTitle.trim()) return;
     if (editingFolder) {
@@ -295,7 +304,7 @@ export const AdminPage: React.FC = () => {
         allowGuest: fldAllowGuest,
       });
     } else {
-      createFolder({
+      const saved = await save.run(() => createFolder({
         parentId: fldParentId,
         title: fldTitle.trim(),
         code: fldCode.trim() || (fldParentId ? 'SUB' : 'NEW'),
@@ -304,7 +313,8 @@ export const AdminPage: React.FC = () => {
         coverFit: fldCoverFit,
         allowGuest: fldAllowGuest,
         icon: fldParentId ? 'layers' : 'book',
-      });
+      }));
+      if (!saved) return;
     }
     setFolderModalOpen(false);
   };
@@ -503,11 +513,11 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  const handleCreateExamInFolder = (e: React.FormEvent) => {
+  const handleCreateExamInFolder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFolderId || !feTitle.trim()) return;
     const mins = feTimeLimit.trim() === '' ? null : Math.max(1, Number(feTimeLimit) || 30);
-    createExam({
+    const saved = await save.run(() => createExam({
       folderId: selectedFolderId,
       title: feTitle.trim(),
       description: feDesc.trim() || 'اختبار جديد داخل المادة',
@@ -520,7 +530,8 @@ export const AdminPage: React.FC = () => {
       allowGuest: feAllowGuest,
       shuffleQuestions: false,
       allowInstantCheck: true,
-    });
+    }));
+    if (!saved) return;
     setFeTitle('');
     setFeDesc('');
     setFeTimeLimit('30');
@@ -832,7 +843,7 @@ export const AdminPage: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => setFolderExamModalOpen(true)}
+                      onClick={openFolderExam}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -1030,7 +1041,7 @@ export const AdminPage: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setFolderExamModalOpen(true)}
+                    onClick={openFolderExam}
                     className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-sky-300 dark:hover:bg-[#0080FF] dark:hover:text-white"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -1045,7 +1056,7 @@ export const AdminPage: React.FC = () => {
                     </p>
                     <button
                       type="button"
-                      onClick={() => setFolderExamModalOpen(true)}
+                      onClick={openFolderExam}
                       className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -1813,8 +1824,8 @@ export const AdminPage: React.FC = () => {
 
       {/* MODAL: Create / Edit Folder (Root or Nested Subfolder) */}
       {folderModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
-          <form onSubmit={handleSaveFolder} className="app-card w-full max-w-md space-y-4 rounded-3xl p-6">
+        <form onSubmit={handleSaveFolder} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
+          <fieldset disabled={save.pending} className="app-card max-h-[90dvh] w-full min-w-0 max-w-md space-y-4 overflow-y-auto rounded-3xl p-6">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
@@ -1982,6 +1993,7 @@ export const AdminPage: React.FC = () => {
                 className="h-4 w-4 accent-[#0080FF]"
               />
             </label>
+            {save.feedback}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -1997,14 +2009,14 @@ export const AdminPage: React.FC = () => {
                 حفظ
               </button>
             </div>
-          </form>
-        </div>
+          </fieldset>
+        </form>
       )}
 
       {/* MODAL: Quick Create Exam Inside Selected Folder */}
       {folderExamModalOpen && selectedFolderId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
-          <form onSubmit={handleCreateExamInFolder} className="app-card w-full max-w-md space-y-4 rounded-3xl p-6">
+        <form onSubmit={handleCreateExamInFolder} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4">
+          <fieldset disabled={save.pending} className="app-card max-h-[90dvh] w-full min-w-0 max-w-md space-y-4 overflow-y-auto rounded-3xl p-6">
             <div className="flex items-center justify-between">
               <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
                 إنشاء اختبار جديد داخل المجلد
@@ -2077,6 +2089,7 @@ export const AdminPage: React.FC = () => {
               />
               <span>إتاحة الاختبار للزوار (تجربة بدون تسجيل دخول)</span>
             </label>
+            {save.feedback}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -2092,8 +2105,8 @@ export const AdminPage: React.FC = () => {
                 إنشاء الاختبار
               </button>
             </div>
-          </form>
-        </div>
+          </fieldset>
+        </form>
       )}
 
       {/* MODAL: Upload / Add Resource (Direct File Upload for PDF & Image + URL for Video/Link) */}

@@ -1,3 +1,4 @@
+import { csvCell } from '../lib/csv';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   SocAlert,
@@ -985,10 +986,6 @@ export const socService = {
     actor: SocActor
   ): Promise<string> {
     const res = await this.listEvents({ ...filter, page: 1, pageSize: 10000 });
-    const escapeCell = (val: unknown) => {
-      const str = String(val ?? '');
-      return `"${str.replace(/"/g, '""')}"`;
-    };
     const headers = [
       'id',
       'created_at',
@@ -1016,7 +1013,7 @@ export const socService = {
           e.severity,
           e.summary,
         ]
-          .map(escapeCell)
+          .map(csvCell)
           .join(',')
       ),
     ];

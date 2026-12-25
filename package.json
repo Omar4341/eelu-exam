@@ -7,9 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run --exclude tests/stagingRls.integration.test.ts",
     "test:staging": "vitest run tests/stagingRls.integration.test.ts",
-    "test:watch": "vitest"
+    "test:watch": "vitest --exclude tests/stagingRls.integration.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

@@ -43,6 +43,17 @@ describe('socService (clean async data layer — zero demo data)', () => {
     localStorage.removeItem(SOC_STORAGE_KEY);
   });
 
+  it('quotes text in the actual SOC download without changing stored names or summaries', async () => {
+    await socService.recordEvent({
+      user_id: 'stu-1', actor_name: '@طالب', action: 'exam_start', result: 'success', summary: '=1,"نص"',
+    });
+    const csv = await socService.buildEventsCsv({}, ADMIN_ACTOR);
+    expect(csv).toContain("\"'@طالب\"");
+    expect(csv).toContain("\"'=1,\"\"نص\"\"\"");
+    const logged = await socService.listEvents({ action: 'exam_start' });
+    expect(logged.items[0]).toMatchObject({ actor_name: '@طالب', summary: '=1,"نص"' });
+  });
+
   it('starts completely clean with zero fake alerts, bans, or events', async () => {
     const stats = await socService.getOverviewStats();
     expect(stats.critical_open_alerts).toBe(0);

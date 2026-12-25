@@ -63,7 +63,7 @@ export function mergeAnswersBySeq(
   const next: Record<string, AttemptAnswer> = { ...existing };
   for (const [questionId, item] of Object.entries(incoming)) {
     const prev = next[questionId];
-    if (!prev || item.clientSeq >= prev.clientSeq) {
+    if (!prev || (!prev.locked && item.clientSeq > prev.clientSeq)) {
       next[questionId] = {
         ...prev,
         questionId,
@@ -81,9 +81,9 @@ export function mergeAnswersBySeq(
  * Returns `null` for essay questions (pending manual grading).
  */
 export function autoGradeQuestionRaw(
-  question: StudentQuestion,
+  question: StudentQuestion | Pick<StudentQuestion, 'questionType' | 'rawPoints'>,
   key: QuestionKey | undefined,
-  answer: AttemptAnswer | undefined
+  answer: AttemptAnswer | Pick<AttemptAnswer, 'payload'> | undefined
 ): number | null {
   if (question.questionType === 'essay') {
     return null;
@@ -173,11 +173,26 @@ export function gradeAttempt(
   questions: StudentQuestion[],
   keysByQuestionId: Record<string, QuestionKey>,
   attempt: Attempt,
-  nowIso: string
+  nowIso: string,
+  // Practice results come from the Worker. Never interpret missing answer keys as wrong.
+  practiceScores?: Readonly<Record<string, number>>
 ): GradedAttemptResult {
+  return calculateGrade(exam, questions, keysByQuestionId, attempt, nowIso, practiceScores);
+}
+
+// The Worker needs no question text, user profile or other attempt metadata to grade practice.
+export function calculateGrade(
+  exam: Pick<Exam, 'equalWeight' | 'totalPoints'>,
+  questions: Pick<StudentQuestion, 'id' | 'questionType' | 'rawPoints'>[],
+  keysByQuestionId: Record<string, QuestionKey>,
+  attempt: Pick<Attempt, 'questionOrder' | 'answers'>,
+  nowIso: string,
+  practiceScores?: Readonly<Record<string, number>>
+): GradedAttemptResult {
+  const questionMap = new Map(questions.map(q => [q.id, q]));
   const orderedQuestions = attempt.questionOrder
-    .map((id) => questions.find((q) => q.id === id))
-    .filter((q): q is StudentQuestion => Boolean(q));
+    .map((id) => questionMap.get(id))
+    .filter((q): q is NonNullable<typeof q> => Boolean(q));
 
   const count = orderedQuestions.length;
   const totalRaw = orderedQuestions.reduce((acc, q) => acc + q.rawPoints, 0);
@@ -224,9 +239,13 @@ export function gradeAttempt(
         };
       }
     } else {
-      const autoRaw = autoGradeQuestionRaw(q, key, existing) ?? 0;
-      const weighted = round2((autoRaw / q.rawPoints) * questionWeight);
-      totalScore += weighted;
+      const autoRaw = practiceScores
+        ? Math.min(q.rawPoints, Math.max(0, practiceScores[q.id] ?? 0))
+        : (autoGradeQuestionRaw(q, key, existing) ?? 0);
+      const contribution = (autoRaw / q.rawPoints) * questionWeight;
+      const weighted = round2(contribution);
+      // Practice totals are rounded once. Rounding each equal share can yield 10.02/10.
+      totalScore += practiceScores ? contribution : weighted;
       nextAnswers[q.id] = {
         ...(existing ?? {
           questionId: q.id,

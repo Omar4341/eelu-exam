@@ -115,6 +115,8 @@ describe('Step 2 Security — Worker Guest Check-Answer Route (allow_guest + Rat
               id: EXAM_PUBLIC_ID,
               is_published: true,
               allow_guest: true,
+              allow_instant_check: true,
+              current_version_id: '10101010-1010-4010-8010-101010101010',
               folder_id: FOLDER_PUBLIC_ID,
             },
           ]),
@@ -126,9 +128,12 @@ describe('Step 2 Security — Worker Guest Check-Answer Route (allow_guest + Rat
           status: 200,
         });
       }
+      if (url.includes('/rest/v1/exam_versions?id=eq.')) {
+        return Response.json([{ question_ids: [QUESTION_ID] }]);
+      }
       if (url.includes(`/rest/v1/questions?id=eq.${QUESTION_ID}`)) {
         return new Response(
-          JSON.stringify([{ id: QUESTION_ID, question_type: 'fill_blank' }]),
+          JSON.stringify([{ id: QUESTION_ID, question_type: 'fill_blank', raw_points: 1 }]),
           { status: 200 }
         );
       }

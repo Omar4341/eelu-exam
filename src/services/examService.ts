@@ -9,6 +9,7 @@ import type {
   Folder,
   FolderResource,
   InstantCheckFeedback,
+  PracticeGrade,
   QuestionKey,
   QuestionOption,
   QuestionType,
@@ -160,6 +161,11 @@ function mapAttempt(row: Record<string, unknown>, answerRows: Record<string, unk
   };
 }
 
+// Keep stalled requests from blocking the attempt's entire save/submit queue.
+function requestDeadline() {
+  return typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15_000) : new AbortController().signal;
+}
+
 export const examService = {
   async fetchCatalogAndAttempts(options: {
     isAuthenticated: boolean;
@@ -241,7 +247,29 @@ export const examService = {
 
   async startAttemptRemote(examId: string) {
     if (!isSupabaseConfigured || !supabase) return null;
-    return supabase.rpc('start_attempt', { p_exam_id: examId });
+    return supabase.rpc('start_attempt', { p_exam_id: examId }).abortSignal(requestDeadline());
+  },
+
+  /** Read one authoritative attempt, including its answers, independent of catalog pagination. */
+  async fetchAttemptRemote(attemptId: string, userId: string): Promise<Attempt | null> {
+    if (!isSupabaseConfigured || !supabase) return null;
+    const result = await supabase.from('attempts').select('*')
+      .eq('id', attemptId).eq('user_id', userId).abortSignal(requestDeadline()).maybeSingle();
+    if (result.error || !result.data || result.data.id !== attemptId || result.data.user_id !== userId ||
+        !['in_progress', 'submitted', 'graded', 'terminated'].includes(result.data.status) ||
+        !Array.isArray(result.data.question_order) || !Number.isFinite(result.data.max_score) || result.data.max_score <= 0 ||
+        (result.data.ends_at !== null && !Number.isFinite(Date.parse(result.data.ends_at)))) return null;
+    const rows: Record<string, unknown>[] = [];
+    // Explicit range and stable ordering also work for exams larger than one PostgREST page.
+    const pageSize = 500;
+    for (let start = 0; ; start += pageSize) {
+      const page = await supabase.from('attempt_answers').select('*')
+        .eq('attempt_id', attemptId).order('question_id').range(start, start + pageSize - 1).abortSignal(requestDeadline());
+      if (page.error || !page.data) return null;
+      rows.push(...page.data);
+      if (page.data.length < pageSize) break;
+    }
+    return mapAttempt(result.data, rows);
   },
 
   async saveAnswersRemote(
@@ -254,7 +282,7 @@ export const examService = {
       p_attempt_id: attemptId,
       p_answers: answers,
       p_client_seq: clientSeq,
-    });
+    }).abortSignal(requestDeadline());
   },
 
   /**
@@ -273,7 +301,7 @@ export const examService = {
       p_question_id: questionId,
       p_payload: payload,
       p_client_seq: clientSeq,
-    });
+    }).abortSignal(requestDeadline());
   },
 
   async submitAttemptRemote(
@@ -286,13 +314,13 @@ export const examService = {
       p_attempt_id: attemptId,
       p_final_answers: finalAnswers,
       p_client_seq: clientSeq,
-    });
+    }).abortSignal(requestDeadline());
   },
 
-  async fetchAttemptReviewKeysRemote(attemptId: string): Promise<Record<string, QuestionKey>> {
-    if (!isSupabaseConfigured || !supabase) return {};
-    const res = await supabase.rpc('get_attempt_review_keys', { p_attempt_id: attemptId });
-    if (res.error || !Array.isArray(res.data)) return {};
+  async fetchAttemptReviewKeysRemote(attemptId: string): Promise<Record<string, QuestionKey> | null> {
+    if (!isSupabaseConfigured || !supabase) return null;
+    const res = await supabase.rpc('get_attempt_review_keys', { p_attempt_id: attemptId }).abortSignal(requestDeadline());
+    if (res.error || !Array.isArray(res.data)) return null;
     const map: Record<string, QuestionKey> = {};
     for (const row of res.data as Record<string, unknown>[]) {
       const qid = String(row.question_id);
@@ -320,7 +348,7 @@ export const examService = {
   ): Promise<{ ok: boolean; feedback?: InstantCheckFeedback; error?: string }> {
     try {
       const res = await fetch(`/api/public/exams/${encodeURIComponent(examId)}/check-answer`, {
-        method: 'POST',
+        method: 'POST', signal: requestDeadline(),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ questionId, payload }),
       });
@@ -336,6 +364,20 @@ export const examService = {
     } catch {
       return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
+  },
+
+  async gradeGuestAnswersRemote(
+    examId: string,
+    answers: Record<string, AnswerPayload>
+  ): Promise<PracticeGrade | null> {
+    const res = await fetch('/api/public/exams/' + encodeURIComponent(examId) + '/grade', {
+      method: 'POST', signal: requestDeadline(),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answers }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; grade?: PracticeGrade };
+    return data?.ok === true && data.grade ? data.grade : null;
   },
 
   async createFolderRemote(

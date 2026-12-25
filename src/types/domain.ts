@@ -174,6 +174,10 @@ export interface AttemptAnswer {
   updatedAt: string;
 }
 
+export type PracticeGrade =
+  | { mode: 'summary'; score: number; maxScore: number; hasEssay: boolean }
+  | { mode: 'details'; scores: Record<string, number> };
+
 export interface Attempt {
   id: string;
   examId: string;
@@ -190,6 +194,7 @@ export interface Attempt {
   needsManualGrading: boolean;
   lastSyncedAt: string;
   answers: Record<string, AttemptAnswer>;
+  practiceSummaryOnly?: boolean;
 }
 
 export interface TicketMessage {

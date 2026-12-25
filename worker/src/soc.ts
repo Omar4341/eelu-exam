@@ -1,3 +1,5 @@
+import { isRecord } from '../../src/lib/examPayload';
+import { readJsonObject, RequestError } from './request';
 import {
   extractBearerToken,
   getTrustedCloudflareIp,
@@ -21,6 +23,9 @@ export type ServerSocAction =
   | 'data_export'
   | 'exam_start'
   | 'exam_submit';
+
+const MAX_EVENT_JSON_BYTES = 16 * 1024;
+const MAX_AUTH_BAN_JSON_BYTES = 1024;
 
 const CLIENT_REPORTABLE_ACTIONS = new Set<ServerSocAction>([
   'login_success',
@@ -228,28 +233,15 @@ export async function handleSocEventIngest(
     );
   }
 
-  let body: {
-    action?: string;
-    result?: string;
-    severity?: string;
-    summary?: string;
-    actor_email?: string;
-    metadata?: Record<string, unknown>;
-  };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    return jsonResponse({ ok: false, error: 'بيانات الحدث غير صالحة.' }, 400, request, env);
-  }
-
-  const action = String(body.action ?? '').trim() as ServerSocAction;
-  const result = String(body.result ?? '').trim();
-  const summary = String(body.summary ?? '').trim();
+  const body = await readJsonObject(request, MAX_EVENT_JSON_BYTES);
+  const action = (typeof body.action === 'string' ? body.action.trim() : '') as ServerSocAction;
+  const result = typeof body.result === 'string' ? body.result.trim() : '';
+  const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
   if (!CLIENT_REPORTABLE_ACTIONS.has(action) || !ALLOWED_RESULTS.has(result) || !summary) {
     return jsonResponse({ ok: false, error: 'نوع الحدث أو النتيجة غير مسموح به.' }, 400, request, env);
   }
 
-  const rawSev = String(body.severity ?? '').trim();
+  const rawSev = typeof body.severity === 'string' ? body.severity.trim() : '';
   const severity = ALLOWED_SEVERITIES.has(rawSev)
     ? (rawSev as 'critical' | 'high' | 'medium' | 'low')
     : undefined;
@@ -292,7 +284,7 @@ export async function handleSocEventIngest(
       actorEmail: emailToStore,
       ipAddress: cfIp,
       deviceInfo: deriveDeviceLabel(request),
-      metadata: body.metadata,
+      metadata: isRecord(body.metadata) ? body.metadata : undefined,
     },
     env,
     fetchFn
@@ -371,16 +363,9 @@ export async function handleSocSyncAuthBan(
     return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'تم تجاوز الحد المسموح مؤقتاً.' }, 429, request, env);
   }
 
-  let body: { banDuration?: string } = {};
-  try {
-    body = (await request.json()) as { banDuration?: string };
-  } catch {
-    body = {};
-  }
-
-  // Allow ONLY 'none' (unban) or safe hour strings like '24h', '168h', '876000h'
-  const rawDur = String(body.banDuration ?? '24h').trim();
-  const safeDuration = rawDur === 'none' || /^\d{1,6}h$/.test(rawDur) ? rawDur : '24h';
+  const body = await readJsonObject(request, MAX_AUTH_BAN_JSON_BYTES);
+  const safeDuration = typeof body.banDuration === 'string' ? body.banDuration.trim() : '';
+  if (safeDuration !== 'none' && !/^[1-9]\d{0,5}h$/.test(safeDuration)) throw new RequestError(400);
 
   const supabaseBase = normalizeExactOrigin(env.SUPABASE_URL);
   if (!supabaseBase || !env.SUPABASE_SERVICE_ROLE_KEY) {

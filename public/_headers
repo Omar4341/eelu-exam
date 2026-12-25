@@ -1,0 +1,17 @@
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/team/*
+  Cache-Control: public, max-age=604800
+
+/etqan-logo.png
+  Cache-Control: public, max-age=604800
+
+/admin-mascot.png
+  Cache-Control: public, max-age=604800
+
+/student-mascot.jpg
+  Cache-Control: public, max-age=604800
+
+/theme-init.js
+  Cache-Control: public, max-age=604800

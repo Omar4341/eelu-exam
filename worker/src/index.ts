@@ -3,6 +3,8 @@ import {
   handleAiSupportChat,
   handleAiTranslateQuestion,
 } from './ai';
+import { handleGuestExam } from './guestExam';
+import { readJsonObject, RequestError } from './request';
 import { handleFileDownload, handleFileUpload } from './files';
 import { sendGmailSmtp, type EmailMessage, type GmailSmtpConfig } from './gmailSmtp';
 import {
@@ -30,7 +32,7 @@ import {
   type WorkerEnv,
 } from './security';
 
-export const NEUTRAL_FORGOT_PASSWORD_MESSAGE =
+const NEUTRAL_FORGOT_PASSWORD_MESSAGE =
   'إذا كان هذا البريد الإلكتروني مسجلاً لدينا، فستصلك رسالة تحتوي على رابط ورمز إعادة تعيين كلمة السر خلال دقائق.';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -52,7 +54,7 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
     deps.rateLimiterFactory ?? ((env, f) => createSupabaseRateLimiter(env, f));
   const sendEmailFn = deps.sendEmailFn ?? sendGmailSmtp;
 
-  return {
+  const routes = {
     async fetch(request: Request, env: WorkerEnv): Promise<Response> {
       const url = new URL(request.url);
       const pathname = url.pathname;
@@ -64,13 +66,16 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
           const headers = new Headers(assetRes.headers);
           headers.set('Content-Security-Policy', buildCspHeader(env));
           headers.set('X-Content-Type-Options', 'nosniff');
-          headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+          headers.set('X-Frame-Options', 'DENY');
+          headers.set('Referrer-Policy', pathname === '/reset-password' ? 'no-referrer' : 'strict-origin-when-cross-origin');
           headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
           headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-          if (pathname.startsWith('/assets/')) {
+          if (pathname === '/reset-password') {
+            headers.set('Cache-Control', 'no-store');
+          } else if (pathname.startsWith('/assets/')) {
             headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-          } else if (/\.(png|jpe?g|webp|svg|ico|woff2?)$/i.test(pathname)) {
-            headers.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+          } else if (pathname === '/theme-init.js' || /\.(png|jpe?g|webp|svg|ico|woff2?)$/i.test(pathname)) {
+            headers.set('Cache-Control', 'public, max-age=604800');
           } else {
             headers.set('Cache-Control', 'no-cache');
           }
@@ -86,13 +91,7 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
       // 2. Strict Origin enforcement (NEVER allows wildcard *.workers.dev; localhost ONLY on staging)
       const requestOrigin = request.headers.get('Origin');
       if (requestOrigin && !isAllowedOrigin(requestOrigin, env)) {
-        return new Response(JSON.stringify({ ok: false, error: 'Origin not allowed' }), {
-          status: 403,
-          headers: {
-            'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'no-store',
-          },
-        });
+        return jsonResponse({ ok: false, error: 'Origin not allowed' }, 403, request, env);
       }
 
       if (request.method === 'OPTIONS') {
@@ -101,7 +100,7 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
 
       // 3. Health check (no secrets, no internal details)
       if (pathname === '/api/health' && request.method === 'GET') {
-        return jsonResponse({ ok: true, env: env.ENVIRONMENT ?? 'staging' }, 200, request, env);
+        return jsonResponse({ ok: true }, 200, request, env);
       }
 
       // 3b. Enforce active IP bans at the edge for all `/api/*` endpoints
@@ -160,21 +159,15 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
           );
         }
 
-        let body: { email?: string; turnstileToken?: string };
-        try {
-          body = (await request.json()) as { email?: string; turnstileToken?: string };
-        } catch {
-          return jsonResponse({ ok: false, error: 'بيانات الطلب غير صالحة.' }, 400, request, env);
-        }
-
-        const normalizedEmail = (body.email ?? '').trim().toLowerCase();
-        if (!SIMPLE_EMAIL_RE.test(normalizedEmail)) {
+        const body = await readJsonObject(request, 8192);
+        const normalizedEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        if (normalizedEmail.length > 254 || !SIMPLE_EMAIL_RE.test(normalizedEmail)) {
           return jsonResponse({ ok: false, error: 'يرجى إدخال بريد إلكتروني صحيح.' }, 400, request, env);
         }
 
         // Verify Turnstile ONCE here before touching Supabase `/auth/v1/recover`
         const captchaCheck = await verifyTurnstileTokenOnce(
-          body.turnstileToken,
+          typeof body.turnstileToken === 'string' && body.turnstileToken.length <= 2048 ? body.turnstileToken : undefined,
           cfIp,
           env,
           fetchFn
@@ -198,19 +191,8 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
             env
           );
         }
-        if (!emailLimit.allowed) {
-          return jsonResponse(
-            {
-              ok: false,
-              code: 'RATE_LIMITED',
-              error: 'تم إرسال عدة طلبات لهذا البريد مؤخراً. يرجى الانتظار قبل المحاولة مجدداً.',
-            },
-            429,
-            request,
-            env,
-            { 'Retry-After': String(emailLimit.retryAfterSec) }
-          );
-        }
+        const neutral = () => jsonResponse({ ok: true, message: NEUTRAL_FORGOT_PASSWORD_MESSAGE }, 200, request, env);
+        if (!emailLimit.allowed) return neutral();
 
         const supabaseBase = normalizeExactOrigin(env.SUPABASE_URL);
         if (supabaseBase && env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -227,7 +209,7 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
               recoverHeaders['Sb-Forwarded-For'] = cfIp;
             }
 
-            const recoverRes = await fetchFn(`${supabaseBase}/auth/v1/recover`, {
+            await fetchFn(`${supabaseBase}/auth/v1/recover`, {
               method: 'POST',
               headers: recoverHeaders,
               body: JSON.stringify({
@@ -235,31 +217,12 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
                 redirect_to: redirectTo,
               }),
             });
-
-            if (recoverRes.status === 429) {
-              return jsonResponse(
-                {
-                  ok: false,
-                  code: 'RATE_LIMITED',
-                  error: 'تم تجاوز الحد المسموح للطلبات. يرجى الانتظار والمحاولة لاحقاً.',
-                },
-                429,
-                request,
-                env
-              );
-            }
           } catch {
             // Swallow lookup/account existence errors to preserve neutral response
           }
         }
 
-        // ALWAYS return the exact same neutral message whether the email exists or not
-        return jsonResponse(
-          { ok: true, message: NEUTRAL_FORGOT_PASSWORD_MESSAGE },
-          200,
-          request,
-          env
-        );
+        return neutral();
       }
 
       // 5. Authenticated "Password Changed" Security Alert (ONLY emails caller's own verified email)
@@ -541,169 +504,9 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
         );
       }
 
-      // 7. Public Guest Single-Question Check (Rate-Limited + allow_guest=true ONLY, never exposes question_keys table)
-      const guestCheckMatch = /^\/api\/public\/exams\/([^/]+)\/check-answer$/.exec(pathname);
-      if (guestCheckMatch && request.method === 'POST') {
-        const examId = decodeURIComponent(guestCheckMatch[1]);
-        if (!UUID_RE.test(examId)) {
-          return jsonResponse({ ok: false, error: 'معرّف الاختبار غير صالح.' }, 400, request, env);
-        }
-
-        const cfIp = getTrustedCloudflareIp(request) ?? 'unknown';
-        const ipHash = await hashRateLimitKey('guest:check:ip', cfIp, pepper);
-        const rl = await rateLimiter.consume(ipHash, 40, 60);
-        if (rl.storageError) {
-          return jsonResponse({ ok: false, code: 'SERVICE_UNAVAILABLE', error: 'الخدمة غير متاحة مؤقتاً.' }, 503, request, env);
-        }
-        if (!rl.allowed) {
-          return jsonResponse(
-            { ok: false, code: 'RATE_LIMITED', error: 'محاولات كثيرة جداً في وضع الزائر. يرجى الانتظار قليلاً.' },
-            429,
-            request,
-            env,
-            { 'Retry-After': String(rl.retryAfterSec) }
-          );
-        }
-
-        let body: { questionId?: string; payload?: Record<string, unknown> };
-        try {
-          body = (await request.json()) as { questionId?: string; payload?: Record<string, unknown> };
-        } catch {
-          return jsonResponse({ ok: false, error: 'بيانات الطلب غير صالحة.' }, 400, request, env);
-        }
-
-        const questionId = String(body.questionId ?? '').trim();
-        if (!UUID_RE.test(questionId) || !body.payload || typeof body.payload !== 'object') {
-          return jsonResponse({ ok: false, error: 'بيانات السؤال أو الإجابة غير صالحة.' }, 400, request, env);
-        }
-
-        const supabaseBase = normalizeExactOrigin(env.SUPABASE_URL);
-        if (!supabaseBase || !env.SUPABASE_SERVICE_ROLE_KEY) {
-          return jsonResponse({ ok: false, error: 'إعدادات الخادم غير مكتملة.' }, 500, request, env);
-        }
-
-        const authHeaders = {
-          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-        };
-
-        // Verify exam is published AND allow_guest=true AND its folder is active + allow_guest=true
-        const examRes = await fetchFn(
-          `${supabaseBase}/rest/v1/exams?id=eq.${encodeURIComponent(examId)}&select=id,is_published,allow_guest,allow_instant_check,folder_id&limit=1`,
-          { method: 'GET', headers: authHeaders }
-        );
-        if (!examRes.ok) {
-          return jsonResponse({ ok: false, error: 'تعذر التحقق من الاختبار.' }, 502, request, env);
-        }
-        const examRows = (await examRes.json()) as Array<{
-          id: string;
-          is_published: boolean;
-          allow_guest: boolean;
-          allow_instant_check?: boolean;
-          folder_id: string;
-        }>;
-        const exam = examRows[0];
-        if (!exam || !exam.is_published || !exam.allow_guest) {
-          return jsonResponse(
-            { ok: false, code: 'FORBIDDEN', error: 'هذا الاختبار غير متاح في وضع الزائر.' },
-            403,
-            request,
-            env
-          );
-        }
-
-        const folderRes = await fetchFn(
-          `${supabaseBase}/rest/v1/folders?id=eq.${encodeURIComponent(exam.folder_id)}&select=id,is_archived,allow_guest&limit=1`,
-          { method: 'GET', headers: authHeaders }
-        );
-        const folderRows = folderRes.ok
-          ? ((await folderRes.json()) as Array<{ is_archived: boolean; allow_guest: boolean }>)
-          : [];
-        if (!folderRows[0] || folderRows[0].is_archived || !folderRows[0].allow_guest) {
-          return jsonResponse(
-            { ok: false, code: 'FORBIDDEN', error: 'مجلد هذا الاختبار غير متاح في وضع الزائر.' },
-            403,
-            request,
-            env
-          );
-        }
-
-        // Verify question belongs to this exact exam and is objective (not archived, not essay)
-        const qRes = await fetchFn(
-          `${supabaseBase}/rest/v1/questions?id=eq.${encodeURIComponent(questionId)}&exam_id=eq.${encodeURIComponent(examId)}&archived_at=is.null&select=id,question_type&limit=1`,
-          { method: 'GET', headers: authHeaders }
-        );
-        const qRows = qRes.ok
-          ? ((await qRes.json()) as Array<{ id: string; question_type: string }>)
-          : [];
-        const q = qRows[0];
-        if (!q || q.question_type === 'essay') {
-          return jsonResponse({ ok: false, error: 'السؤال غير متاح للتحقق التلقائي.' }, 404, request, env);
-        }
-
-        const keyRes = await fetchFn(
-          `${supabaseBase}/rest/v1/question_keys?question_id=eq.${encodeURIComponent(questionId)}&select=correct_answer,accepted_answers,explanation&limit=1`,
-          { method: 'GET', headers: authHeaders }
-        );
-        const keyRows = keyRes.ok
-          ? ((await keyRes.json()) as Array<{
-              correct_answer: unknown;
-              accepted_answers?: string[] | null;
-              explanation?: string | null;
-            }>)
-          : [];
-        const key = keyRows[0];
-        if (!key) {
-          return jsonResponse({ ok: false, error: 'مفتاح التصحيح غير متاح.' }, 404, request, env);
-        }
-
-        const payload = body.payload;
-        let isCorrect = false;
-        if (q.question_type === 'single_choice') {
-          isCorrect =
-            typeof payload.optionId === 'string' &&
-            payload.optionId.length > 0 &&
-            payload.optionId === key.correct_answer;
-        } else if (q.question_type === 'true_false') {
-          isCorrect = typeof payload.value === 'boolean' && payload.value === key.correct_answer;
-        } else if (q.question_type === 'fill_blank') {
-          const normInput = String(payload.text ?? '').trim().toLowerCase();
-          const accepted = [
-            ...(typeof key.correct_answer === 'string' ? [key.correct_answer] : []),
-            ...(Array.isArray(key.accepted_answers) ? key.accepted_answers : []),
-          ].map((s) => String(s).trim().toLowerCase());
-          isCorrect = normInput.length > 0 && accepted.includes(normInput);
-        } else if (q.question_type === 'multiple_choice') {
-          const got = Array.isArray(payload.optionIds)
-            ? [...new Set(payload.optionIds.map(String))].sort()
-            : [];
-          const exp = Array.isArray(key.correct_answer)
-            ? [...new Set(key.correct_answer.map(String))].sort()
-            : [];
-          isCorrect = got.length === exp.length && got.every((v, i) => v === exp[i]);
-        } else if (q.question_type === 'matching') {
-          const gotPairs = (payload.pairs ?? {}) as Record<string, string>;
-          const expPairs = (key.correct_answer ?? {}) as Record<string, string>;
-          const keys = Object.keys(expPairs);
-          isCorrect =
-            keys.length > 0 &&
-            keys.length === Object.keys(gotPairs).length &&
-            keys.every((k) => gotPairs[k] === expPairs[k]);
-        }
-
-        return jsonResponse(
-          {
-            ok: true,
-            feedback: {
-              isCorrect,
-              correctAnswer: key.correct_answer,
-              explanation: key.explanation ?? undefined,
-            },
-          },
-          200,
-          request,
-          env
-        );
+      const guestRoute = /^\/api\/public\/exams\/([^/]+)\/(check-answer|grade)$/.exec(pathname);
+      if (guestRoute && request.method === 'POST') {
+        return handleGuestExam(request, env, guestRoute[1], guestRoute[2] === 'grade', rateLimiter, fetchFn);
       }
 
       // 8. Step 3: Private R2 File Upload & Ownership-Checked Download
@@ -922,6 +725,20 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
 
       // NO general /api/send-email endpoint exists
       return jsonResponse({ ok: false, error: 'Not Found' }, 404, request, env);
+    },
+  };
+
+  return {
+    async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+      try {
+        return await routes.fetch(request, env);
+      } catch (error) {
+        if (error instanceof RequestError) {
+          const message = error.status === 413 ? 'حجم الطلب أكبر من المسموح.' : 'بيانات الطلب غير صالحة.';
+          return jsonResponse({ ok: false, code: 'INVALID_REQUEST', error: message }, error.status, request, env);
+        }
+        return jsonResponse({ ok: false, code: 'SERVICE_UNAVAILABLE', error: 'الخدمة غير متاحة مؤقتًا. حاول مرة أخرى.' }, 503, request, env);
+      }
     },
 
     async scheduled(

@@ -55,7 +55,7 @@ pnpm dev                     # يفتح http://localhost:5173 مع Proxy تلق�
 
 ### أوامر الاختبار والبناء
 ```bash
-pnpm test          # تشغيل جميع اختبارات الوحدة والأمان (وStaging إن وُجد .env.staging.test)
+pnpm test          # تشغيل اختبارات الوحدة المحلية فقط، مع استبعاد اختبار Staging
 pnpm test:staging  # تشغيل اختبارات SQL/RLS الحقيقية على بيئة Staging فقط
 pnpm build         # فحص TypeScript (بما فيه noUnusedLocals/Parameters) وبناء dist/
 ```
