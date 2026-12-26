@@ -152,7 +152,7 @@ export function buildCspHeader(env: Pick<WorkerEnv, 'APP_ORIGIN' | 'SUPABASE_URL
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     `img-src 'self' data: blob: ${AVATAR_ORIGIN} ${YOUTUBE_THUMB_ORIGIN}`,
-    'frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com',
+    'frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://drive.google.com',
     `connect-src ${connectSources}`,
     "object-src 'none'",
     "base-uri 'none'",

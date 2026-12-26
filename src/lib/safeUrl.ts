@@ -13,6 +13,7 @@ const YOUTUBE_ALLOWED_HOSTS = new Set([
 ]);
 
 const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{6,20}$/;
+const GDRIVE_FILE_ID_RE = /^[A-Za-z0-9_-]{10,80}$/;
 
 /** Allows ONLY `https://` URLs. Returns normalized URL string or null. */
 export function safeHttpsUrl(raw: string | undefined | null): string | null {
@@ -88,6 +89,41 @@ export function extractYouTubeVideoId(raw: string | undefined | null): string | 
 export function safeYouTubeEmbedUrl(raw: string | undefined | null): string | null {
   const videoId = extractYouTubeVideoId(raw);
   return videoId ? `https://www.youtube-nocookie.com/embed/${videoId}` : null;
+}
+
+/**
+ * Extracts a validated Google Drive file ID from `https://drive.google.com/file/d/<id>/...`
+ * or `https://drive.google.com/open?id=<id>` and normalizes it strictly to
+ * `https://drive.google.com/file/d/<id>/preview` for safe embedded video/PDF viewing.
+ */
+export function safeGoogleDriveEmbedUrl(raw: string | undefined | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'drive.google.com') {
+      return null;
+    }
+    let fileId: string | null = null;
+    const match = parsed.pathname.match(/^\/file\/d\/([^/]+)/);
+    if (match) {
+      fileId = match[1];
+    } else if (parsed.pathname === '/open' || parsed.pathname === '/uc') {
+      fileId = parsed.searchParams.get('id');
+    }
+    if (!fileId || !GDRIVE_FILE_ID_RE.test(fileId)) return null;
+    return `https://drive.google.com/file/d/${fileId}/preview`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Allows embedded video playback for strictly allowlisted YouTube or Google Drive URLs.
+ */
+export function safeVideoEmbedUrl(raw: string | undefined | null): string | null {
+  return safeYouTubeEmbedUrl(raw) ?? safeGoogleDriveEmbedUrl(raw);
 }
 
 /**

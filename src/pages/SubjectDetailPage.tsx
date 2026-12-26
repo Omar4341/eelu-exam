@@ -34,7 +34,7 @@ import {
   inlineImageUrl,
   safeHttpsUrl,
   safeMediaPreviewUrl,
-  safeYouTubeEmbedUrl,
+  safeVideoEmbedUrl,
   safeYouTubeThumbnailUrl,
 } from '../lib/safeUrl';
 import { extractServerFileId, fileService } from '../services/fileService';
@@ -60,7 +60,7 @@ export const SubjectDetailPage: React.FC = () => {
   const initialTab = (searchParams.get('type') as ResourceFilterTab) || 'all';
   const [tab, setTab] = useState<ResourceFilterTab>(initialTab);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [activeVideo, setActiveVideo] = useState<{ title: string; url: string } | null>(null);
+  const [activeVideo, setActiveVideo] = useState<{ title: string; url: string; externalUrl?: string } | null>(null);
   const [previewImage, setPreviewImage] = useState<{ title: string; url: string } | null>(null);
   const [openingResId, setOpeningResId] = useState<string | null>(null);
 
@@ -80,8 +80,19 @@ export const SubjectDetailPage: React.FC = () => {
 
       if (!targetUrl) return;
       if (res.resourceType === 'video') {
-        const safeEmbed = safeYouTubeEmbedUrl(targetUrl);
-        if (safeEmbed) setActiveVideo({ title: res.title, url: safeEmbed });
+        const safeEmbed = safeVideoEmbedUrl(targetUrl);
+        if (safeEmbed) {
+          setActiveVideo({
+            title: res.title,
+            url: safeEmbed,
+            externalUrl: safeHttpsUrl(targetUrl) ?? undefined,
+          });
+          return;
+        }
+        const safeFallback = safeHttpsUrl(targetUrl);
+        if (safeFallback) {
+          window.open(safeFallback, '_blank', 'noopener,noreferrer');
+        }
         return;
       }
       if (res.resourceType === 'image') {
@@ -1206,7 +1217,7 @@ export const SubjectDetailPage: React.FC = () => {
         </ModalLayer>
       )}
 
-      {/* Unlisted YouTube Video Modal */}
+      {/* Video Modal (YouTube & Google Drive) */}
       {activeVideo && (
         <ModalLayer
           onDismiss={() => setActiveVideo(null)}
@@ -1217,26 +1228,40 @@ export const SubjectDetailPage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-4xl overflow-hidden rounded-3xl bg-slate-900 shadow-2xl"
           >
-            <div className="flex shrink-0 items-center justify-between px-5 py-3.5 text-white">
+            <div className="flex shrink-0 items-center justify-between gap-2 px-5 py-3.5 text-white">
               <span className="flex min-w-0 items-center gap-2 text-sm font-bold">
                 <Sparkles className="h-4 w-4 shrink-0 text-[#FFE866]" />
                 <span className="truncate">{activeVideo.title}</span>
               </span>
-              <button
-                type="button"
-                onClick={() => setActiveVideo(null)}
-                className="touch-target rounded-lg bg-white/10 px-3.5 py-1.5 text-xs font-semibold hover:bg-white/20"
-              >
-                إغلاق
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {activeVideo.externalUrl && (
+                  <a
+                    href={activeVideo.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="touch-target inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20"
+                  >
+                    <span>فتح خارجي</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveVideo(null)}
+                  className="touch-target rounded-lg bg-white/10 px-3.5 py-1.5 text-xs font-semibold hover:bg-white/20"
+                >
+                  إغلاق
+                </button>
+              </div>
             </div>
             <div data-scroll-lock-allow className="modal-scroll aspect-video w-full bg-black">
               <iframe
                 src={activeVideo.url}
                 title={activeVideo.title}
                 className="h-full w-full"
-                sandbox="allow-scripts allow-same-origin allow-presentation"
+                sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                 referrerPolicy="strict-origin-when-cross-origin"
+                allow="autoplay; fullscreen"
                 allowFullScreen
               />
             </div>
