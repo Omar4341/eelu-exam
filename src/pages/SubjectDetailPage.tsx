@@ -56,7 +56,18 @@ export const SubjectDetailPage: React.FC = () => {
   const { folderId } = useParams<{ folderId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { currentUser, isGuest, folders, resources, exams, versions, attempts, getQuestionsForExam } = useApp();
+  const {
+    currentUser,
+    isGuest,
+    authLoading,
+    catalogLoading,
+    folders,
+    resources,
+    exams,
+    versions,
+    attempts,
+    getQuestionsForExam,
+  } = useApp();
 
   const initialTab = (searchParams.get('type') as ResourceFilterTab) || 'all';
   const [tab, setTab] = useState<ResourceFilterTab>(initialTab);
@@ -160,6 +171,39 @@ export const SubjectDetailPage: React.FC = () => {
     () => resources.filter((r) => r.folderId === folderId && !r.isArchived),
     [resources, folderId]
   );
+
+  if (!folder && (authLoading || catalogLoading)) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="mx-auto max-w-6xl space-y-6 px-4 pt-6 pb-12 sm:px-6"
+      >
+        <div className="app-card overflow-hidden rounded-3xl p-6 sm:p-8">
+          <div className="h-4 w-44 animate-pulse rounded-full bg-slate-200/80 dark:bg-slate-800" />
+          <div className="mt-4 h-8 w-64 animate-pulse rounded-2xl bg-slate-200/80 dark:bg-slate-800" />
+          <div className="mt-3 h-4 w-80 max-w-full animate-pulse rounded-full bg-slate-200/70 dark:bg-slate-800/80" />
+          <div className="mt-6 flex flex-wrap gap-2">
+            <div className="h-9 w-24 animate-pulse rounded-xl bg-slate-200/80 dark:bg-slate-800" />
+            <div className="h-9 w-24 animate-pulse rounded-xl bg-slate-200/80 dark:bg-slate-800" />
+            <div className="h-9 w-24 animate-pulse rounded-xl bg-slate-200/80 dark:bg-slate-800" />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="app-card overflow-hidden rounded-3xl">
+              <div className="h-44 w-full animate-pulse bg-slate-200/80 dark:bg-slate-800" />
+              <div className="space-y-3 p-5">
+                <div className="h-5 w-3/4 animate-pulse rounded-xl bg-slate-200/80 dark:bg-slate-800" />
+                <div className="h-4 w-1/2 animate-pulse rounded-full bg-slate-200/70 dark:bg-slate-800/80" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <span className="sr-only">جارٍ تحميل المادة…</span>
+      </div>
+    );
+  }
 
   if (!folder) {
     return (
