@@ -3,11 +3,9 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
-  Code2,
   Globe,
   GraduationCap,
   Lock,
-  Save,
   Sparkles,
 } from 'lucide-react';
 import { EtqanDrawnWordmark } from '../components/BassthalkArt';
@@ -246,46 +244,111 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 3. Concise 3-Pillar Feature Strip (Distinct from About Page's 4-Step Guide) */}
+      {/* 3. Bespoke Product-Native 3-Pillar Showcase (Real Mini UI Snapshots) */}
       <section className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200/85 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#0E1627]">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] dark:bg-sky-950/70 dark:text-sky-400">
-              <Save className="h-5 w-5" />
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+          {/* Pillar 1: Live Auto-Save Preview */}
+          <div className="group flex flex-col overflow-hidden rounded-[24px] border border-slate-200/90 bg-white shadow-[0_14px_34px_-22px_rgba(14,51,93,0.22)] transition duration-300 hover:-translate-y-1 hover:border-[#0080FF]/40 dark:border-slate-800 dark:bg-[#0D1526]">
+            <div className="relative overflow-hidden border-b border-slate-100 bg-gradient-to-bl from-[#EAF4FF] via-[#F4F9FF] to-white px-5 py-5 dark:border-slate-800/80 dark:from-[#0A254E]/75 dark:via-[#0D1C38] dark:to-[#0D1526]">
+              <div className="rounded-2xl border border-blue-200/80 bg-white/95 p-3.5 shadow-xs dark:border-sky-500/20 dark:bg-[#091224]/95">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold">
+                  <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    محفوظ تلقائياً
+                  </span>
+                  <span dir="ltr" className="font-mono text-slate-500 dark:text-slate-400">
+                    12 / 15
+                  </span>
+                </div>
+                <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                  <div className="h-full w-4/5 rounded-full bg-gradient-to-l from-[#0080FF] to-[#38BDF8]" />
+                </div>
+                <div className="mt-2 flex items-center justify-between text-[10px] font-bold text-slate-400 dark:text-slate-500">
+                  <span>السؤال ١٢ قيد المزامنة</span>
+                  <span dir="ltr" className="font-mono text-[#0080FF] dark:text-sky-400">
+                    SYNCED
+                  </span>
+                </div>
+              </div>
             </div>
-            <h3 className="mt-3.5 font-heading text-base font-black text-slate-900 dark:text-white">
-              حفظ تلقائي لحظي
-            </h3>
-            <p className="mt-1.5 text-xs leading-relaxed font-medium text-slate-600 dark:text-slate-300">
-              إجاباتك محفوظة باستمرار أثناء الحل؛ حتى لو النت فصل أو أغلقت الصفحة ترجع تكمل من نفس
-              السؤال.
-            </p>
+            <div className="flex flex-1 flex-col p-5">
+              <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                حفظ تلقائي لحظي
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed font-medium text-slate-600 dark:text-slate-300">
+                إجاباتك محفوظة باستمرار أثناء الحل؛ حتى لو النت فصل أو أغلقت الصفحة ترجع تكمل من
+                نفس السؤال بدون ما يضيع مجهودك.
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/85 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#0E1627]">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400">
-              <CheckCircle2 className="h-5 w-5" />
+          {/* Pillar 2: Instant Correction & Bilingual Explanation Preview */}
+          <div className="group flex flex-col overflow-hidden rounded-[24px] border border-slate-200/90 bg-white shadow-[0_14px_34px_-22px_rgba(14,51,93,0.22)] transition duration-300 hover:-translate-y-1 hover:border-emerald-400/50 dark:border-slate-800 dark:bg-[#0D1526]">
+            <div className="relative overflow-hidden border-b border-slate-100 bg-gradient-to-bl from-[#E7FAF2] via-[#F2FCF7] to-white px-5 py-5 dark:border-slate-800/80 dark:from-[#083028]/70 dark:via-[#0A2024] dark:to-[#0D1526]">
+              <div className="rounded-2xl border border-emerald-200/80 bg-white/95 p-3.5 shadow-xs dark:border-emerald-500/20 dark:bg-[#091224]/95">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    إجابة صحيحة
+                  </span>
+                  <span dir="ltr" className="font-mono text-[11px] font-black text-emerald-700 dark:text-emerald-400">
+                    +1.0 pt
+                  </span>
+                </div>
+                <p className="mt-2.5 text-[11px] leading-relaxed font-semibold text-slate-600 dark:text-slate-300">
+                  <span dir="ltr" className="font-mono font-bold text-[#0066CC] dark:text-sky-400">
+                    Polymorphism
+                  </span>{' '}
+                  يسمح لنفس الدالة بأكثر من سلوك حسب الكائن.
+                </p>
+              </div>
             </div>
-            <h3 className="mt-3.5 font-heading text-base font-black text-slate-900 dark:text-white">
-              تصحيح فوري وشرح مفصل
-            </h3>
-            <p className="mt-1.5 text-xs leading-relaxed font-medium text-slate-600 dark:text-slate-300">
-              اعرف نتيجتك وتفسير كل سؤال فوراً مع دعم الترجمة الذكية وتصحيح الأسئلة المقالية بالـ
-              AI.
-            </p>
+            <div className="flex flex-1 flex-col p-5">
+              <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                تصحيح فوري وشرح مفصل
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed font-medium text-slate-600 dark:text-slate-300">
+                اعرف نتيجتك وتفسير كل سؤال فوراً بالعربي مع المصطلحات الإنجليزية، ودعم الترجمة
+                وتصحيح المقالي بالذكاء الاصطناعي.
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/85 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#0E1627]">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
-              <Code2 className="h-5 w-5" />
+          {/* Pillar 3: Crisp Code & Math Preview */}
+          <div className="group flex flex-col overflow-hidden rounded-[24px] border border-slate-200/90 bg-white shadow-[0_14px_34px_-22px_rgba(14,51,93,0.22)] transition duration-300 hover:-translate-y-1 hover:border-indigo-400/50 dark:border-slate-800 dark:bg-[#0D1526]">
+            <div className="relative overflow-hidden border-b border-slate-100 bg-gradient-to-bl from-[#EEF0FF] via-[#F6F7FF] to-white px-5 py-5 dark:border-slate-800/80 dark:from-[#161B44]/80 dark:via-[#111734] dark:to-[#0D1526]">
+              <div
+                dir="ltr"
+                className="rounded-2xl border border-slate-800 bg-[#0B1324] p-3.5 text-left font-mono text-[11px] text-slate-200 shadow-xs"
+              >
+                <div className="mb-2 flex items-center justify-between text-[10px] text-slate-400">
+                  <span className="flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-rose-400/85" />
+                    <span className="h-2 w-2 rounded-full bg-amber-400/85" />
+                    <span className="h-2 w-2 rounded-full bg-emerald-400/85" />
+                  </span>
+                  <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-bold text-sky-300">
+                    SQL · Math
+                  </span>
+                </div>
+                <div className="truncate text-sky-300">
+                  SELECT <span className="text-amber-300">score</span> FROM{' '}
+                  <span className="text-emerald-300">attempts</span>;
+                </div>
+                <div className="mt-1 truncate text-indigo-300">
+                  T(n) = O(n log n) · ∑ xᵢ / n
+                </div>
+              </div>
             </div>
-            <h3 className="mt-3.5 font-heading text-base font-black text-slate-900 dark:text-white">
-              دعم الأكواد والمعادلات
-            </h3>
-            <p className="mt-1.5 text-xs leading-relaxed font-medium text-slate-600 dark:text-slate-300">
-              عرض واضح لأكواد البرمجة من اليسار لليمين ومعادلات الرياضيات عبر KaTeX على الموبايل
-              والديسكتوب.
-            </p>
+            <div className="flex flex-1 flex-col p-5">
+              <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                دعم الأكواد والمعادلات
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed font-medium text-slate-600 dark:text-slate-300">
+                عرض مرتب لأكواد البرمجة من اليسار لليمين ومعادلات الرياضيات بوضوح تام على الموبايل
+                والديسكتوب.
+              </p>
+            </div>
           </div>
         </div>
       </section>

@@ -10,7 +10,7 @@ import {
   SubjectPickerArt,
 } from '../components/BassthalkArt';
 import { useApp } from '../context/AppContext';
-import { TEAM_MEMBERS, TEAM_NAME } from '../data/teamData';
+import { TEAM_MEMBERS, TEAM_NAME, TEAM_PORTFOLIO_URL } from '../data/teamData';
 
 const LinkedInIcon: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => (
   <svg
@@ -232,6 +232,17 @@ export const AboutPage: React.FC = () => {
           <p className="mt-2 text-sm leading-relaxed font-medium text-slate-500 dark:text-slate-400">
             وراء منصة إتقان فريق شغوف بتبسيط المذاكرة وبناء تجربة امتحانات سريعة وموثوقة للطلاب.
           </p>
+          <div className="mt-4">
+            <a
+              href={TEAM_PORTFOLIO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="touch-target inline-flex items-center gap-2 rounded-full border border-[#0073E6]/30 bg-[#EAF4FF] px-5 py-2 text-xs font-extrabold text-[#0066CC] transition hover:-translate-y-0.5 hover:bg-[#0073E6] hover:text-white dark:border-sky-400/35 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500 dark:hover:text-slate-950"
+            >
+              <span>زيارة بورتفوليو {TEAM_NAME}</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
         </div>
 
         <div className="mt-9 grid grid-cols-2 gap-5 sm:gap-6 lg:grid-cols-4">

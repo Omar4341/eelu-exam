@@ -8,6 +8,7 @@ export interface TeamMember {
 }
 
 export const TEAM_NAME = 'Team Ao Nexus';
+export const TEAM_PORTFOLIO_URL = 'https://team-portfolio-sigma.vercel.app/';
 
 export const TEAM_MEMBERS: readonly TeamMember[] = [
   {

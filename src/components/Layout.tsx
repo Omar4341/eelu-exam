@@ -21,7 +21,7 @@ import { ModalLayer } from './ModalLayer';
 import { PlatformAnnouncementBar } from './PlatformAnnouncementBar';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/academicYears';
-import { TEAM_MEMBERS, TEAM_NAME } from '../data/teamData';
+import { TEAM_MEMBERS, TEAM_NAME, TEAM_PORTFOLIO_URL } from '../data/teamData';
 
 type LegalDocKey = 'privacy' | 'terms' | 'cookies';
 
@@ -965,34 +965,45 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
           {/* Quiet Team Ao Nexus Credit & Legal Bar */}
           <div className="mt-9 flex flex-col items-start justify-between gap-4 border-t border-[#b2d2ec]/90 pt-5 sm:flex-row sm:flex-wrap sm:items-center lg:pl-48 dark:border-slate-800/90">
-            <Link
-              to="/welcome#team-ao-nexus"
-              className="group inline-flex items-center gap-3 rounded-2xl px-1.5 py-1 transition hover:bg-white/45 dark:hover:bg-slate-800/50"
-            >
-              <span className="flex -space-x-2 space-x-reverse">
-                {TEAM_MEMBERS.map((member) => (
-                  <img
-                    key={member.id}
-                    src={member.smallAvatarUrl}
-                    width={28}
-                    height={28}
-                    decoding="async"
-                    alt={member.name}
-                    loading="lazy"
-                    className="h-7 w-7 rounded-full object-cover ring-2 ring-[#cde5f7] transition-transform duration-200 group-hover:scale-105 dark:ring-[#0D1526]"
-                  />
-                ))}
-              </span>
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                تم تطوير المنصة بواسطة{' '}
-                <span
-                  dir="ltr"
-                  className="inline-block font-brand text-sm font-black text-[#013399] transition group-hover:text-[#0080FF] dark:text-[#83E2FF] dark:group-hover:text-sky-300"
-                >
-                  {TEAM_NAME}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                to="/welcome#team-ao-nexus"
+                className="group inline-flex items-center gap-3 rounded-2xl px-1.5 py-1 transition hover:bg-white/45 dark:hover:bg-slate-800/50"
+              >
+                <span className="flex -space-x-2 space-x-reverse">
+                  {TEAM_MEMBERS.map((member) => (
+                    <img
+                      key={member.id}
+                      src={member.smallAvatarUrl}
+                      width={28}
+                      height={28}
+                      decoding="async"
+                      alt={member.name}
+                      loading="lazy"
+                      className="h-7 w-7 rounded-full object-cover ring-2 ring-[#cde5f7] transition-transform duration-200 group-hover:scale-105 dark:ring-[#0D1526]"
+                    />
+                  ))}
                 </span>
-              </span>
-            </Link>
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  تم تطوير المنصة بواسطة{' '}
+                  <span
+                    dir="ltr"
+                    className="inline-block font-brand text-sm font-black text-[#013399] transition group-hover:text-[#0080FF] dark:text-[#83E2FF] dark:group-hover:text-sky-300"
+                  >
+                    {TEAM_NAME}
+                  </span>
+                </span>
+              </Link>
+              <a
+                href={TEAM_PORTFOLIO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-full border border-[#013399]/20 bg-white/65 px-3 py-1 text-[11px] font-extrabold text-[#013399] transition hover:bg-[#013399] hover:text-white dark:border-sky-400/25 dark:bg-slate-800/80 dark:text-sky-300 dark:hover:bg-sky-500 dark:hover:text-slate-950"
+              >
+                <span>بورتفوليو الفريق</span>
+                <span aria-hidden="true">↗</span>
+              </a>
+            </div>
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-bold text-slate-600 dark:text-slate-400">
               <button
