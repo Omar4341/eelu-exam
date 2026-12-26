@@ -665,8 +665,10 @@ export const AdminPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:px-5 dark:border-slate-800 dark:bg-[#0D1526]">
         <div className="flex items-center gap-3.5">
           <img
-            src="/admin-mascot.png"
+            src="/admin-mascot.webp"
             alt="المدير"
+            width={56}
+            height={56}
             className="h-14 w-14 shrink-0 rounded-2xl border border-slate-200/80 object-cover shadow-sm dark:border-slate-700/80"
           />
           <div>

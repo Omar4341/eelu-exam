@@ -3,10 +3,8 @@
 منصة ويب عربية (RTL) للمذاكرة والامتحانات التفاعلية لطلاب الجامعة، مبنية بواسطة **Team Ao Nexus** على:
 **React 19 + Vite 6 + TypeScript + Tailwind CSS v4** مع **Supabase (Postgres + Auth + RLS + RPCs)**، **Cloudflare Workers + Static Assets + Private R2**، **Gmail SMTPS**، و**Google Gemini AI** على الخادم.
 
-> **أدلة المشروع:**
-> - خطة الإنتاج وحالة الخطوات: [`PLAN.md`](./PLAN.md)
+> **دليل الفريق:**
 > - دليل تشغيل المشروع للفريق (Team Ao Nexus): [`docs/TEAM_SETUP.md`](./docs/TEAM_SETUP.md)
-> - خطوات إعداد بيئة Staging (Auth / OAuth / SMTP / Turnstile): [`docs/STAGING_STEP1_SETUP.md`](./docs/STAGING_STEP1_SETUP.md)
 
 ---
 
@@ -14,7 +12,7 @@
 
 | الطبقة | التقنية |
 | --- | --- |
-| الواجهة الأمامية | React 19 + Vite 6 + TypeScript + Tailwind CSS v4 + KaTeX + GSAP + Lucide |
+| الواجهة الأمامية | React 19 + Vite 6 + TypeScript + Tailwind CSS v4 + KaTeX + Lucide |
 | قاعدة البيانات والدخول | Supabase (Postgres + RLS + RPCs + Google/Email Auth + Admin TOTP MFA `aal2`) |
 | الاستضافة والـ Backend API | Cloudflare Workers with Static Assets (`worker/src/*` + `dist/`) |
 | تخزين الملفات والصور | Cloudflare R2 (Bucket خاص خلف `/api/files/*` مع فحص magic bytes ومنع SVG/HTML) |
@@ -67,11 +65,9 @@ pnpm build         # فحص TypeScript (بما فيه noUnusedLocals/Parameters)
 
 ```text
 etqan/
-├── PLAN.md                      # خطة الإنتاج والأمان وحالة كل خطوة
 ├── wrangler.toml                # إعدادات Cloudflare Worker (staging & production + R2 + Cron)
 ├── docs/
-│   ├── TEAM_SETUP.md            # دليل إعداد الفريق والعمل على dev
-│   └── STAGING_STEP1_SETUP.md   # مرجع إعداد OAuth وSMTP وTurnstile وأول أدمن
+│   └── TEAM_SETUP.md            # دليل إعداد الفريق والعمل على dev
 ├── supabase/migrations/         # ملفات SQL مرتبة حسب الإصدار، وتشمل RLS وRPCs وSOC
 ├── worker/src/                  # Cloudflare Worker (Auth, R2 Files, Tickets Email, SOC, Gemini AI)
 ├── src/

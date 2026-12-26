@@ -26,7 +26,7 @@ directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 # Apply the Worker's response policy to HTML and SPA fallbacks. Hashed files stay on static assets.
-run_worker_first = ["/*", "!/assets/*", "!/team/*", "!/etqan-logo.png", "!/etqan-logo.webp", "!/etqan-logo-180.webp", "!/etqan-logo-96.webp", "!/admin-mascot.png", "!/admin-mascot.webp", "!/student-mascot.jpg", "!/student-mascot.webp", "!/theme-init.js", "!/robots.txt", "!/llms.txt"]
+run_worker_first = ["/*", "!/assets/*", "!/team/*", "!/etqan-logo.png", "!/etqan-logo.webp", "!/etqan-logo-180.webp", "!/etqan-logo-96.webp", "!/admin-mascot.webp", "!/student-mascot.webp", "!/theme-init.js", "!/robots.txt", "!/llms.txt"]
 
 [env.staging]
 name = "etqan-staging"
@@ -56,7 +56,7 @@ bucket_name = "etqan-prod-files"
 [env.production.vars]
 ENVIRONMENT = "production"
 APP_ORIGIN = "https://etqan.etqan-ao.workers.dev"
-SUPABASE_URL = "https://REPLACE_WITH_PROD_REF.supabase.co"
+SUPABASE_URL = "https://oesuylmsbmwwtdijcgrp.supabase.co"
 ALLOW_LOCALHOST = "false"
 TURNSTILE_REQUIRED = "true"
 

@@ -201,8 +201,10 @@ export const AccountPage: React.FC = () => {
           <div className="flex min-w-0 items-center gap-4">
             <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-[#0B172A] ring-2 ring-[#0080FF]/45 shadow-md dark:ring-sky-400/50">
               <img
-                src={isAdmin ? '/admin-mascot.png' : '/student-mascot.jpg'}
+                src={isAdmin ? '/admin-mascot.webp' : '/student-mascot.webp'}
                 alt={isAdmin ? 'صورة الأدمن' : 'صورة الطالب'}
+                width={64}
+                height={64}
                 className="h-full w-full object-cover"
               />
             </div>

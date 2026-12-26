@@ -13,9 +13,7 @@ const immutablePaths = [
   '/etqan-logo.webp',
   '/etqan-logo-180.webp',
   '/etqan-logo-96.webp',
-  '/admin-mascot.png',
   '/admin-mascot.webp',
-  '/student-mascot.jpg',
   '/student-mascot.webp',
 ];
 const monthPaths = ['/theme-init.js'];

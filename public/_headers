@@ -21,13 +21,7 @@
 /etqan-logo-96.webp
   Cache-Control: public, max-age=31536000, immutable
 
-/admin-mascot.png
-  Cache-Control: public, max-age=31536000, immutable
-
 /admin-mascot.webp
-  Cache-Control: public, max-age=31536000, immutable
-
-/student-mascot.jpg
   Cache-Control: public, max-age=31536000, immutable
 
 /student-mascot.webp

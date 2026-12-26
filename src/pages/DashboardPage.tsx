@@ -363,7 +363,11 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                   {/* Mascot Visual */}
                   <div className="relative z-10 my-5 flex justify-center">
                     <img
-                      src="/etqan-logo.png?v=2"
+                      src="/etqan-logo-180.webp"
+                      srcSet="/etqan-logo-180.webp 180w, /etqan-logo.webp 256w"
+                      sizes="144px"
+                      width={144}
+                      height={126}
                       alt="شعار منصة إتقان"
                       className="hero-float-a h-32 w-auto object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.35)] sm:h-36"
                     />

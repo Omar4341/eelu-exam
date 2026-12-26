@@ -92,8 +92,10 @@ export const AdminUserProfileModal: React.FC<{
           <div className="flex items-center gap-3.5">
             <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full bg-[#0B172A] ring-2 ring-[#0080FF]/40 shadow-md dark:ring-sky-400/45">
               <img
-                src={user.role === 'admin' ? '/admin-mascot.png' : '/student-mascot.jpg'}
+                src={user.role === 'admin' ? '/admin-mascot.webp' : '/student-mascot.webp'}
                 alt={user.role === 'admin' ? 'صورة الأدمن' : 'صورة الطالب'}
+                width={48}
+                height={48}
                 className="h-full w-full object-cover"
               />
             </div>
