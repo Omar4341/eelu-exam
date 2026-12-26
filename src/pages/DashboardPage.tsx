@@ -356,7 +356,7 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                     dir="ltr"
                     className="relative z-10 flex items-center justify-between rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 text-[11px] font-semibold text-blue-100/90"
                   >
-                    <span className="truncate">etqan.app</span>
+                    <span className="truncate">etqan.etqan-ao.workers.dev</span>
                     <span className="h-2 w-2 shrink-0 rounded-full bg-[#FACC15]" />
                   </div>
 
