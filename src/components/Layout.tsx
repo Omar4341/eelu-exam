@@ -441,7 +441,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               : 'border-[#b9d7ee]/70 bg-[#e6f3fc]/86 shadow-[0_4px_20px_-14px_rgba(14,51,93,0.09)] dark:border-slate-800/60 dark:bg-[#0B1324]/84'
           }`}
         >
-        <div className="mx-auto flex min-h-[74px] max-w-7xl items-center justify-between gap-1.5 px-2.5 py-2 sm:gap-3 sm:px-6 lg:px-8 xl:grid xl:grid-cols-[1fr_auto_1fr]">
+        <div className="mx-auto flex min-h-[74px] max-w-7xl items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6 lg:px-8 xl:grid xl:grid-cols-[1fr_auto_1fr]">
           {/* Right (RTL Start): Official Mascot Brand Lockup */}
           <div className="flex shrink-0 items-center gap-2 sm:gap-3 xl:justify-self-start">
             <Link to="/" className="transition-opacity hover:opacity-85">
@@ -677,7 +677,16 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     </div>
 
                     <div className="flex flex-col text-right leading-tight">
-                      <span className="max-w-[76px] truncate text-xs font-extrabold text-[#0E335D] sm:max-w-[132px] sm:text-[13px] dark:text-white">
+                      <span
+                        dir="auto"
+                        className="max-w-[78px] truncate text-[13px] font-extrabold text-[#0E335D] sm:hidden dark:text-white"
+                      >
+                        {currentUser.fullName.trim().split(/\s+/)[0]}
+                      </span>
+                      <span
+                        dir="auto"
+                        className="hidden max-w-[140px] truncate text-[13px] font-extrabold text-[#0E335D] sm:block dark:text-white"
+                      >
                         {currentUser.role === 'admin'
                           ? currentUser.fullName
                           : currentUser.fullName.split(' ').slice(0, 2).join(' ')}
