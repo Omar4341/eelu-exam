@@ -149,6 +149,7 @@ interface AppContextValue extends AttemptEngine, AdminCatalogActions {
   deleteFolder: (folderId: string) => void;
   updateFolderCover: (folderId: string, coverImageUrl: string | undefined) => void;
   addFolderResource: (res: Omit<FolderResource, 'id'>) => void;
+  updateFolderResourceThumbnail: (resourceId: string, thumbnailUrl: string | undefined) => void;
   archiveFolderResource: (resourceId: string) => void;
   updateExam: (examId: string, patch: Partial<Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>>) => void;
   deleteExam: (examId: string) => void;
@@ -1137,6 +1138,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
+  const updateFolderResourceThumbnail = useCallback(
+    (resourceId: string, thumbnailUrl: string | undefined) => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      const cleanThumb = thumbnailUrl?.trim() || undefined;
+      commitState((prev) => ({
+        ...prev,
+        resources: prev.resources.map((r) =>
+          r.id === resourceId ? { ...r, thumbnailUrl: cleanThumb } : r
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'RESOURCE_UPDATED',
+          'resource',
+          resourceId,
+          cleanThumb ? 'تحديث صورة غلاف مورد تعليمي' : 'إزالة صورة غلاف مورد تعليمي'
+        ),
+      }));
+      if (isSupabaseConfigured) {
+        void examService.updateFolderResourceThumbnailRemote(resourceId, cleanThumb ?? null);
+      }
+    },
+    [commitState]
+  );
+
   const archiveFolderResource = useCallback(
     (resourceId: string) => {
       if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
@@ -1969,6 +1994,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteFolder,
       updateFolderCover,
       addFolderResource,
+      updateFolderResourceThumbnail,
       archiveFolderResource,
       createExam,
       updateExam,
@@ -2031,6 +2057,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteFolder,
       updateFolderCover,
       addFolderResource,
+      updateFolderResourceThumbnail,
       archiveFolderResource,
       createExam,
       updateExam,

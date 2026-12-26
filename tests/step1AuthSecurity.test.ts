@@ -61,7 +61,7 @@ describe('Step 1 Security — Origin, CSP, No-Wildcard & Staging Guard Rules', (
 
     const csp = buildCspHeader(STAGING_ENV);
     expect(csp.split('; ').find(directive => directive.startsWith('img-src ')))
-      .toBe("img-src 'self' data: blob: https://lh3.googleusercontent.com");
+      .toBe("img-src 'self' data: blob: https://lh3.googleusercontent.com https://i.ytimg.com");
     expect(csp).toContain('https://stagingprojref.supabase.co');
     expect(csp).toContain('https://challenges.cloudflare.com');
     expect(csp).not.toContain('*.workers.dev');

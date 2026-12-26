@@ -46,7 +46,7 @@ import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/academicYears';
 import { getAttachmentObjectUrl, saveResourceFile } from '../lib/attachmentStore';
 import { isAllowedImageUpload } from '../lib/grading';
-import { safeHttpsUrl, safeMediaPreviewUrl } from '../lib/safeUrl';
+import { safeHttpsUrl, safeMediaPreviewUrl, safeYouTubeThumbnailUrl } from '../lib/safeUrl';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { fileService } from '../services/fileService';
 import type { Folder, FolderResource, ResourceType, UserRole } from '../types/domain';
@@ -67,6 +67,7 @@ export const AdminPage: React.FC = () => {
     deleteFolder,
     updateFolderCover,
     addFolderResource,
+    updateFolderResourceThumbnail,
     archiveFolderResource,
     createExam,
     updateExam,
@@ -113,6 +114,9 @@ export const AdminPage: React.FC = () => {
   const [resInputMode, setResInputMode] = useState<'file' | 'url'>('file');
   const [resFile, setResFile] = useState<File | null>(null);
   const [resFilePreview, setResFilePreview] = useState<string | null>(null);
+  const [resThumbUrl, setResThumbUrl] = useState('');
+  const [resThumbUploading, setResThumbUploading] = useState(false);
+  const [resThumbError, setResThumbError] = useState<string | null>(null);
   const [resError, setResError] = useState<string | null>(null);
   const [resUploading, setResUploading] = useState(false);
   const [coverNotice, setCoverNotice] = useState<string | null>(null);
@@ -378,8 +382,84 @@ export const AdminPage: React.FC = () => {
     setResInputMode('file');
     setResTitle('');
     setResUrl('');
+    setResThumbUrl('');
+    setResThumbError(null);
     setResError(null);
     setResourceModalOpen(true);
+  };
+
+  const handleResourceThumbUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setResThumbError(null);
+    const check = isAllowedImageUpload(file);
+    if (!check.ok) {
+      setResThumbError(check.reason ?? 'نوع الصورة غير مسموح (PNG / JPG / WebP فقط، يُمنع SVG).');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setResThumbError('الحد الأقصى لحجم صورة الغلاف 3 ميجابايت.');
+      return;
+    }
+    const targetFolderId = resFolderId || selectedFolderId || folders[0]?.id || '';
+    if (isSupabaseConfigured) {
+      setResThumbUploading(true);
+      const targetFolder = folders.find((f) => f.id === targetFolderId);
+      const uploaded = await fileService.uploadFile(file, {
+        purpose: 'folder_cover',
+        folderId: targetFolderId || undefined,
+        allowGuest: Boolean(targetFolder?.allowGuest),
+      });
+      setResThumbUploading(false);
+      if (!uploaded.ok || !uploaded.url) {
+        setResThumbError(uploaded.error ?? 'تعذر رفع صورة الغلاف إلى الخادم.');
+        return;
+      }
+      setResThumbUrl(uploaded.url);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setResThumbUrl(String(reader.result));
+    reader.readAsDataURL(file);
+  };
+
+  const handleExistingResourceThumbUpload = async (
+    resourceId: string,
+    folderId: string,
+    file: File | undefined
+  ) => {
+    if (!file) return;
+    const check = isAllowedImageUpload(file);
+    if (!check.ok) {
+      setCoverNotice(check.reason ?? 'نوع الصورة غير مسموح (PNG / JPG / WebP فقط، يُمنع SVG).');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setCoverNotice('الحد الأقصى لحجم صورة غلاف المورد 3 ميجابايت.');
+      return;
+    }
+    if (isSupabaseConfigured) {
+      const targetFolder = folders.find((f) => f.id === folderId);
+      const uploaded = await fileService.uploadFile(file, {
+        purpose: 'folder_cover',
+        folderId,
+        allowGuest: Boolean(targetFolder?.allowGuest),
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        setCoverNotice(uploaded.error ?? 'تعذر رفع صورة غلاف المورد.');
+        return;
+      }
+      updateFolderResourceThumbnail(resourceId, uploaded.url);
+      setCoverNotice('تم تحديث صورة غلاف المورد بنجاح.');
+      setTimeout(() => setCoverNotice(null), 3000);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      updateFolderResourceThumbnail(resourceId, String(reader.result));
+      setCoverNotice('تم تحديث صورة غلاف المورد بنجاح.');
+      setTimeout(() => setCoverNotice(null), 3000);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleResourceFilePick = (file: File | undefined) => {
@@ -459,6 +539,7 @@ export const AdminPage: React.FC = () => {
         resourceType: resType,
         title: resTitle.trim() || resFile.name.replace(/\.[^.]+$/, ''),
         url: fileUrl,
+        thumbnailUrl: resThumbUrl.trim() || undefined,
         fileId,
         fileName: resFile.name,
         durationOrSize: formatBytesLabel(resFile.size),
@@ -466,6 +547,8 @@ export const AdminPage: React.FC = () => {
       clearResourceFile();
       setResTitle('');
       setResUrl('');
+      setResThumbUrl('');
+      setResThumbError(null);
       setResourceModalOpen(false);
       return;
     }
@@ -479,9 +562,12 @@ export const AdminPage: React.FC = () => {
       resourceType: resType,
       title: resTitle.trim(),
       url: resType === 'video' ? normalizeYoutubeUrl(resUrl) : resUrl.trim(),
+      thumbnailUrl: resThumbUrl.trim() || undefined,
     });
     setResTitle('');
     setResUrl('');
+    setResThumbUrl('');
+    setResThumbError(null);
     setResourceModalOpen(false);
   };
 
@@ -1223,14 +1309,29 @@ export const AdminPage: React.FC = () => {
                     {visibleResources.map((res) => {
                       const meta = resMeta[res.resourceType];
                       const ResIcon = meta.icon;
+                      const previewSrc =
+                        res.thumbnailUrl ||
+                        (res.resourceType === 'video'
+                          ? safeYouTubeThumbnailUrl(res.url)
+                          : res.resourceType === 'image'
+                            ? res.url
+                            : null);
                       return (
                         <div
                           key={res.id}
                           className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/85 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-[#111B2E]"
                         >
                           <div className="flex min-w-0 items-center gap-3">
-                            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${meta.badgeCls}`}>
-                              <ResIcon className="h-4 w-4" />
+                            <div className={`relative flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl ${meta.badgeCls}`}>
+                              {previewSrc ? (
+                                <ProtectedImage
+                                  src={previewSrc}
+                                  alt={res.title}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <ResIcon className="h-4.5 w-4.5" />
+                              )}
                             </div>
                             <div className="min-w-0">
                               <div className="break-words font-heading text-sm font-bold text-slate-900 dark:text-white">
@@ -1241,11 +1342,39 @@ export const AdminPage: React.FC = () => {
                                   {meta.label}
                                 </span>
                                 {res.durationOrSize && <span>{res.durationOrSize}</span>}
+                                {res.thumbnailUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => updateFolderResourceThumbnail(res.id, undefined)}
+                                    className="cursor-pointer rounded-md bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-rose-100 hover:text-rose-700 dark:bg-slate-800 dark:text-slate-300"
+                                  >
+                                    إزالة الغلاف
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </div>
 
                           <div className="flex shrink-0 items-center gap-1.5">
+                            <label
+                              title={res.thumbnailUrl ? 'تغيير صورة الغلاف' : 'إضافة صورة غلاف للمورد'}
+                              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-500/50 dark:hover:bg-slate-800 dark:hover:text-sky-300"
+                            >
+                              <ImageIcon className="h-4 w-4" />
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                className="hidden"
+                                onChange={(e) => {
+                                  void handleExistingResourceThumbUpload(
+                                    res.id,
+                                    res.folderId,
+                                    e.target.files?.[0]
+                                  );
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
                             <button
                               type="button"
                               onClick={() => void handleOpenAdminResource(res)}
@@ -2297,12 +2426,100 @@ export const AdminPage: React.FC = () => {
                   />
                 )}
 
+                {/* Optional Custom Cover / Thumbnail (All resource types + auto YouTube thumbnail preview) */}
+                {(() => {
+                  const autoYtThumb =
+                    resType === 'video' && !resThumbUrl ? safeYouTubeThumbnailUrl(resUrl) : null;
+                  return (
+                    <div className="space-y-2 rounded-2xl border border-slate-200/85 bg-slate-50/75 p-3 dark:border-slate-800 dark:bg-[#111B2E]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                          صورة غلاف / مصغّرة للبطاقة (اختياري)
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#0080FF] transition hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:bg-slate-800">
+                            <ImageIcon className="h-3.5 w-3.5" />
+                            <span>
+                              {resThumbUploading
+                                ? 'جارٍ الرفع...'
+                                : resThumbUrl
+                                  ? 'تغيير الصورة'
+                                  : 'اختيار صورة'}
+                            </span>
+                            <input
+                              type="file"
+                              disabled={resThumbUploading}
+                              accept="image/png,image/jpeg,image/webp"
+                              className="hidden"
+                              onChange={(e) => {
+                                void handleResourceThumbUpload(e.target.files?.[0]);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                          {resThumbUrl && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResThumbUrl('');
+                                setResThumbError(null);
+                              }}
+                              className="cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300"
+                            >
+                              حذف
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {resThumbError && (
+                        <div className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                          {resThumbError}
+                        </div>
+                      )}
+
+                      {resThumbUrl ? (
+                        <div className="h-28 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
+                          <ProtectedImage
+                            src={resThumbUrl}
+                            alt="صورة غلاف المورد"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                      ) : autoYtThumb ? (
+                        <div className="space-y-1.5">
+                          <div className="relative h-28 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
+                            <img
+                              src={autoYtThumb}
+                              alt="صورة الفيديو من YouTube"
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute right-2 bottom-2 rounded-md bg-slate-950/75 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                              صورة YouTube تلقائية
+                            </span>
+                          </div>
+                          <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                            تُعرض صورة الفيديو من YouTube تلقائياً، ويمكنك اختيار صورة مخصصة بدلاً منها.
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] font-semibold text-slate-400">
+                          {resType === 'video'
+                            ? 'عند لصق رابط YouTube تُجلب صورة الفيديو تلقائياً، أو ارفع صورة غلاف مخصصة (PNG / JPG / WebP).'
+                            : 'اختياري: ارفع صورة غلاف جذابة لبطاقة الملف أو الرابط (PNG / JPG / WebP حتى 3 ميجابايت).'}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+
 </div>
               <div className="modal-actions flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     clearResourceFile();
+                    setResThumbUrl('');
                     setResourceModalOpen(false);
                   }}
                   className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
@@ -2311,7 +2528,7 @@ export const AdminPage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={resUploading}
+                  disabled={resUploading || resThumbUploading}
                   className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5] disabled:opacity-60"
                 >
                   {resUploading ? 'جاري الرفع...' : showFileUpload ? 'رفع وإضافة' : 'إضافة'}

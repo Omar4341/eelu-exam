@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProtectedImage } from '../src/components/ProtectedImage';
+import { safeYouTubeThumbnailUrl } from '../src/lib/safeUrl';
 import { ExamSessionPage } from '../src/pages/ExamSessionPage';
 import { ResultsPage } from '../src/pages/ResultsPage';
 
@@ -45,6 +46,14 @@ describe('Exam and result screen states', () => {
     const render = (src: string) => renderToStaticMarkup(createElement(ProtectedImage, { src, alt: 'صورة السؤال' }));
     expect(render('/team/example.jpg')).toContain('<img');
     expect(render('https://lh3.googleusercontent.com/avatar')).toContain('<img');
+    expect(render('https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg')).toContain('<img');
+    expect(safeYouTubeThumbnailUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    );
+    expect(safeYouTubeThumbnailUrl('https://youtu.be/dQw4w9WgXcQ')).toBe(
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    );
+    expect(safeYouTubeThumbnailUrl('https://evil.example/watch?v=dQw4w9WgXcQ')).toBeNull();
     const external = render('https://cdn.example.com/study.jpg');
     expect(external).not.toContain('<img');
     expect(external).toContain('href="https://cdn.example.com/study.jpg"');

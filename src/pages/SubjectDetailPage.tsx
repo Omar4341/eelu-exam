@@ -30,7 +30,13 @@ import { FolderCoverImage } from '../components/FolderCoverImage';
 import { ProtectedImage } from '../components/ProtectedImage';
 import { useApp } from '../context/AppContext';
 import { getAttachmentObjectUrl } from '../lib/attachmentStore';
-import { inlineImageUrl, safeHttpsUrl, safeMediaPreviewUrl, safeYouTubeEmbedUrl } from '../lib/safeUrl';
+import {
+  inlineImageUrl,
+  safeHttpsUrl,
+  safeMediaPreviewUrl,
+  safeYouTubeEmbedUrl,
+  safeYouTubeThumbnailUrl,
+} from '../lib/safeUrl';
 import { extractServerFileId, fileService } from '../services/fileService';
 import type { FolderResource } from '../types/domain';
 
@@ -937,6 +943,13 @@ export const SubjectDetailPage: React.FC = () => {
                         };
 
               const Icon = styleMeta.icon;
+              const previewThumbSrc =
+                res.thumbnailUrl ||
+                (res.resourceType === 'video'
+                  ? safeYouTubeThumbnailUrl(res.url)
+                  : res.resourceType === 'image' && (serverFileId || inlineImageUrl(res.url))
+                    ? res.url
+                    : null);
               const usesInteractiveButton =
                 res.resourceType === 'video' ||
                 Boolean(serverFileId) ||
@@ -949,9 +962,26 @@ export const SubjectDetailPage: React.FC = () => {
                   <div className="flex w-full flex-wrap items-center justify-between gap-4 p-4 sm:flex-nowrap">
                     <div className="flex min-w-0 flex-1 items-center gap-4">
                       <div
-                        className={`relative flex h-14 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br ${styleMeta.stage} text-white shadow-sm`}
+                        className={`relative flex h-14 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br ${styleMeta.stage} text-white shadow-sm`}
                       >
-                        {res.resourceType === 'video' ? (
+                        {previewThumbSrc ? (
+                          <>
+                            <ProtectedImage
+                              src={previewThumbSrc}
+                              alt={res.title}
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            />
+                            {res.resourceType === 'video' && (
+                              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/35">
+                                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-600/95 ring-1 ring-white/50">
+                                  <Play className="mr-[-1px] h-3.5 w-3.5 fill-white text-white" />
+                                </div>
+                              </div>
+                            )}
+                          </>
+                        ) : res.resourceType === 'video' ? (
                           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20 ring-1 ring-white/40">
                             <Play className="h-4 w-4 fill-white text-white" />
                           </div>
@@ -998,16 +1028,28 @@ export const SubjectDetailPage: React.FC = () => {
                   </div>
                 ) : (
                   <div className="flex h-full w-full flex-col">
-                    {/* Visual Prestige Stage Header */}
+                    {/* Visual Prestige Stage Header (Custom Cover / Auto YouTube Thumbnail / Gradient Fallback) */}
                     <div
-                      className={`relative flex h-40 w-full items-center justify-center overflow-hidden bg-gradient-to-br ${styleMeta.stage} text-white`}
+                      className={`relative flex h-44 w-full items-center justify-center overflow-hidden bg-gradient-to-br ${styleMeta.stage} text-white`}
                     >
-                      {res.resourceType === 'image' && (serverFileId || inlineImageUrl(res.url)) ? (
-                        <ProtectedImage
-                          src={res.url}
-                          alt={res.title}
-                          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                        />
+                      {previewThumbSrc ? (
+                        <>
+                          <ProtectedImage
+                            src={previewThumbSrc}
+                            alt={res.title}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                          />
+                          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/60 via-slate-950/15 to-slate-950/30" />
+                          {res.resourceType === 'video' && (
+                            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                              <div className="flex h-15 w-15 items-center justify-center rounded-full border-2 border-white/60 bg-rose-600/95 text-white shadow-[0_12px_30px_-4px_rgba(225,29,72,0.85)] transition duration-300 group-hover:scale-110">
+                                <Play className="mr-[-2px] h-6.5 w-6.5 fill-white" />
+                              </div>
+                            </div>
+                          )}
+                        </>
                       ) : (
                         <>
                           <div

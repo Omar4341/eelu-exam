@@ -31,6 +31,7 @@ export function safeHttpsUrl(raw: string | undefined | null): string | null {
 // Keep the image preview policy in sync with the Worker. External study
 // resources outside the list are still available as explicit HTTPS links.
 export const AVATAR_ORIGIN = 'https://lh3.googleusercontent.com';
+export const YOUTUBE_THUMB_ORIGIN = 'https://i.ytimg.com';
 
 export function inlineImageUrl(raw: string | undefined | null): string | null {
   const src = safeMediaPreviewUrl(raw);
@@ -39,17 +40,20 @@ export function inlineImageUrl(raw: string | undefined | null): string | null {
   try {
     const origin = globalThis.location?.origin ?? 'https://app.invalid';
     const url = new URL(src, origin);
-    return url.origin === origin || url.origin === AVATAR_ORIGIN ? src : null;
+    return url.origin === origin ||
+      url.origin === AVATAR_ORIGIN ||
+      url.origin === YOUTUBE_THUMB_ORIGIN
+      ? src
+      : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Validates a YouTube URL (watch, short, or embed) and normalizes it strictly
- * to `https://www.youtube-nocookie.com/embed/<id>`. Rejects all non-YouTube URLs.
+ * Extracts a validated YouTube video ID from official YouTube watch/short/embed URLs.
  */
-export function safeYouTubeEmbedUrl(raw: string | undefined | null): string | null {
+export function extractYouTubeVideoId(raw: string | undefined | null): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -71,10 +75,28 @@ export function safeYouTubeEmbedUrl(raw: string | undefined | null): string | nu
     }
 
     if (!videoId || !YOUTUBE_ID_RE.test(videoId)) return null;
-    return `https://www.youtube-nocookie.com/embed/${videoId}`;
+    return videoId;
   } catch {
     return null;
   }
+}
+
+/**
+ * Validates a YouTube URL (watch, short, or embed) and normalizes it strictly
+ * to `https://www.youtube-nocookie.com/embed/<id>`. Rejects all non-YouTube URLs.
+ */
+export function safeYouTubeEmbedUrl(raw: string | undefined | null): string | null {
+  const videoId = extractYouTubeVideoId(raw);
+  return videoId ? `https://www.youtube-nocookie.com/embed/${videoId}` : null;
+}
+
+/**
+ * Returns the official high-quality YouTube thumbnail URL (`https://i.ytimg.com/vi/<id>/hqdefault.jpg`)
+ * strictly for validated YouTube links. Returns null for any non-YouTube URL.
+ */
+export function safeYouTubeThumbnailUrl(raw: string | undefined | null): string | null {
+  const videoId = extractYouTubeVideoId(raw);
+  return videoId ? `${YOUTUBE_THUMB_ORIGIN}/vi/${videoId}/hqdefault.jpg` : null;
 }
 
 /**

@@ -51,6 +51,7 @@ function mapResource(row: Record<string, unknown>): FolderResource {
     resourceType: (row.resource_type as FolderResource['resourceType']) ?? 'link',
     title: String(row.title ?? ''),
     url,
+    thumbnailUrl: typeof row.thumbnail_url === 'string' ? row.thumbnail_url : undefined,
     fileId: extractServerFileId(url) ?? undefined,
     description: typeof row.description === 'string' ? row.description : undefined,
     durationOrSize: typeof row.duration_or_size === 'string' ? row.duration_or_size : undefined,
@@ -462,11 +463,24 @@ export const examService = {
       resource_type: res.resourceType,
       title: res.title,
       url: res.url,
+      thumbnail_url: res.thumbnailUrl ?? null,
       description: res.description ?? null,
       duration_or_size: res.durationOrSize ?? null,
       allow_guest: Boolean(res.allowGuest),
       is_archived: Boolean(res.isArchived),
     });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  },
+
+  async updateFolderResourceThumbnailRemote(
+    resourceId: string,
+    thumbnailUrl: string | null
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const { error } = await supabase
+      .from('folder_resources')
+      .update({ thumbnail_url: thumbnailUrl })
+      .eq('id', resourceId);
     return error ? { ok: false, error: error.message } : { ok: true };
   },
 

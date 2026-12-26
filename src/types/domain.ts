@@ -67,6 +67,8 @@ export interface FolderResource {
   resourceType: ResourceType;
   title: string;
   url: string;
+  /** Optional custom cover/thumbnail URL (private R2 `/api/files/...` or safe data URL) */
+  thumbnailUrl?: string;
   /** IndexedDB stored blob ID for directly uploaded PDF/image files */
   fileId?: string;
   fileName?: string;
