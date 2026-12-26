@@ -9,6 +9,16 @@ if (etqanFonts && etqanFonts.media !== 'all') {
   etqanFonts.media = 'all';
 }
 
+// Auto-recover once when a freshly deployed build invalidates an older lazy-loaded JS chunk hash
+window.addEventListener('vite:preloadError', (event) => {
+  const key = 'etqan_chunk_reload_v1';
+  if (!sessionStorage.getItem(key)) {
+    sessionStorage.setItem(key, '1');
+    event.preventDefault();
+    window.location.reload();
+  }
+});
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Component, Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AdminMfaGate } from './components/auth/AdminMfaGate';
 import { Layout } from './components/Layout';
@@ -151,15 +151,75 @@ const AppRoutes: React.FC = () => {
   );
 };
 
+const CHUNK_ERROR_RE =
+  /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|ChunkLoadError/i;
+
+class AppErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    if (CHUNK_ERROR_RE.test(error?.message ?? '')) {
+      const key = 'etqan_chunk_reload_v1';
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, '1');
+        window.location.reload();
+      }
+    }
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div dir="rtl" className="flex min-h-screen items-center justify-center px-4 py-12">
+          <div className="app-card max-w-md space-y-4 rounded-3xl p-7 text-center">
+            <h1 className="font-heading text-xl font-black text-slate-900 dark:text-white">
+              حدث تحديث أو خطأ غير متوقع في الصفحة
+            </h1>
+            <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">
+              غالباً تم نشر تحديث جديد للمنصة أثناء فتح الصفحة. اضغط إعادة التحميل لتحديث النسخة فوراً.
+            </p>
+            <p
+              dir="ltr"
+              className="rounded-xl bg-slate-100 px-3 py-2 font-mono text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+            >
+              {this.state.error.message || 'Unknown render error'}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                sessionStorage.removeItem('etqan_chunk_reload_v1');
+                window.location.reload();
+              }}
+              className="touch-target w-full cursor-pointer rounded-xl bg-[#0080FF] px-5 py-3 font-heading text-sm font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
+            >
+              إعادة تحميل الصفحة
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export const App: React.FC = () => {
   return (
-    <AppProvider>
-      <SiteEntrySplash />
-      <BrowserRouter>
-        <ScrollToTop />
-        <AppRoutes />
-      </BrowserRouter>
-    </AppProvider>
+    <AppErrorBoundary>
+      <AppProvider>
+        <SiteEntrySplash />
+        <BrowserRouter>
+          <ScrollToTop />
+          <AppRoutes />
+        </BrowserRouter>
+      </AppProvider>
+    </AppErrorBoundary>
   );
 };
 
