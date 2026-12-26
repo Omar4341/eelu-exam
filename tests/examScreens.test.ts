@@ -3,7 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProtectedImage } from '../src/components/ProtectedImage';
-import { safeYouTubeThumbnailUrl } from '../src/lib/safeUrl';
+import {
+  safeGoogleDriveThumbnailUrl,
+  safeVideoThumbnailUrl,
+  safeYouTubeThumbnailUrl,
+} from '../src/lib/safeUrl';
 import { ExamSessionPage } from '../src/pages/ExamSessionPage';
 import { ResultsPage } from '../src/pages/ResultsPage';
 
@@ -54,6 +58,13 @@ describe('Exam and result screen states', () => {
       'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
     );
     expect(safeYouTubeThumbnailUrl('https://evil.example/watch?v=dQw4w9WgXcQ')).toBeNull();
+    expect(
+      safeGoogleDriveThumbnailUrl('https://drive.google.com/file/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/view')
+    ).toBe('https://lh3.googleusercontent.com/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1=w480-rw');
+    expect(
+      safeVideoThumbnailUrl('https://drive.google.com/file/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/view')
+    ).toBe('https://lh3.googleusercontent.com/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1=w480-rw');
+    expect(safeGoogleDriveThumbnailUrl('https://evil.example/file/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/view')).toBeNull();
     const external = render('https://cdn.example.com/study.jpg');
     expect(external).not.toContain('<img');
     expect(external).toContain('href="https://cdn.example.com/study.jpg"');

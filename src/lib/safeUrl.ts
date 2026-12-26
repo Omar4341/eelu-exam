@@ -93,10 +93,9 @@ export function safeYouTubeEmbedUrl(raw: string | undefined | null): string | nu
 
 /**
  * Extracts a validated Google Drive file ID from `https://drive.google.com/file/d/<id>/...`
- * or `https://drive.google.com/open?id=<id>` and normalizes it strictly to
- * `https://drive.google.com/file/d/<id>/preview` for safe embedded video/PDF viewing.
+ * or `https://drive.google.com/open?id=<id>`.
  */
-export function safeGoogleDriveEmbedUrl(raw: string | undefined | null): string | null {
+export function extractGoogleDriveFileId(raw: string | undefined | null): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -113,10 +112,33 @@ export function safeGoogleDriveEmbedUrl(raw: string | undefined | null): string 
       fileId = parsed.searchParams.get('id');
     }
     if (!fileId || !GDRIVE_FILE_ID_RE.test(fileId)) return null;
-    return `https://drive.google.com/file/d/${fileId}/preview`;
+    return fileId;
   } catch {
     return null;
   }
+}
+
+/**
+ * Normalizes a validated Google Drive file link strictly to
+ * `https://drive.google.com/file/d/<id>/preview` for safe embedded video/PDF viewing.
+ */
+export function safeGoogleDriveEmbedUrl(raw: string | undefined | null): string | null {
+  const fileId = extractGoogleDriveFileId(raw);
+  return fileId ? `https://drive.google.com/file/d/${fileId}/preview` : null;
+}
+
+/**
+ * Returns a lightweight WebP thumbnail URL from Google's CDN (`lh3.googleusercontent.com`,
+ * already allowlisted in CSP `img-src`) for validated Google Drive video/PDF/image links.
+ */
+export function safeGoogleDriveThumbnailUrl(
+  raw: string | undefined | null,
+  width = 480
+): string | null {
+  const fileId = extractGoogleDriveFileId(raw);
+  if (!fileId) return null;
+  const safeWidth = Math.max(160, Math.min(1600, Math.round(width)));
+  return `${AVATAR_ORIGIN}/d/${fileId}=w${safeWidth}-rw`;
 }
 
 /**
@@ -133,6 +155,13 @@ export function safeVideoEmbedUrl(raw: string | undefined | null): string | null
 export function safeYouTubeThumbnailUrl(raw: string | undefined | null): string | null {
   const videoId = extractYouTubeVideoId(raw);
   return videoId ? `${YOUTUBE_THUMB_ORIGIN}/vi/${videoId}/hqdefault.jpg` : null;
+}
+
+/**
+ * Returns a lightweight thumbnail URL for validated YouTube or Google Drive video links.
+ */
+export function safeVideoThumbnailUrl(raw: string | undefined | null): string | null {
+  return safeYouTubeThumbnailUrl(raw) ?? safeGoogleDriveThumbnailUrl(raw, 480);
 }
 
 /**

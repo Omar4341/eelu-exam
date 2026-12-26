@@ -32,10 +32,11 @@ import { useApp } from '../context/AppContext';
 import { getAttachmentObjectUrl } from '../lib/attachmentStore';
 import {
   inlineImageUrl,
+  safeGoogleDriveThumbnailUrl,
   safeHttpsUrl,
   safeMediaPreviewUrl,
   safeVideoEmbedUrl,
-  safeYouTubeThumbnailUrl,
+  safeVideoThumbnailUrl,
 } from '../lib/safeUrl';
 import { extractServerFileId, fileService } from '../services/fileService';
 import type { FolderResource } from '../types/domain';
@@ -63,6 +64,16 @@ export const SubjectDetailPage: React.FC = () => {
   const [activeVideo, setActiveVideo] = useState<{ title: string; url: string; externalUrl?: string } | null>(null);
   const [previewImage, setPreviewImage] = useState<{ title: string; url: string } | null>(null);
   const [openingResId, setOpeningResId] = useState<string | null>(null);
+  const [failedThumbIds, setFailedThumbIds] = useState<Set<string>>(() => new Set());
+
+  const markThumbFailed = (id: string) => {
+    setFailedThumbIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  };
 
   const handleOpenResource = async (res: FolderResource) => {
     setOpeningResId(res.id);
@@ -96,7 +107,10 @@ export const SubjectDetailPage: React.FC = () => {
         return;
       }
       if (res.resourceType === 'image') {
-        const safeImg = serverFileId || res.fileId ? safeMediaPreviewUrl(targetUrl) : inlineImageUrl(targetUrl);
+        const safeImg =
+          serverFileId || res.fileId
+            ? safeMediaPreviewUrl(targetUrl)
+            : safeGoogleDriveThumbnailUrl(targetUrl, 1600) ?? inlineImageUrl(targetUrl);
         if (safeImg) setPreviewImage({ title: res.title, url: safeImg });
         return;
       }
@@ -954,18 +968,23 @@ export const SubjectDetailPage: React.FC = () => {
                         };
 
               const Icon = styleMeta.icon;
-              const previewThumbSrc =
-                res.thumbnailUrl ||
-                (res.resourceType === 'video'
-                  ? safeYouTubeThumbnailUrl(res.url)
-                  : res.resourceType === 'image' && (serverFileId || inlineImageUrl(res.url))
-                    ? res.url
-                    : null);
+              const autoThumbSrc =
+                res.resourceType === 'video'
+                  ? safeVideoThumbnailUrl(res.url)
+                  : res.resourceType === 'pdf'
+                    ? safeGoogleDriveThumbnailUrl(res.url, 480)
+                    : res.resourceType === 'image'
+                      ? safeGoogleDriveThumbnailUrl(res.url, 480) ??
+                        (serverFileId || inlineImageUrl(res.url) ? res.url : null)
+                      : null;
+              const rawThumbSrc = res.thumbnailUrl || autoThumbSrc;
+              const previewThumbSrc = rawThumbSrc && !failedThumbIds.has(res.id) ? rawThumbSrc : null;
               const usesInteractiveButton =
                 res.resourceType === 'video' ||
                 Boolean(serverFileId) ||
                 Boolean(res.fileId) ||
-                (res.resourceType === 'image' && Boolean(inlineImageUrl(res.url)));
+                (res.resourceType === 'image' &&
+                  Boolean(safeGoogleDriveThumbnailUrl(res.url, 1600) || inlineImageUrl(res.url)));
               const safeExternalHref = usesInteractiveButton ? null : safeHttpsUrl(res.url);
 
               const cardInner =
@@ -982,6 +1001,8 @@ export const SubjectDetailPage: React.FC = () => {
                               alt={res.title}
                               loading="lazy"
                               decoding="async"
+                              referrerPolicy="no-referrer"
+                              onError={() => markThumbFailed(res.id)}
                               className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                             />
                             {res.resourceType === 'video' && (
