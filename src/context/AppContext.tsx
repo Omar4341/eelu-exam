@@ -93,7 +93,7 @@ interface AppContextValue extends AttemptEngine, AdminCatalogActions {
   darkMode: boolean;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
-  toggleDarkMode: () => void;
+  toggleDarkMode: (explicitDark?: boolean) => void;
   users: UserProfile[];
   folders: Folder[];
   resources: FolderResource[];
@@ -1911,12 +1911,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   }, [commitState]);
 
-  const toggleDarkMode = useCallback(() => {
+  const toggleDarkMode = useCallback((explicitDark?: boolean) => {
     commitState((p) => {
-      const nextDark = !p.darkMode;
+      const nextDark = typeof explicitDark === 'boolean' ? explicitDark : !p.darkMode;
       const root = document.documentElement;
       root.classList.toggle('dark', nextDark);
       root.style.colorScheme = nextDark ? 'dark' : 'light';
+      if (p.darkMode === nextDark) return p;
       return { ...p, darkMode: nextDark };
     });
   }, [commitState]);

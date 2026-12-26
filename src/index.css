@@ -406,13 +406,34 @@
   animation: brandCircleDraw 850ms cubic-bezier(0.22, 1, 0.36, 1) 520ms forwards;
 }
 
-/* Instant zero-jank theme switch (disables transitions only during the single repaint frame) */
-html.theme-instant,
-html.theme-instant *,
-html.theme-instant *::before,
-html.theme-instant *::after {
+/* Lightweight GPU Circular Wave Theme Transition (View Transitions API + Fast Fallback) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+  will-change: clip-path;
+}
+
+/* Pause inner DOM transitions & ambient backdrop during the 360ms wave capture for locked 60fps */
+html.theme-wave-active *,
+html.theme-wave-active *::before,
+html.theme-wave-active *::after {
   transition: none !important;
   animation-play-state: paused !important;
+}
+
+/* Lightweight fallback for browsers without View Transitions API (only body & cards, never *) */
+html.theme-switching body,
+html.theme-switching .app-card {
+  transition: background-color 200ms ease-out, border-color 200ms ease-out, color 180ms ease-out !important;
 }
 
 /* Login Keyhole Balloon Illustration Motion */

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -62,9 +62,7 @@ const ThemePillToggle: React.FC<{
       {/* Sun Icon */}
       <svg
         viewBox="0 0 24 24"
-        className={`h-4 w-4 transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] ${
-          !darkMode ? 'scale-75 opacity-0' : 'scale-100 text-slate-400 opacity-85'
-        }`}
+        className="h-4 w-4 scale-75 opacity-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-100 dark:text-slate-400 dark:opacity-85"
         fill="none"
         aria-hidden="true"
       >
@@ -80,9 +78,7 @@ const ThemePillToggle: React.FC<{
       {/* Crescent Moon + 4-Point Sparkle Star */}
       <svg
         viewBox="0 0 24 24"
-        className={`h-4 w-4 transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] ${
-          darkMode ? 'scale-75 opacity-0' : 'scale-100 text-sky-700/65 opacity-90'
-        }`}
+        className="h-4 w-4 scale-100 text-sky-700/65 opacity-90 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-75 dark:opacity-0"
         fill="none"
         aria-hidden="true"
       >
@@ -99,16 +95,12 @@ const ThemePillToggle: React.FC<{
 
     {/* Larger Sliding Circular Thumb with Crossfading & Rotating Sun/Moon */}
     <span
-      className={`pointer-events-none absolute top-1 left-1 flex h-7 w-7 items-center justify-center rounded-full bg-white shadow-[0_4px_12px_rgba(14,51,93,0.22)] transition-transform duration-500 ease-[cubic-bezier(0.34,1.28,0.64,1)] sm:h-8 sm:w-8 dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
-        darkMode ? 'translate-x-[30px] sm:translate-x-[36px]' : 'translate-x-0'
-      }`}
+      className="pointer-events-none absolute top-1 left-1 flex h-7 w-7 translate-x-0 items-center justify-center rounded-full bg-white shadow-[0_4px_12px_rgba(14,51,93,0.22)] transition-transform duration-350 ease-[cubic-bezier(0.34,1.28,0.64,1)] sm:h-8 sm:w-8 dark:translate-x-[30px] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] sm:dark:translate-x-[36px]"
     >
       {/* Moon inside thumb */}
       <svg
         viewBox="0 0 24 24"
-        className={`absolute h-4 w-4 text-[#0E335D] transition-all duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] ${
-          darkMode ? 'scale-100 rotate-0 opacity-100' : 'scale-50 -rotate-90 opacity-0'
-        }`}
+        className="absolute h-4 w-4 scale-50 -rotate-90 text-[#0E335D] opacity-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-100 dark:rotate-0 dark:opacity-100"
         fill="none"
         aria-hidden="true"
       >
@@ -125,9 +117,7 @@ const ThemePillToggle: React.FC<{
       {/* Sun inside thumb */}
       <svg
         viewBox="0 0 24 24"
-        className={`absolute h-4 w-4 text-[#F59E0B] transition-all duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] ${
-          darkMode ? 'scale-50 rotate-90 opacity-0' : 'scale-100 rotate-0 opacity-100'
-        }`}
+        className="absolute h-4 w-4 scale-100 rotate-0 text-[#F59E0B] opacity-100 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-50 dark:rotate-90 dark:opacity-0"
         fill="none"
         aria-hidden="true"
       >
@@ -278,16 +268,59 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         { to: '/welcome', label: 'عن المنصة', icon: Sparkles },
       ];
 
-  const handleThemeToggle = () => {
+  const handleThemeToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
     const root = document.documentElement;
-    // Disable CSS transitions for a single paint frame so Dark <-> Light flips instantaneously with zero stutter
-    root.classList.add('theme-instant');
-    toggleDarkMode();
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        root.classList.remove('theme-instant');
-      });
+    const nextDark = !root.classList.contains('dark');
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> };
+    };
+
+    if (prefersReduced || typeof doc.startViewTransition !== 'function') {
+      root.classList.add('theme-switching');
+      root.classList.toggle('dark', nextDark);
+      root.style.colorScheme = nextDark ? 'dark' : 'light';
+      startTransition(() => toggleDarkMode(nextDark));
+      window.setTimeout(() => root.classList.remove('theme-switching'), 220);
+      return;
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = Math.round(rect.left + rect.width / 2);
+    const y = Math.round(rect.top + rect.height / 2);
+    const maxRadius = Math.ceil(
+      Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y))
+    );
+
+    // Pause inner transitions & ambient backdrop during the GPU circular wave capture so it runs at smooth 60fps
+    // WITHOUT calling flushSync() on the entire React tree!
+    root.classList.add('theme-wave-active');
+    const transition = doc.startViewTransition(() => {
+      root.classList.toggle('dark', nextDark);
+      root.style.colorScheme = nextDark ? 'dark' : 'light';
     });
+
+    void transition.ready
+      .then(() => {
+        root.animate(
+          {
+            clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${maxRadius}px at ${x}px ${y}px)`],
+          },
+          {
+            duration: 360,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          }
+        );
+      })
+      .catch(() => undefined);
+
+    void transition.finished
+      .catch(() => undefined)
+      .finally(() => {
+        root.classList.remove('theme-wave-active');
+        startTransition(() => toggleDarkMode(root.classList.contains('dark')));
+      });
   };
 
   const hasActiveAnnouncement =
