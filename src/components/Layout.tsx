@@ -13,13 +13,49 @@ import {
   ShieldCheck,
   Sparkles,
   User,
+  X,
 } from 'lucide-react';
 import { AcademicBackdrop } from './AcademicBackdrop';
 import { EtqanMascotLogo } from './BassthalkArt';
+import { ModalLayer } from './ModalLayer';
 import { PlatformAnnouncementBar } from './PlatformAnnouncementBar';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/academicYears';
 import { TEAM_MEMBERS, TEAM_NAME } from '../data/teamData';
+
+type LegalDocKey = 'privacy' | 'terms' | 'cookies';
+
+const LEGAL_DOCS: Record<LegalDocKey, { title: string; updated: string; points: string[] }> = {
+  privacy: {
+    title: 'سياسة الخصوصية',
+    updated: 'آخر تحديث: 2026',
+    points: [
+      'نجمع فقط البيانات اللازمة لتشغيل حسابك الدراسي: الاسم، البريد الإلكتروني، الفرقة الدراسية، وسجل محاولات الامتحانات والدرجات.',
+      'جميع بياناتك محمية بسياسات عزل صارمة على مستوى قاعدة البيانات (RLS) ولا يمكن لأي طالب آخر الاطلاع على درجاتك أو إجاباتك أو تذاكر الدعم الخاصة بك.',
+      'لا نبيع بياناتك لأي طرف ثالث ولا نعرض أي إعلانات تجارية داخل المنصة.',
+      'تُستخدم الصور أو المرفقات التي ترفعها فقط داخل سياق الإجابة المقالية أو تذكرة الدعم، وتُخزَّن في مساحة تخزين خاصة ومحمية.',
+    ],
+  },
+  terms: {
+    title: 'شروط الاستخدام',
+    updated: 'آخر تحديث: 2026',
+    points: [
+      'المنصة مخصصة لمساعدة الطلاب في المذاكرة والتدريب على الامتحانات والكويزات بشكل منظم وعادل.',
+      'يُمنع مشاركة الحساب بين أكثر من شخص أثناء الامتحان أو محاولة التلاعب بالإجابات أو تجاوز صلاحيات النظام.',
+      'تحتفظ إدارة المنصة بحق إيقاف أو حظر أي حساب يثبت إساءة استخدامه أو محاولته الإضرار باستقرار المنصة.',
+      'يُسمح للطالب بتصحيح فرقته الدراسية تلقائياً لمرة واحدة في حال الاختيار بالخطأ، وبعدها يتم التعديل عبر تذكرة دعم ومراجعة الأدمن.',
+    ],
+  },
+  cookies: {
+    title: 'سياسة ملفات تعريف الارتباط',
+    updated: 'آخر تحديث: 2026',
+    points: [
+      'نستخدم تخزين المتصفح الأساسي فقط للحفاظ على جلسة تسجيل الدخول، تفضيل الوضع الليلي/النهاري، وحفظ مسودة إجاباتك مؤقتاً لحمايتها من انقطاع الإنترنت.',
+      'تستخدم المنصة خدمة Cloudflare Turnstile للتحقق الأمني وحماية صفحات الدخول من الروبوتات والهجمات الآلية.',
+      'لا نستخدم أي ملفات تعريف تتبّع إعلانية أو تسويقية.',
+    ],
+  },
+};
 
 const UserCircleAvatar: React.FC<{
   role: 'student' | 'admin';
@@ -152,6 +188,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const navigate = useNavigate();
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<LegalDocKey | null>(null);
   const [isScrolled, setIsScrolled] = useState(false);
   const [dismissedAt, setDismissedAt] = useState<string | null>(null);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
@@ -383,7 +420,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col pb-20 lg:pb-0">
+    <div className="relative flex min-h-screen flex-col">
       {/* Subtle Animated Academic Knowledge Background */}
       <AcademicBackdrop />
 
@@ -823,7 +860,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </main>
 
       {/* Clean Footer */}
-      <footer className="relative z-10 mt-16 border-t border-[#b2d2ec] bg-[#cde5f7] px-6 pt-12 pb-24 md:px-14 lg:pb-12 dark:border-slate-800 dark:bg-[#0D1526]">
+      <footer className="relative z-10 mt-16 border-t border-[#b2d2ec] bg-[#cde5f7] px-6 pt-12 pb-[132px] md:px-14 lg:pb-12 dark:border-slate-800 dark:bg-[#0D1526]">
         <div className="mx-auto max-w-6xl">
           <div className="flex flex-col items-start justify-between gap-10 md:flex-row md:items-center">
             <div className="space-y-4 md:w-1/2">
@@ -897,19 +934,28 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
               <div className="col-span-2 space-y-2.5 text-sm sm:col-span-1">
                 <div className="font-heading font-extrabold text-[#013399] dark:text-[#83E2FF]">
-                  مميزات الامتحان
+                  مميزات المنصة
                 </div>
-                <div className="flex flex-col space-y-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
-                  <span>• حفظ لحظي حتى مع انقطاع النت</span>
-                  <span>• معادلات KaTeX وكود برمجي LTR</span>
-                  <span>• تصحيح فوري ومراجعة بشرح كل سؤال</span>
-                </div>
+                <ul className="space-y-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <li className="flex items-start gap-2 leading-relaxed">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0080FF] dark:bg-sky-400" />
+                    <span>حفظ تلقائي لإجاباتك حتى عند انقطاع الإنترنت</span>
+                  </li>
+                  <li className="flex items-start gap-2 leading-relaxed">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0080FF] dark:bg-sky-400" />
+                    <span>تصحيح فوري وشرح واضح لكل سؤال</span>
+                  </li>
+                  <li className="flex items-start gap-2 leading-relaxed">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0080FF] dark:bg-sky-400" />
+                    <span>محاضرات وملخصات منظمة حسب فرقتك</span>
+                  </li>
+                </ul>
               </div>
             </div>
           </div>
 
-          {/* Quiet Team Ao Nexus Credit Bar — RTL-start aligned with left clearance so floating support button never overlaps */}
-          <div className="mt-9 flex flex-wrap items-center justify-between gap-4 border-t border-[#b2d2ec]/90 pt-5 md:pl-48 dark:border-slate-800/90">
+          {/* Quiet Team Ao Nexus Credit & Legal Bar */}
+          <div className="mt-9 flex flex-col items-start justify-between gap-4 border-t border-[#b2d2ec]/90 pt-5 sm:flex-row sm:flex-wrap sm:items-center lg:pl-48 dark:border-slate-800/90">
             <Link
               to="/welcome#team-ao-nexus"
               className="group inline-flex items-center gap-3 rounded-2xl px-1.5 py-1 transition hover:bg-white/45 dark:hover:bg-slate-800/50"
@@ -938,9 +984,86 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 </span>
               </span>
             </Link>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-bold text-slate-600 dark:text-slate-400">
+              <button
+                type="button"
+                onClick={() => setLegalDoc('privacy')}
+                className="cursor-pointer transition hover:text-[#005CC8] dark:hover:text-sky-300"
+              >
+                سياسة الخصوصية
+              </button>
+              <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">·</span>
+              <button
+                type="button"
+                onClick={() => setLegalDoc('terms')}
+                className="cursor-pointer transition hover:text-[#005CC8] dark:hover:text-sky-300"
+              >
+                شروط الاستخدام
+              </button>
+              <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">·</span>
+              <button
+                type="button"
+                onClick={() => setLegalDoc('cookies')}
+                className="cursor-pointer transition hover:text-[#005CC8] dark:hover:text-sky-300"
+              >
+                ملفات تعريف الارتباط
+              </button>
+            </div>
           </div>
         </div>
       </footer>
+
+      {/* Compact Legal Policy Modal */}
+      {legalDoc && (
+        <ModalLayer
+          onDismiss={() => setLegalDoc(null)}
+          onClick={() => setLegalDoc(null)}
+          className="z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+        >
+          <div
+            dir="rtl"
+            onClick={(e) => e.stopPropagation()}
+            className="app-card w-full max-w-lg overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#0D1526]"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+              <div>
+                <h2 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                  {LEGAL_DOCS[legalDoc].title}
+                </h2>
+                <p className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  منصة إتقان (ETQAN) — {LEGAL_DOCS[legalDoc].updated}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLegalDoc(null)}
+                aria-label="إغلاق"
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <ul className="space-y-3 p-5 text-sm leading-relaxed font-medium text-slate-700 dark:text-slate-200">
+              {LEGAL_DOCS[legalDoc].points.map((point, idx) => (
+                <li key={idx} className="flex items-start gap-2.5">
+                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0080FF] dark:bg-sky-400" />
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-end border-t border-slate-100 px-5 py-3 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setLegalDoc(null)}
+                className="cursor-pointer rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+              >
+                حسناً، فهمت
+              </button>
+            </div>
+          </div>
+        </ModalLayer>
+      )}
 
       {/* Floating Support Pill Button (Hidden on /tickets and for Admin) */}
       {!isTicketsScreen && currentUser?.role !== 'admin' && (
