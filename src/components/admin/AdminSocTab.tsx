@@ -44,6 +44,7 @@ import {
   type SocRuleKey,
   type SocSeverity,
 } from '../../types/soc';
+import { ModalLayer } from '../ModalLayer';
 import { SocAlertDrawer } from './soc/SocAlertDrawer';
 import { SocAddBanModal, SocUnbanConfirmModal } from './soc/SocBanModals';
 import { SocEventsChart } from './soc/SocEventsChart';
@@ -1122,17 +1123,18 @@ export const AdminSocTab: React.FC = () => {
         onConfirm={handleRevokeBan}
       />
 
-      {clearModalOpen && (
-        <div
+      {clearModalOpen && typeof document !== 'undefined' && (
+        <ModalLayer
           dir="rtl"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+          onDismiss={() => !clearingSoc && setClearModalOpen(false)}
+          className="z-50 flex items-center justify-center bg-slate-950/55 p-3 sm:p-4 backdrop-blur-xs"
           onClick={() => !clearingSoc && setClearModalOpen(false)}
         >
           <div
             className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-[#131C2E]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start gap-3">
+            <div className="flex shrink-0 items-start gap-3">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300">
                 <Trash2 className="h-5 w-5" />
               </div>
@@ -1146,72 +1148,74 @@ export const AdminSocTab: React.FC = () => {
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-center dark:border-slate-700/80 dark:bg-slate-900/60">
-              <div>
-                <div className="font-heading text-lg font-black text-slate-900 dark:text-white">
-                  {stats.total_events}
+            <div data-scroll-lock-allow className="modal-scroll py-4">
+              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-center dark:border-slate-700/80 dark:bg-slate-900/60">
+                <div>
+                  <div className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                    {stats.total_events}
+                  </div>
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">الأحداث</div>
                 </div>
-                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">الأحداث</div>
-              </div>
-              <div>
-                <div className="font-heading text-lg font-black text-slate-900 dark:text-white">
-                  {alerts.length}
+                <div>
+                  <div className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                    {alerts.length}
+                  </div>
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">التنبيهات</div>
                 </div>
-                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">التنبيهات</div>
-              </div>
-              <div>
-                <div className="font-heading text-lg font-black text-slate-900 dark:text-white">
-                  {bans.length}
+                <div>
+                  <div className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                    {bans.length}
+                  </div>
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">سجل الحظر</div>
                 </div>
-                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">سجل الحظر</div>
               </div>
+
+              <div className="mt-4 space-y-2">
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-slate-200 p-3 transition hover:border-[#0080FF] dark:border-slate-700 dark:hover:border-sky-400">
+                  <input
+                    type="radio"
+                    name="soc-clear-scope"
+                    checked={clearScope === 'events_and_alerts'}
+                    onChange={() => setClearScope('events_and_alerts')}
+                    className="mt-1 accent-[#0080FF]"
+                  />
+                  <div>
+                    <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                      مسح الأحداث والتنبيهات فقط (موصى به)
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      يمسح السجل والتنبيهات بالكامل مع الإبقاء على الحظر النشط وقواعد الكشف.
+                    </div>
+                  </div>
+                </label>
+
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-rose-200/80 bg-rose-50/40 p-3 transition hover:border-rose-400 dark:border-rose-900/50 dark:bg-rose-950/20">
+                  <input
+                    type="radio"
+                    name="soc-clear-scope"
+                    checked={clearScope === 'all'}
+                    onChange={() => setClearScope('all')}
+                    className="mt-1 accent-rose-600"
+                  />
+                  <div>
+                    <div className="text-xs font-extrabold text-rose-800 dark:text-rose-200">
+                      مسح شامل (الأحداث + التنبيهات + سجل الحظر)
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-semibold text-rose-700/80 dark:text-rose-300/80">
+                      يمسح كل بيانات SOC بما فيها الحظر النشط مع الإبقاء على قواعد الكشف فقط.
+                    </div>
+                  </div>
+                </label>
+              </div>
+
+              {clearError && (
+                <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                  {clearError}
+                </div>
+              )}
             </div>
 
-            <div className="mt-4 space-y-2">
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-slate-200 p-3 transition hover:border-[#0080FF] dark:border-slate-700 dark:hover:border-sky-400">
-                <input
-                  type="radio"
-                  name="soc-clear-scope"
-                  checked={clearScope === 'events_and_alerts'}
-                  onChange={() => setClearScope('events_and_alerts')}
-                  className="mt-1 accent-[#0080FF]"
-                />
-                <div>
-                  <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                    مسح الأحداث والتنبيهات فقط (موصى به)
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    يمسح السجل والتنبيهات بالكامل مع الإبقاء على الحظر النشط وقواعد الكشف.
-                  </div>
-                </div>
-              </label>
-
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-rose-200/80 bg-rose-50/40 p-3 transition hover:border-rose-400 dark:border-rose-900/50 dark:bg-rose-950/20">
-                <input
-                  type="radio"
-                  name="soc-clear-scope"
-                  checked={clearScope === 'all'}
-                  onChange={() => setClearScope('all')}
-                  className="mt-1 accent-rose-600"
-                />
-                <div>
-                  <div className="text-xs font-extrabold text-rose-800 dark:text-rose-200">
-                    مسح شامل (الأحداث + التنبيهات + سجل الحظر)
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-semibold text-rose-700/80 dark:text-rose-300/80">
-                    يمسح كل بيانات SOC بما فيها الحظر النشط مع الإبقاء على قواعد الكشف فقط.
-                  </div>
-                </div>
-              </label>
-            </div>
-
-            {clearError && (
-              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
-                {clearError}
-              </div>
-            )}
-
-            <div className="mt-5 flex items-center justify-end gap-2">
+            <div className="modal-actions flex items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={clearingSoc}
@@ -1231,7 +1235,7 @@ export const AdminSocTab: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </ModalLayer>
       )}
     </div>
   );
