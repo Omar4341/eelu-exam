@@ -58,14 +58,14 @@ const ThemePillToggle: React.FC<{
     title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
     aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
     dir="ltr"
-    className="relative inline-flex h-9 w-[66px] shrink-0 cursor-pointer items-center rounded-full border border-[#a9cde9] bg-sky-100/95 p-1 shadow-inner transition-[background-color,border-color,box-shadow] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[#0080FF] hover:shadow-[0_0_0_3px_rgba(0,128,255,0.12)] focus:outline-none focus:ring-2 focus:ring-[#0080FF]/40 active:scale-[0.97] sm:h-10 sm:w-[76px] dark:border-sky-500/35 dark:bg-[#131F38] dark:hover:border-sky-400/70"
+    className="relative inline-flex h-8 w-[58px] shrink-0 cursor-pointer items-center rounded-full border border-[#a9cde9] bg-sky-100/95 p-1 shadow-inner transition-[background-color,border-color,box-shadow] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[#0080FF] hover:shadow-[0_0_0_3px_rgba(0,128,255,0.12)] focus:outline-none focus:ring-2 focus:ring-[#0080FF]/40 active:scale-[0.97] sm:h-10 sm:w-[76px] dark:border-sky-500/35 dark:bg-[#131F38] dark:hover:border-sky-400/70"
   >
     {/* Background Track Icons (Sun left, Moon+Star right) */}
-    <span className="pointer-events-none flex w-full items-center justify-between px-1 sm:px-1.5">
+    <span className="pointer-events-none flex w-full items-center justify-between px-0.5 sm:px-1.5">
       {/* Sun Icon */}
       <svg
         viewBox="0 0 24 24"
-        className="h-4 w-4 scale-75 opacity-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-100 dark:text-slate-400 dark:opacity-85"
+        className="h-3.5 w-3.5 scale-75 opacity-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-100 dark:text-slate-400 dark:opacity-85"
         fill="none"
         aria-hidden="true"
       >
@@ -81,7 +81,7 @@ const ThemePillToggle: React.FC<{
       {/* Crescent Moon + 4-Point Sparkle Star */}
       <svg
         viewBox="0 0 24 24"
-        className="h-4 w-4 scale-100 text-sky-700/65 opacity-90 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-75 dark:opacity-0"
+        className="h-3.5 w-3.5 scale-100 text-sky-700/65 opacity-90 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-75 dark:opacity-0"
         fill="none"
         aria-hidden="true"
       >
@@ -98,12 +98,12 @@ const ThemePillToggle: React.FC<{
 
     {/* Larger Sliding Circular Thumb with Crossfading & Rotating Sun/Moon */}
     <span
-      className="pointer-events-none absolute top-1 left-1 flex h-7 w-7 translate-x-0 items-center justify-center rounded-full bg-white shadow-[0_4px_12px_rgba(14,51,93,0.22)] transition-transform duration-350 ease-[cubic-bezier(0.34,1.28,0.64,1)] sm:h-8 sm:w-8 dark:translate-x-[30px] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] sm:dark:translate-x-[36px]"
+      className="pointer-events-none absolute top-1 left-1 flex h-6 w-6 translate-x-0 items-center justify-center rounded-full bg-white shadow-[0_4px_12px_rgba(14,51,93,0.22)] transition-transform duration-350 ease-[cubic-bezier(0.34,1.28,0.64,1)] sm:h-8 sm:w-8 dark:translate-x-[26px] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] sm:dark:translate-x-[36px]"
     >
       {/* Moon inside thumb */}
       <svg
         viewBox="0 0 24 24"
-        className="absolute h-4 w-4 scale-50 -rotate-90 text-[#0E335D] opacity-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-100 dark:rotate-0 dark:opacity-100"
+        className="absolute h-3.5 w-3.5 scale-50 -rotate-90 text-[#0E335D] opacity-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-100 dark:rotate-0 dark:opacity-100"
         fill="none"
         aria-hidden="true"
       >
@@ -120,7 +120,7 @@ const ThemePillToggle: React.FC<{
       {/* Sun inside thumb */}
       <svg
         viewBox="0 0 24 24"
-        className="absolute h-4 w-4 scale-100 rotate-0 text-[#F59E0B] opacity-100 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-50 dark:rotate-90 dark:opacity-0"
+        className="absolute h-3.5 w-3.5 scale-100 rotate-0 text-[#F59E0B] opacity-100 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[18px] sm:w-[18px] dark:scale-50 dark:rotate-90 dark:opacity-0"
         fill="none"
         aria-hidden="true"
       >
@@ -383,7 +383,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col pb-20 md:pb-0">
+    <div className="relative flex min-h-screen flex-col pb-20 lg:pb-0">
       {/* Subtle Animated Academic Knowledge Background */}
       <AcademicBackdrop />
 
@@ -404,7 +404,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               : 'border-[#b9d7ee]/70 bg-[#e6f3fc]/86 shadow-[0_4px_20px_-14px_rgba(14,51,93,0.09)] dark:border-slate-800/60 dark:bg-[#0B1324]/84'
           }`}
         >
-        <div className="mx-auto flex min-h-[74px] max-w-7xl items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6 lg:px-8 xl:grid xl:grid-cols-[1fr_auto_1fr]">
+        <div className="mx-auto flex min-h-[74px] max-w-7xl items-center justify-between gap-1.5 px-2.5 py-2 sm:gap-3 sm:px-6 lg:px-8 xl:grid xl:grid-cols-[1fr_auto_1fr]">
           {/* Right (RTL Start): Official Mascot Brand Lockup */}
           <div className="flex shrink-0 items-center gap-2 sm:gap-3 xl:justify-self-start">
             <Link to="/" className="transition-opacity hover:opacity-85">
@@ -417,10 +417,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </Link>
           </div>
 
-          {/* Center Nav Links (Desktop — Gliding Active Pill & Underline) */}
+          {/* Center Nav Links (Desktop lg+ — Gliding Active Pill & Underline) */}
           <nav
             ref={desktopNavRef}
-            className="relative hidden items-center gap-1 md:flex xl:justify-self-center"
+            className="relative hidden items-center gap-1 lg:flex xl:justify-self-center"
             aria-label="التنقل الرئيسي"
           >
             {/* Gliding Active Highlight Pill + Bottom Bar */}
@@ -446,7 +446,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 end={item.end}
                 data-nav-tab="true"
                 className={({ isActive }) =>
-                  `relative z-10 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-bold transition-colors duration-200 active:scale-[0.97] ${
+                  `relative z-10 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-bold transition-colors duration-200 active:scale-[0.97] ${
                     isActive
                       ? 'text-[#0080FF] dark:text-sky-400'
                       : 'text-slate-700 hover:text-[#0080FF] dark:text-slate-200 dark:hover:text-sky-400'
@@ -466,7 +466,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 to="/welcome"
                 data-nav-tab="true"
                 className={({ isActive }) =>
-                  `relative z-10 inline-flex items-center rounded-xl px-3.5 py-2 text-sm font-bold transition-colors duration-200 active:scale-[0.97] ${
+                  `relative z-10 inline-flex shrink-0 items-center whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-bold transition-colors duration-200 active:scale-[0.97] ${
                     isActive
                       ? 'text-[#0080FF] dark:text-sky-400'
                       : 'text-slate-600 hover:text-[#0080FF] dark:text-slate-300 dark:hover:text-sky-400'
@@ -480,7 +480,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <NavLink
                 to="/admin"
                 className={({ isActive }) =>
-                  `mr-1 flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-extrabold transition-all duration-200 ${
+                  `mr-1 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-extrabold transition-all duration-200 ${
                     isActive
                       ? 'bg-[#0080FF] text-white shadow-sm'
                       : 'bg-blue-50/90 text-[#0066CC] ring-1 ring-blue-200/80 hover:bg-blue-100/80 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-400/25 dark:hover:bg-sky-500/25'
@@ -498,16 +498,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <ThemePillToggle darkMode={darkMode} onToggle={handleThemeToggle} />
 
             {!currentUser ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <Link
                   to="/login"
-                  className="touch-target inline-flex items-center justify-center rounded-xl border border-slate-200/90 bg-white/80 px-3.5 py-2 text-xs font-bold text-[#0066CC] shadow-xs backdrop-blur-md transition hover:scale-[1.03] hover:border-blue-300 hover:bg-blue-50/60 sm:px-4 sm:text-sm dark:border-slate-700 dark:bg-slate-800/80 dark:text-sky-300 dark:hover:bg-slate-800"
+                  className="touch-target inline-flex items-center justify-center whitespace-nowrap rounded-xl border border-slate-200/90 bg-white/80 px-2.5 py-2 text-xs font-bold text-[#0066CC] shadow-xs backdrop-blur-md transition hover:scale-[1.03] hover:border-blue-300 hover:bg-blue-50/60 sm:px-4 sm:text-sm dark:border-slate-700 dark:bg-slate-800/80 dark:text-sky-300 dark:hover:bg-slate-800"
                 >
-                  تسجيل الدخول
+                  <span className="sm:hidden">دخول</span>
+                  <span className="hidden sm:inline">تسجيل الدخول</span>
                 </Link>
                 <Link
                   to="/register"
-                  className="touch-target inline-flex items-center justify-center rounded-xl bg-gradient-to-l from-[#0080FF] to-[#0061CC] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:scale-[1.03] hover:brightness-110 sm:px-4 sm:text-sm"
+                  className="touch-target inline-flex items-center justify-center whitespace-nowrap rounded-xl bg-gradient-to-l from-[#0080FF] to-[#0061CC] px-2.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:scale-[1.03] hover:brightness-110 sm:px-4 sm:text-sm"
                 >
                   إنشاء حساب
                 </Link>
@@ -822,7 +823,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </main>
 
       {/* Clean Footer */}
-      <footer className="relative z-10 mt-16 border-t border-[#b2d2ec] bg-[#cde5f7] px-6 pt-12 pb-24 md:px-14 md:pb-12 dark:border-slate-800 dark:bg-[#0D1526]">
+      <footer className="relative z-10 mt-16 border-t border-[#b2d2ec] bg-[#cde5f7] px-6 pt-12 pb-24 md:px-14 lg:pb-12 dark:border-slate-800 dark:bg-[#0D1526]">
         <div className="mx-auto max-w-6xl">
           <div className="flex flex-col items-start justify-between gap-10 md:flex-row md:items-center">
             <div className="space-y-4 md:w-1/2">
@@ -945,17 +946,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {!isTicketsScreen && currentUser?.role !== 'admin' && (
         <Link
           to={currentUser ? '/tickets' : '/login'}
-          className="touch-target fixed bottom-20 left-4 z-30 flex items-center gap-2.5 rounded-full bg-[#0E64D2] px-5 py-3 text-sm font-bold text-white shadow-[0_10px_25px_rgba(0,100,210,0.42)] transition hover:scale-105 hover:bg-[#0080FF] md:bottom-6 md:left-6"
+          className="touch-target fixed bottom-20 left-4 z-30 flex items-center gap-2.5 rounded-full bg-[#0E64D2] px-5 py-3 text-sm font-bold text-white shadow-[0_10px_25px_rgba(0,100,210,0.42)] transition hover:scale-105 hover:bg-[#0080FF] lg:bottom-6 lg:left-6"
         >
           <span>تواصل مع الدعم</span>
           <MessageSquare className="h-4 w-4" />
         </Link>
       )}
 
-      {/* Mobile Bottom Navigation Bar (Students, Admins & Guests) */}
+      {/* Mobile & Tablet Bottom Navigation Bar (Students, Admins & Guests) */}
       <nav
         aria-label="التنقل السفلي للموبايل"
-        className="fixed right-0 bottom-0 left-0 z-40 flex items-center justify-around border-t border-[#b9d7ee] bg-[#e6f3fc]/95 px-2 py-1.5 backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-900/95"
+        className="fixed right-0 bottom-0 left-0 z-40 flex items-center justify-around border-t border-[#b9d7ee] bg-[#e6f3fc]/95 px-2 py-1.5 backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-900/95"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
