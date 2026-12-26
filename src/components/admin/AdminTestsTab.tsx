@@ -292,12 +292,15 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     };
   }, [bulkPickerOpen]);
 
+  const [exFolderError, setExFolderError] = useState<string | null>(null);
+
   const openCreateModal = () => {
     setEditingExamId(null);
     setExTitle('');
     setExDesc('');
     setExCover('');
     setExFolderId(folders[0]?.id ?? '');
+    setExFolderError(null);
     setExDuration(0);
     setExMaxAttempts(0);
     setExTotalPoints(10);
@@ -318,6 +321,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setExDesc(exam.description);
     setExCover(exam.coverImageUrl ?? '');
     setExFolderId(exam.folderId);
+    setExFolderError(null);
     setExDuration(exam.durationMinutes ?? 0);
     setExMaxAttempts(exam.maxAttempts);
     setExTotalPoints(exam.totalPoints);
@@ -336,11 +340,17 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const handleSaveExam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!exTitle.trim()) return;
+    const resolvedFolderId = (exFolderId || folders[0]?.id || '').trim();
+    if (!resolvedFolderId) {
+      setExFolderError('لا توجد مجلدات (مواد) بعد — أنشئ مجلداً من تبويب «المجلدات والمواد» أولاً قبل إنشاء الامتحان.');
+      return;
+    }
+    setExFolderError(null);
     const payload = {
       title: exTitle.trim(),
       description: exDesc.trim(),
       coverImageUrl: exCover.trim() || undefined,
-      folderId: exFolderId || folders[0]?.id || '',
+      folderId: resolvedFolderId,
       durationMinutes: exDuration > 0 ? exDuration : null,
       totalPoints: exTotalPoints || 10,
       equalWeight: true,
@@ -726,8 +736,9 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 </button>
               </div>
 
-              {/* Scrollable Form Body */}
-              <fieldset disabled={save.pending} data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 space-y-4 p-6">
+              {/* Scrollable Form Body (div scrolls reliably across Chrome/Safari; fieldset inside disables controls) */}
+              <div data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 p-6">
+                <fieldset disabled={save.pending} className="m-0 min-w-0 space-y-4 border-0 p-0">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
                     عنوان الامتحان *
@@ -825,24 +836,37 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
-                      المجلد (المادة)
+                      المجلد (المادة) *
                     </label>
                     <select
+                      required
                       value={exFolderId}
-                      onChange={(e) => setExFolderId(e.target.value)}
+                      onChange={(e) => {
+                        setExFolderId(e.target.value);
+                        setExFolderError(null);
+                      }}
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
                     >
-                      {folders.map((f) => {
-                        const yrShort =
-                          ACADEMIC_YEARS.find((y) => y.id === f.academicYearId)?.shortLabel ?? '';
-                        return (
-                          <option key={f.id} value={f.id}>
-                            {yrShort ? `${yrShort} — ` : ''}
-                            {getFolderPathLabel(f.id)} ({f.code})
-                          </option>
-                        );
-                      })}
+                      {folders.length === 0 ? (
+                        <option value="">لا توجد مجلدات — أنشئ مجلداً أولاً</option>
+                      ) : (
+                        folders.map((f) => {
+                          const yrShort =
+                            ACADEMIC_YEARS.find((y) => y.id === f.academicYearId)?.shortLabel ?? '';
+                          return (
+                            <option key={f.id} value={f.id}>
+                              {yrShort ? `${yrShort} — ` : ''}
+                              {getFolderPathLabel(f.id)} ({f.code})
+                            </option>
+                          );
+                        })
+                      )}
                     </select>
+                    {(folders.length === 0 || exFolderError) && (
+                      <p className="mt-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                        {exFolderError ?? 'يجب إنشاء مجلد (مادة) واحد على الأقل من تبويب «المجلدات والمواد» قبل إنشاء الامتحان.'}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
@@ -1016,7 +1040,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     </div>
                   )}
                 </div>
-              </fieldset>
+                </fieldset>
+              </div>
 
               {save.feedback}
               {/* Pinned Footer */}
@@ -1031,8 +1056,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={save.pending}
-                  className="rounded-xl bg-[#0080FF] px-6 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#0861C5]"
+                  disabled={save.pending || (!editingExamId && folders.length === 0)}
+                  className="rounded-xl bg-[#0080FF] px-6 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#0861C5] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {editingExamId ? 'تحديث الامتحان' : 'إنشاء الامتحان'}
                 </button>
@@ -2019,7 +2044,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   </button>
                 </div>
 
-                <fieldset disabled={save.pending} data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 space-y-4 p-6">
+                <div data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 p-6">
+                  <fieldset disabled={save.pending} className="m-0 min-w-0 space-y-4 border-0 p-0">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
                       <label className="mb-1 block text-xs font-bold text-slate-500">نوع السؤال</label>
@@ -2280,7 +2306,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                       className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
                     />
                   </div>
-                </fieldset>
+                  </fieldset>
+                </div>
 
                 {save.feedback}
                 <div className="flex shrink-0 bg-[var(--surface-card)] justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
@@ -2355,7 +2382,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   </div>
 
                   {save.feedback}
-                  <fieldset disabled={save.pending} data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 space-y-4 p-5 sm:p-6">
+                  <div data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 p-5 sm:p-6">
+                    <fieldset disabled={save.pending} className="m-0 min-w-0 space-y-4 border-0 p-0">
                     {/* Live AI Extractor & Lenient Importer Info */}
                     <div className="flex items-start gap-2.5 rounded-2xl border border-blue-200/75 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700 dark:border-sky-500/25 dark:bg-sky-950/30 dark:text-slate-200">
                       <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
@@ -2634,7 +2662,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                         </div>
                       </div>
                     )}
-                  </fieldset>
+                    </fieldset>
+                  </div>
                 </div>
               </ModalLayer>
             );

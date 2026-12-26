@@ -1826,33 +1826,34 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: Create / Edit Folder (Root or Nested Subfolder) */}
       {folderModalOpen && (
         <ModalLayer onDismiss={() => !save.pending && setFolderModalOpen(false)} className="z-50 flex items-center justify-center bg-slate-950/65 p-3 sm:p-4">
-          <form onSubmit={handleSaveFolder} className="app-card w-full max-w-md rounded-3xl p-6">
-            <fieldset disabled={save.pending} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-              <div className="flex shrink-0 items-center justify-between">
-                <div>
-                  <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
-                    {editingFolder
-                      ? 'تعديل المجلد'
-                      : fldParentId
-                        ? 'إضافة مجلد فرعي'
-                        : 'إضافة مجلد جديد'}
-                  </h3>
-                  {fldParentId && !editingFolder && (
-                    <p className="mt-0.5 text-[11px] font-bold text-[#0080FF] dark:text-sky-400">
-                      داخل: {getFolderPathLabel(fldParentId)}
-                    </p>
-                  )}
-                </div>
-                <button
-                  aria-label="إغلاق"
-                  type="button"
-                  onClick={() => setFolderModalOpen(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+          <form onSubmit={handleSaveFolder} className="app-card flex w-full max-w-md flex-col overflow-hidden rounded-3xl p-6">
+            <div className="flex shrink-0 items-center justify-between">
+              <div>
+                <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                  {editingFolder
+                    ? 'تعديل المجلد'
+                    : fldParentId
+                      ? 'إضافة مجلد فرعي'
+                      : 'إضافة مجلد جديد'}
+                </h3>
+                {fldParentId && !editingFolder && (
+                  <p className="mt-0.5 text-[11px] font-bold text-[#0080FF] dark:text-sky-400">
+                    داخل: {getFolderPathLabel(fldParentId)}
+                  </p>
+                )}
               </div>
-              <div data-scroll-lock-allow className="modal-scroll space-y-4 py-4">
+              <button
+                aria-label="إغلاق"
+                type="button"
+                disabled={save.pending}
+                onClick={() => setFolderModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div data-scroll-lock-allow className="modal-scroll py-4">
+              <fieldset disabled={save.pending} className="m-0 min-w-0 space-y-4 border-0 p-0">
                 <input
                   required
                   type="text"
@@ -1997,24 +1998,26 @@ export const AdminPage: React.FC = () => {
                     className="h-4 w-4 accent-[#0080FF]"
                   />
                 </label>
-              </div>
-              {save.feedback}
-              <div className="modal-actions flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFolderModalOpen(false)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
-                >
-                  حفظ
-                </button>
-              </div>
-            </fieldset>
+              </fieldset>
+            </div>
+            {save.feedback}
+            <div className="modal-actions flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={save.pending}
+                onClick={() => setFolderModalOpen(false)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={save.pending}
+                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+              >
+                حفظ
+              </button>
+            </div>
           </form>
         </ModalLayer>
       )}
@@ -2022,22 +2025,23 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: Quick Create Exam Inside Selected Folder */}
       {folderExamModalOpen && selectedFolderId && (
         <ModalLayer onDismiss={() => !save.pending && setFolderExamModalOpen(false)} className="z-50 flex items-center justify-center bg-slate-950/65 p-3 sm:p-4">
-          <form onSubmit={handleCreateExamInFolder} className="app-card w-full max-w-md rounded-3xl p-6">
-            <fieldset disabled={save.pending} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-              <div className="flex shrink-0 items-center justify-between">
-                <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
-                  إنشاء اختبار جديد داخل المجلد
-                </h3>
-                <button
-                  aria-label="إغلاق"
-                  type="button"
-                  onClick={() => setFolderExamModalOpen(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <div data-scroll-lock-allow className="modal-scroll space-y-4 py-4">
+          <form onSubmit={handleCreateExamInFolder} className="app-card flex w-full max-w-md flex-col overflow-hidden rounded-3xl p-6">
+            <div className="flex shrink-0 items-center justify-between">
+              <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                إنشاء اختبار جديد داخل المجلد
+              </h3>
+              <button
+                aria-label="إغلاق"
+                type="button"
+                disabled={save.pending}
+                onClick={() => setFolderExamModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div data-scroll-lock-allow className="modal-scroll py-4">
+              <fieldset disabled={save.pending} className="m-0 min-w-0 space-y-4 border-0 p-0">
                 <input
                   required
                   type="text"
@@ -2098,24 +2102,26 @@ export const AdminPage: React.FC = () => {
                   />
                   <span>إتاحة الاختبار للزوار (تجربة بدون تسجيل دخول)</span>
                 </label>
-              </div>
-              {save.feedback}
-              <div className="modal-actions flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFolderExamModalOpen(false)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
-                >
-                  إنشاء الاختبار
-                </button>
-              </div>
-            </fieldset>
+              </fieldset>
+            </div>
+            {save.feedback}
+            <div className="modal-actions flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={save.pending}
+                onClick={() => setFolderExamModalOpen(false)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={save.pending}
+                className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+              >
+                إنشاء الاختبار
+              </button>
+            </div>
           </form>
         </ModalLayer>
       )}
