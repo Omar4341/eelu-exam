@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   CheckCircle2,
   Database,
+  Edit3,
   GraduationCap,
   KeyRound,
   Lock,
@@ -25,8 +26,15 @@ import {
 } from '../services/authService';
 
 export const AccountPage: React.FC = () => {
-  const { currentUser, updateAcademicYear } = useApp();
+  const { currentUser, updateAcademicYear, updateMyDisplayName } = useApp();
   const navigate = useNavigate();
+
+  // Display Name Edit state
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [nameSaving, setNameSaving] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [nameSuccess, setNameSuccess] = useState<string | null>(null);
 
   // Password Change state (logged-in identity confirmation)
   const [confirmMode, setConfirmMode] = useState<'current_password' | 'email_code'>('current_password');
@@ -63,6 +71,22 @@ export const AccountPage: React.FC = () => {
   const isAdmin = currentUser.role === 'admin';
   const currentYear = ACADEMIC_YEARS.find((y) => y.id === currentUser.academicYearId) ?? null;
   const isYearLockedForStudent = !isAdmin && currentUser.academicYearId !== null;
+
+  const handleSaveDisplayName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNameError(null);
+    setNameSuccess(null);
+    setNameSaving(true);
+    const res = await updateMyDisplayName(nameDraft);
+    setNameSaving(false);
+    if (!res.ok) {
+      setNameError(res.error ?? 'تعذر تحديث الاسم.');
+      return;
+    }
+    setEditingName(false);
+    setNameSuccess('تم تحديث اسمك الظاهر على المنصة بنجاح.');
+    window.setTimeout(() => setNameSuccess(null), 3500);
+  };
 
   const handleRequestEmailCode = async () => {
     setPwError(null);
@@ -173,23 +197,98 @@ export const AccountPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-2xl space-y-6 px-4 pt-8 pb-10 sm:px-6">
       <div className="app-card rounded-3xl p-6 sm:p-8">
-        <div className="flex items-center gap-4">
-          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-[#0B172A] ring-2 ring-[#0080FF]/45 shadow-md dark:ring-sky-400/50">
-            <img
-              src={isAdmin ? '/admin-mascot.png' : '/student-mascot.jpg'}
-              alt={isAdmin ? 'صورة الأدمن' : 'صورة الطالب'}
-              className="h-full w-full object-cover"
-            />
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-[#0B172A] ring-2 ring-[#0080FF]/45 shadow-md dark:ring-sky-400/50">
+              <img
+                src={isAdmin ? '/admin-mascot.png' : '/student-mascot.jpg'}
+                alt={isAdmin ? 'صورة الأدمن' : 'صورة الطالب'}
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate font-heading text-2xl font-extrabold text-slate-900 dark:text-white">
+                {currentUser.fullName}
+              </h1>
+              <p className="truncate text-sm text-slate-500 dark:text-slate-400">
+                {currentUser.email}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h1 className="truncate font-heading text-2xl font-extrabold text-slate-900 dark:text-white">
-              {currentUser.fullName}
-            </h1>
-            <p className="truncate text-sm text-slate-500 dark:text-slate-400">
-              {currentUser.email}
-            </p>
-          </div>
+
+          {!editingName && (
+            <button
+              type="button"
+              onClick={() => {
+                setNameDraft(currentUser.fullName);
+                setNameError(null);
+                setNameSuccess(null);
+                setEditingName(true);
+              }}
+              className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-sky-400 dark:hover:text-sky-300"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              <span>تغيير الاسم</span>
+            </button>
+          )}
         </div>
+
+        {editingName && (
+          <form
+            onSubmit={(e) => void handleSaveDisplayName(e)}
+            className="mt-4 space-y-2.5 rounded-2xl border border-blue-200/80 bg-blue-50/50 p-4 dark:border-sky-800/70 dark:bg-sky-950/30"
+          >
+            <label
+              htmlFor="account-display-name"
+              className="block text-xs font-extrabold text-slate-700 dark:text-slate-200"
+            >
+              الاسم الظاهر على المنصة
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                id="account-display-name"
+                type="text"
+                required
+                minLength={2}
+                maxLength={80}
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                placeholder="اكتب اسمك الجديد..."
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={nameSaving}
+                  className="cursor-pointer rounded-xl bg-[#0080FF] px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-[#0861C5] disabled:opacity-55"
+                >
+                  {nameSaving ? 'جارٍ الحفظ...' : 'حفظ الاسم'}
+                </button>
+                <button
+                  type="button"
+                  disabled={nameSaving}
+                  onClick={() => {
+                    setEditingName(false);
+                    setNameError(null);
+                  }}
+                  className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </div>
+            {nameError && (
+              <p className="text-xs font-bold text-rose-600 dark:text-rose-400">{nameError}</p>
+            )}
+          </form>
+        )}
+
+        {nameSuccess && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>{nameSuccess}</span>
+          </div>
+        )}
 
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/60">

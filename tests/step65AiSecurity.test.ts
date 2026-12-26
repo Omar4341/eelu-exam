@@ -320,4 +320,298 @@ describe('Step 6.5 Security — Server-Side Gemini AI (Support Chat, Translation
     expect(eleventh.status).toBe(429);
     expect(((await eleventh.json()) as { code?: string }).code).toBe('RATE_LIMITED');
   });
+
+  it('injects server-verified year-scoped folders & exams into support chat and enforces strict off-topic refusal rules', async () => {
+    const studentJwt = makeFakeJwt({ sub: STUDENT_ID, aal: 'aal1' });
+    const geminiBodies: Array<Record<string, unknown>> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const auth = ((init?.headers ?? {}) as Record<string, string>).Authorization ?? '';
+
+      if (url.endsWith('/auth/v1/user') && auth === `Bearer ${studentJwt}`) {
+        return new Response(JSON.stringify({ id: STUDENT_ID, email: 'stu@etqan.test' }), { status: 200 });
+      }
+      if (url.includes('/rest/v1/user_roles')) {
+        return new Response(JSON.stringify([{ role: 'student' }]), { status: 200 });
+      }
+      if (url.endsWith('/rest/v1/rpc/soc_check_ban')) {
+        return new Response(JSON.stringify({ banned: false }), { status: 200 });
+      }
+      if (url.includes('/rest/v1/profiles?user_id=eq.')) {
+        return new Response(JSON.stringify([{ academic_year_id: 2 }]), { status: 200 });
+      }
+      if (url.includes('/rest/v1/folders?academic_year_id=eq.2')) {
+        return new Response(JSON.stringify([{ id: 'f-1', title: 'electronics', code: 'NEW' }]), { status: 200 });
+      }
+      if (url.includes('/rest/v1/exams?folder_id=in.')) {
+        return new Response(
+          JSON.stringify([{ id: 'e-1', folder_id: 'f-1', title: 'اختبار الدوائر 1', total_points: 5 }]),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+        geminiBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: 'المتاح في فرقتك: فولدر electronics فيه اختبار الدوائر 1.' }] } }],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 });
+    };
+
+    const worker = createWorkerHandler({
+      fetchFn: mockFetch,
+      rateLimiterFactory: () => new InMemoryTestRateLimiter(),
+    });
+
+    const res = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/ai/support-chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${studentJwt}`,
+        },
+        body: JSON.stringify({
+          message: 'اي الامتحان الي متاح ليا في الفرقه التانيه',
+          context: { academicYearName: 'الفرقة الرابعة المزورة' },
+        }),
+      }),
+      createBaseEnv()
+    );
+    expect(res.status).toBe(200);
+    const bodyStr = JSON.stringify(geminiBodies[0]);
+    // Server DB year (Year 2) and catalog injected; client-spoofed Year 4 ignored!
+    expect(bodyStr).toContain('الفرقة الثانية');
+    expect(bodyStr).not.toContain('الفرقة الرابعة المزورة');
+    expect(bodyStr).toContain('electronics');
+    expect(bodyStr).toContain('اختبار الدوائر 1');
+    // Strict off-topic / emergency refusal rule baked into server system prompt
+    const sysText = JSON.stringify(geminiBodies[0].systemInstruction);
+    expect(sysText).toContain('ألف سلامة عليك');
+    expect(sysText).toContain('مقدرش أساعد في الأمور دي');
+  });
+
+  it('grades pending AI essays leniently via /api/attempts/:id/grade-ai-essays with strict ownership & R2 file binding', async () => {
+    const studentJwt = makeFakeJwt({ sub: STUDENT_ID, aal: 'aal1' });
+    const otherStudentId = '44444444-4444-4444-8444-444444444444';
+    const otherJwt = makeFakeJwt({ sub: otherStudentId, aal: 'aal1' });
+    const attemptId = '55555555-5555-4555-8555-555555555555';
+    const examId = '66666666-6666-4666-8666-666666666666';
+    const essayQId = '77777777-7777-4777-8777-777777777777';
+    const answerImgFileId = '88888888-8888-4888-8888-888888888888';
+    const studentImgFileId = '99999999-9999-4999-8999-999999999999';
+
+    const geminiBodies: Array<Record<string, unknown>> = [];
+    let appliedGrades: unknown = null;
+
+    const fakePngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 1]);
+    const fakeBucket = {
+      async get(key: string) {
+        if (key === 'answers/model.png' || key === 'essays/student.png') {
+          return {
+            async arrayBuffer() {
+              return fakePngBytes.buffer;
+            },
+          };
+        }
+        return null;
+      },
+    };
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const auth = ((init?.headers ?? {}) as Record<string, string>).Authorization ?? '';
+
+      if (url.endsWith('/auth/v1/user')) {
+        if (auth === `Bearer ${studentJwt}`) {
+          return new Response(JSON.stringify({ id: STUDENT_ID, email: 'stu@etqan.test' }), { status: 200 });
+        }
+        if (auth === `Bearer ${otherJwt}`) {
+          return new Response(JSON.stringify({ id: otherStudentId, email: 'other@etqan.test' }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ error: 'invalid' }), { status: 401 });
+      }
+      if (url.includes('/rest/v1/user_roles')) {
+        return new Response(JSON.stringify([{ role: 'student' }]), { status: 200 });
+      }
+      if (url.endsWith('/rest/v1/rpc/soc_check_ban')) {
+        return new Response(JSON.stringify({ banned: false }), { status: 200 });
+      }
+      if (url.includes(`/rest/v1/attempts?id=eq.${attemptId}`)) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: attemptId,
+              exam_id: examId,
+              user_id: STUDENT_ID,
+              status: 'submitted',
+              question_order: [essayQId],
+              score: 0,
+              max_score: 2,
+              needs_manual_grading: true,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/rest/v1/questions?id=in.')) {
+        return new Response(
+          JSON.stringify([
+            { id: essayQId, prompt: 'What animal is the king of the jungle?', image_url: null, raw_points: 2 },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/rest/v1/attempt_answers?attempt_id=eq.')) {
+        return new Response(
+          JSON.stringify([
+            {
+              question_id: essayQId,
+              answer_payload: {
+                type: 'essay',
+                text: 'lione',
+                attachmentDataUrl: `/api/files/${studentImgFileId}`,
+              },
+              manual_raw_score: null,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/rest/v1/question_keys?question_id=in.')) {
+        return new Response(
+          JSON.stringify([
+            {
+              question_id: essayQId,
+              grading_instructions: 'LION',
+              answer_image: `/api/files/${answerImgFileId}`,
+              explanation: null,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes(`/rest/v1/file_assets?id=eq.${answerImgFileId}`)) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: answerImgFileId,
+              r2_key: 'answers/model.png',
+              owner_id: ADMIN_ID,
+              purpose: 'answer_image',
+              mime_type: 'image/png',
+              size_bytes: 12,
+              exam_id: examId,
+              attempt_id: null,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes(`/rest/v1/file_assets?id=eq.${studentImgFileId}`)) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: studentImgFileId,
+              r2_key: 'essays/student.png',
+              owner_id: STUDENT_ID,
+              purpose: 'essay_attachment',
+              mime_type: 'image/png',
+              size_bytes: 12,
+              exam_id: examId,
+              attempt_id: attemptId,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+        geminiBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        score: 2,
+                        feedback: 'إجابتك صحيحة! ملاحظة بسيطة في النطق/الكتابة: الصحيح LION بدل lione.',
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/rest/v1/rpc/apply_ai_essay_grades')) {
+        appliedGrades = JSON.parse(String(init?.body ?? '{}'));
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            graded_count: 1,
+            score: 2,
+            max_score: 2,
+            status: 'graded',
+            needs_manual_grading: false,
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 });
+    };
+
+    const env: WorkerEnv = { ...createBaseEnv(), FILES_BUCKET: fakeBucket as unknown as WorkerEnv['FILES_BUCKET'] };
+    const worker = createWorkerHandler({
+      fetchFn: mockFetch,
+      rateLimiterFactory: () => new InMemoryTestRateLimiter(),
+    });
+
+    // 1. Unauthenticated (even with invalid UUID) -> 401
+    const unauth = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/attempts/not-a-uuid/grade-ai-essays`, { method: 'POST' }),
+      env
+    );
+    expect(unauth.status).toBe(401);
+
+    // 2. Another student trying to grade STUDENT_ID's attempt -> 403 FORBIDDEN
+    const crossStudent = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/attempts/${attemptId}/grade-ai-essays`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${otherJwt}` },
+      }),
+      env
+    );
+    expect(crossStudent.status).toBe(403);
+
+    // 3. Owner student triggers AI essay grading -> 200, multimodal R2 parts sent, lenient prompt used, grades persisted
+    const okRes = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/attempts/${attemptId}/grade-ai-essays`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${studentJwt}` },
+      }),
+      env
+    );
+    expect(okRes.status).toBe(200);
+    const okText = await okRes.text();
+    expect(okText).not.toContain('gemini');
+    expect(okText).not.toContain('TokenCount');
+    const okJson = JSON.parse(okText) as { ok?: boolean; gradedCount?: number; status?: string; score?: number };
+    expect(okJson).toMatchObject({ ok: true, gradedCount: 1, status: 'graded', score: 2 });
+
+    expect(geminiBodies).toHaveLength(1);
+    const geminiStr = JSON.stringify(geminiBodies[0]);
+    expect(geminiStr).toContain('LIONE');
+    expect(geminiStr).toContain('inlineData');
+    expect(appliedGrades).toMatchObject({
+      p_attempt_id: attemptId,
+      p_grades: [{ question_id: essayQId, raw_score: 2 }],
+    });
+  });
 });

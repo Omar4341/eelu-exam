@@ -784,29 +784,31 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                               </div>
                             )}
 
-                            {/* Top-Right: Subject Code Pill */}
-                            <span
-                              dir="ltr"
-                              className="absolute top-3 right-3 z-20 rounded-lg border border-white/25 bg-slate-950/50 px-2.5 py-1 font-mono text-[11px] font-extrabold text-white backdrop-blur-md"
-                            >
-                              {folder.code}
-                            </span>
+                            {/* Top-Right: Optional Subject Code Pill */}
+                            {folder.code.trim() && (
+                              <span
+                                dir="ltr"
+                                className="absolute top-3 right-3 z-20 rounded-lg border border-white/25 bg-slate-950/65 px-2.5 py-1 font-mono text-[11px] font-extrabold text-white"
+                              >
+                                {folder.code}
+                              </span>
+                            )}
 
                             {/* Top-Left: Guest Access Status OR Item Count Pill */}
                             {isGuest ? (
                               isLockedForGuest ? (
-                                <span className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-lg border border-white/20 bg-slate-950/65 px-2.5 py-1 text-[11px] font-extrabold text-amber-200 backdrop-blur-md">
+                                <span className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-lg border border-white/20 bg-slate-950/75 px-2.5 py-1 text-[11px] font-extrabold text-amber-200">
                                   <Lock className="h-3 w-3" />
                                   <span>للمسجلين فقط</span>
                                 </span>
                               ) : (
-                                <span className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-lg border border-emerald-300/40 bg-emerald-600/90 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-xs backdrop-blur-md">
+                                <span className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-lg border border-emerald-300/40 bg-emerald-600/95 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-xs">
                                   <Globe className="h-3 w-3" />
                                   <span>متاح للزوار</span>
                                 </span>
                               )
                             ) : (
-                              <span className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-lg border border-white/20 bg-slate-950/45 px-2.5 py-1 text-[11px] font-bold text-white/95 backdrop-blur-md">
+                              <span className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-lg border border-white/20 bg-slate-950/60 px-2.5 py-1 text-[11px] font-bold text-white/95">
                                 <FolderIcon className="h-3 w-3 text-[#FACC15]" />
                                 <span>{itemCountLabel}</span>
                               </span>

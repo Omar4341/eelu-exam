@@ -114,7 +114,7 @@ const MotifSvg: React.FC<{ kind: MotifKind; size: number }> = ({ kind, size }) =
  * Calm, GPU-composited floating academic & knowledge SVG backdrop
  * (open books, graduation caps, lightbulbs, atoms, pens, code, sigma).
  */
-export const AcademicBackdrop: React.FC<{ subtle?: boolean }> = ({ subtle = false }) => {
+export const AcademicBackdrop: React.FC<{ subtle?: boolean }> = React.memo(({ subtle = false }) => {
   return (
     <div
       aria-hidden="true"
@@ -145,4 +145,4 @@ export const AcademicBackdrop: React.FC<{ subtle?: boolean }> = ({ subtle = fals
       ))}
     </div>
   );
-};
+});

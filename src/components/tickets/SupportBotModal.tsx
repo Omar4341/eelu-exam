@@ -75,10 +75,10 @@ function formatTodayDivider(): string {
 }
 
 const QUICK_PROMPTS = [
+  'إيه المواد والامتحانات المتاحة ليا في فرقتي؟',
   'اخترت فرقتي الدراسية بالغلط وعايز أغيّرها',
   'إيه حالة تصحيح الأسئلة المقالية عندي؟',
   'النت فصل وأنا بحل الامتحان، إجاباتي ضاعت؟',
-  'ليه مش بيرضى يرفع الصورة في التذكرة؟',
 ];
 
 export const SupportBotModal: React.FC<SupportBotModalProps> = ({
@@ -87,7 +87,7 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
   onClose,
   onChooseHuman,
 }) => {
-  const { currentUser, attempts, exams, autoChangeStudentAcademicYear } = useApp();
+  const { currentUser, attempts, exams, folders, autoChangeStudentAcademicYear } = useApp();
   const navigate = useNavigate();
 
   const [step, setStep] = useState<'choose' | 'chat'>('choose');
@@ -144,8 +144,18 @@ export const SupportBotModal: React.FC<SupportBotModalProps> = ({
         examTitle: exams.find((e) => e.id === a.examId)?.title ?? 'اختبار',
         answeredCount: Object.keys(a.answers).length,
       }));
-    return { user: currentUser, pendingEssayAttempts, inProgressAttempts };
-  }, [currentUser, attempts, exams]);
+    const yearFolders = folders.filter(
+      (f) => !f.isArchived && (currentUser.academicYearId ? f.academicYearId === currentUser.academicYearId : true)
+    );
+    const availableCatalog = yearFolders.map((f) => ({
+      folderTitle: f.title,
+      folderCode: f.code || undefined,
+      examTitles: exams
+        .filter((e) => e.folderId === f.id && e.isPublished)
+        .map((e) => e.title),
+    }));
+    return { user: currentUser, pendingEssayAttempts, inProgressAttempts, availableCatalog };
+  }, [currentUser, attempts, exams, folders]);
 
   if (!open || !currentUser || !botUserContext || typeof document === 'undefined') return null;
 

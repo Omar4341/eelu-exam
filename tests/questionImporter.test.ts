@@ -156,4 +156,61 @@ Foreign Key -> مفتاح خارجي للربط
     const fpExisting = await computeQuestionFingerprint(existing[0]);
     expect(parsed.items[0].fingerprint).toBe(fpExisting);
   });
+
+  it('classifies multi-section Networks exam PDF structures accurately (MCQ, a/b True-False, AI-graded Essays, unitTag preservation, and cross-exam dedup)', async () => {
+    const aiExtractedSample = JSON.stringify({
+      questions: [
+        {
+          questionType: 'single_choice',
+          prompt: "The amount of time required to push (that is, transmit) all of the packet's bits into the link.",
+          options: ['Transmission delay', 'Propagation delay', 'Queuing delay'],
+          correctAnswer: 'A',
+          unitTag: 'Mid 2021-2022',
+        },
+        {
+          // Even if raw output includes True/False options as a/b, importer normalizes to true_false
+          questionType: 'single_choice',
+          prompt: 'To connect network devices in same LAN, you need a router',
+          options: ['a) True', 'b) False'],
+          correctAnswer: 'b',
+          explanation: 'الصحيح: Switch',
+          unitTag: 'Quiz-1 C-D',
+        },
+        {
+          questionType: 'essay',
+          prompt: 'Number of needed subnets 10, Network Address 192.168.1.0 (Address class, Default subnet mask, Custom subnet mask, Total subnets, Total hosts, Usable addresses)',
+          gradingInstructions: 'Address class: Class C; Default subnet mask: 255.255.255.0; Custom subnet mask: 255.255.255.240; Total subnets: 16; Total hosts: 16; Usable addresses: 14',
+          aiGradingEnabled: true,
+          unitTag: 'offline Quiz-1',
+        },
+        {
+          // Duplicate of Mid 2021-2022 Q1 appearing again in Mid 2024-2025
+          questionType: 'single_choice',
+          prompt: "The amount of time required to push (that is, transmit) all of the packet's bits into the link.",
+          options: ['Transmission delay', 'Propagation delay', 'Queuing delay'],
+          correctAnswer: 'Transmission delay',
+          unitTag: 'Mid 2024-2025',
+        },
+      ],
+    });
+
+    const parsed = await parseQuestionImport(aiExtractedSample, { defaultUnitTag: 'الوحدة الأولى' });
+    expect(parsed.summary.invalid).toBe(0);
+    expect(parsed.summary.ready).toBe(3);
+    expect(parsed.summary.duplicatesInInput).toBe(1);
+
+    expect(parsed.items[0].question.questionType).toBe('single_choice');
+    expect(parsed.items[0].question.unitTag).toBe('Mid 2021-2022');
+    expect(parsed.items[0].key.correctAnswer).toBe('a');
+
+    expect(parsed.items[1].question.questionType).toBe('true_false');
+    expect(parsed.items[1].question.unitTag).toBe('Quiz-1 C-D');
+    expect(parsed.items[1].key.correctAnswer).toBe(false);
+    expect(parsed.items[1].key.explanation).toBe('الصحيح: Switch');
+
+    expect(parsed.items[2].question.questionType).toBe('essay');
+    expect(parsed.items[2].question.unitTag).toBe('offline Quiz-1');
+    expect(parsed.items[2].question.aiGradingEnabled).toBe(true);
+    expect(parsed.items[2].key.gradingInstructions).toContain('255.255.255.240');
+  });
 });

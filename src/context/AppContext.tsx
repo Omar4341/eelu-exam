@@ -114,6 +114,7 @@ interface AppContextValue extends AttemptEngine, AdminCatalogActions {
   isGuest: boolean;
   signInWithEmail: (email: string, fullName?: string, yearId?: number | null) => void;
   signOut: () => void;
+  updateMyDisplayName: (fullName: string) => Promise<{ ok: boolean; error?: string }>;
   updateAcademicYear: (userId: string, yearId: number) => Promise<{ ok: boolean; error?: string }>;
   autoChangeStudentAcademicYear: (targetYearId: number) => Promise<{
     ok: boolean;
@@ -615,6 +616,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     commitState(prev => ({ ...prev, currentUserId: null, attempts: prev.attempts.filter(a => a.userId !== GUEST_USER_ID) }));
   }, [clearSession, commitState, engine]);
 
+  const updateMyDisplayName = useCallback(
+    async (rawName: string): Promise<{ ok: boolean; error?: string }> => {
+      const snap = stateRef.current;
+      const actor = snap.users.find((u) => u.userId === snap.currentUserId) ?? null;
+      if (!actor) return { ok: false, error: 'يجب تسجيل الدخول أولاً.' };
+      const cleaned = rawName.trim().replace(/\s+/g, ' ');
+      if (cleaned.length < 2 || cleaned.length > 80) {
+        return { ok: false, error: 'يجب أن يكون الاسم بين حرفين و80 حرفاً.' };
+      }
+
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase
+          .from('profiles')
+          .update({ full_name: cleaned })
+          .eq('user_id', actor.userId);
+        if (error) {
+          return { ok: false, error: 'تعذر حفظ الاسم الجديد على الخادم. حاول مرة أخرى.' };
+        }
+        // Keep auth metadata best-effort synced (non-blocking)
+        void supabase.auth.updateUser({ data: { full_name: cleaned } }).catch(() => undefined);
+      }
+
+      commitState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.userId === actor.userId ? { ...u, fullName: cleaned } : u
+        ),
+      }));
+      return { ok: true };
+    },
+    [commitState]
+  );
+
   const updateAcademicYear = useCallback(
     async (userId: string, yearId: number): Promise<{ ok: boolean; error?: string }> => {
       const snap = stateRef.current;
@@ -985,7 +1019,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
-  const { createFolder, createExam, addQuestionWithKey, importQuestionsBulk } = useMemo(
+  const { createFolder, createExam, addQuestionWithKey, updateQuestionWithKey, importQuestionsBulk } = useMemo(
     () => createAdminCatalogActions({
       read: () => stateRef.current,
       adminId: () => {
@@ -1490,25 +1524,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
+  const archiveQueueRef = useRef<Promise<void>>(Promise.resolve());
+
   const archiveQuestion = useCallback(
     (questionId: string) => {
       const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
       if (actor?.role !== 'admin') return;
-      const now = new Date().toISOString();
-      let createdVersion: ExamVersion | null = null;
-      let baseVersionId: string | undefined;
-      commitState((prev) => {
-        const target = prev.questions.find((q) => q.id === questionId);
-        if (!target) return prev;
-        const targetExam = prev.exams.find((e) => e.id === target.examId);
-        baseVersionId = targetExam?.currentVersionId;
-        const updatedQuestions = prev.questions.map((q) =>
-          q.id === questionId ? { ...q, archivedAt: now } : q
-        );
-        const activeIds = updatedQuestions
-          .filter((q) => q.examId === target.examId && !q.archivedAt)
+
+      const runOne = async () => {
+        const snap = stateRef.current;
+        const target = snap.questions.find((q) => q.id === questionId && !q.archivedAt);
+        if (!target) return;
+        const targetExam = snap.exams.find((e) => e.id === target.examId);
+        if (!targetExam) return;
+
+        const now = new Date().toISOString();
+        const baseVersionId = targetExam.currentVersionId;
+        const activeIds = snap.questions
+          .filter((q) => q.examId === target.examId && !q.archivedAt && q.id !== questionId)
           .map((q) => q.id);
-        const examVersions = prev.versions.filter((v) => v.examId === target.examId);
+        const examVersions = snap.versions.filter((v) => v.examId === target.examId);
         const nextVersionNum = examVersions.reduce((m, v) => Math.max(m, v.versionNumber), 0) + 1;
         const newVersionId = generateUuid();
         const newVersion: ExamVersion = {
@@ -1518,32 +1553,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           questionIds: activeIds,
           createdAt: now,
         };
-        createdVersion = newVersion;
-        return {
-          ...prev,
-          questions: updatedQuestions,
-          versions: [newVersion, ...prev.versions],
-          exams: prev.exams.map((e) =>
-            e.id === target.examId ? { ...e, currentVersionId: newVersionId } : e
-          ),
-          auditLogs: appendAudit(
-            prev,
-            'QUESTION_ARCHIVED',
-            'question',
+
+        let confirmedTotalPoints: number | undefined;
+        if (isSupabaseConfigured) {
+          const remoteRes = await examService.archiveQuestionRemote(
             questionId,
-            `أرشفة السؤال (بدون حذف) وإنشاء الإصدار رقم ${nextVersionNum}`
-          ),
-        };
-      });
-      if (isSupabaseConfigured && createdVersion) {
-        void examService.archiveQuestionRemote(
-          questionId,
-          now,
-          createdVersion,
-          actor.userId,
-          baseVersionId
-        );
-      }
+            now,
+            newVersion,
+            actor.userId,
+            baseVersionId
+          );
+          if (!remoteRes.ok) {
+            return;
+          }
+          confirmedTotalPoints = remoteRes.totalPoints;
+        }
+
+        commitState((prev) => {
+          const updatedQuestions = prev.questions.map((q) =>
+            q.id === questionId ? { ...q, archivedAt: now } : q
+          );
+          const remainingForExam = updatedQuestions.filter(
+            (q) => q.examId === target.examId && !q.archivedAt
+          );
+          const computedSum = Math.max(
+            1,
+            Math.round(
+              remainingForExam.reduce((acc, q) => acc + (Number.isFinite(q.rawPoints) ? q.rawPoints : 1), 0) * 100
+            ) / 100
+          );
+          return {
+            ...prev,
+            questions: updatedQuestions,
+            versions: [newVersion, ...prev.versions],
+            exams: prev.exams.map((e) =>
+              e.id === target.examId
+                ? {
+                    ...e,
+                    currentVersionId: newVersionId,
+                    totalPoints:
+                      typeof confirmedTotalPoints === 'number'
+                        ? confirmedTotalPoints
+                        : e.equalWeight
+                          ? e.totalPoints
+                          : computedSum,
+                  }
+                : e
+            ),
+            auditLogs: appendAudit(
+              prev,
+              'QUESTION_ARCHIVED',
+              'question',
+              questionId,
+              `أرشفة السؤال (بدون حذف) وإنشاء الإصدار رقم ${nextVersionNum}`
+            ),
+          };
+        });
+      };
+
+      archiveQueueRef.current = archiveQueueRef.current.then(runOne, runOne);
     },
     [commitState]
   );
@@ -1882,6 +1950,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isGuest: !currentUser,
       signInWithEmail,
       signOut,
+      updateMyDisplayName,
       updateAcademicYear,
       autoChangeStudentAcademicYear,
       updateUserRole,
@@ -1908,6 +1977,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       assignQuestionsUnitTag,
       renameExamUnitTag,
       addQuestionWithKey,
+      updateQuestionWithKey,
       archiveQuestion,
       importQuestionsBulk,
       gradeEssayAnswer,
@@ -1943,6 +2013,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       getAdminQuestionKey,
       signInWithEmail,
       signOut,
+      updateMyDisplayName,
       updateAcademicYear,
       autoChangeStudentAcademicYear,
       updateUserRole,
@@ -1968,6 +2039,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       assignQuestionsUnitTag,
       renameExamUnitTag,
       addQuestionWithKey,
+      updateQuestionWithKey,
       archiveQuestion,
       importQuestionsBulk,
       gradeEssayAnswer,

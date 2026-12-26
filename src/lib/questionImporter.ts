@@ -170,11 +170,19 @@ const EXPL_ALIASES = A(
   'why',
   'note',
   'notes',
-  'gradinginstructions',
   'الشرح',
   'التفسير',
   'توضيح'
 );
+const GRADING_ALIASES = A(
+  'gradinginstructions',
+  'rubric',
+  'modelanswer',
+  'modelsolution',
+  'الاجابةالنموذجية',
+  'معاييرالتصحيح'
+);
+const AI_GRADING_ALIASES = A('aigradingenabled', 'aigrading', 'autogradeessay');
 const UNIT_ALIASES = A(
   'unittag',
   'unit',
@@ -996,6 +1004,7 @@ async function buildCandidateFromObj(
   let correctAnswer: QuestionKey['correctAnswer'] = null;
   let acceptedAnswers: string[] | undefined;
   let gradingInstructions: string | undefined;
+  let aiGradingEnabled = false;
 
   if (questionType === 'matching') {
     if (!matchingData || matchingData.left.length < 2) {
@@ -1026,16 +1035,20 @@ async function buildCandidateFromObj(
       correctAnswer = b;
     }
   } else if (questionType === 'essay') {
-    const modelText = ansItems.length
-      ? cleanText(ansItems.map((x) => textOf(x)).join('\n'))
-      : '';
+    const explicitRubric = cleanText(textOf(g(GRADING_ALIASES)));
+    const modelText =
+      explicitRubric ||
+      (ansItems.length ? cleanText(ansItems.map((x) => textOf(x)).join('\n')) : '');
+    const explicitAiFlag = g(AI_GRADING_ALIASES);
     if (modelText) {
       gradingInstructions = modelText;
-      if (!explanation) explanation = `الإجابة النموذجية: ${modelText}`;
+      aiGradingEnabled = explicitAiFlag === undefined ? true : toBool(explicitAiFlag) !== false;
+      if (!explanation) explanation = `الإجابة النموذجية:\n${modelText}`;
     } else {
-      gradingInstructions = explanation || 'تصحيح يدوي بواسطة الأدمن / AI';
+      gradingInstructions = explanation || 'تصحيح يدوي بواسطة الأدمن';
+      aiGradingEnabled = explicitAiFlag !== undefined && toBool(explicitAiFlag) === true;
     }
-    if (rawOptions.length === 0 && !explicitType && ansItems.length === 0) {
+    if (rawOptions.length === 0 && !explicitType && ansItems.length === 0 && !explicitRubric) {
       addIssue('warn', 'inferred_essay', 'سؤال بدون اختيارات أو إجابة — تم اعتباره سؤالاً مقالياً');
     }
     correctAnswer = null;
@@ -1174,6 +1187,7 @@ async function buildCandidateFromObj(
     ...(mathLatex ? { mathLatex } : {}),
     rawPoints,
     unitTag,
+    ...(questionType === 'essay' ? { aiGradingEnabled } : {}),
   };
 
   const key: Omit<QuestionKey, 'questionId'> = {

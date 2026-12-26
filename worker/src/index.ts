@@ -1,5 +1,6 @@
 import {
   handleAiExtractQuestions,
+  handleAiGradeEssays,
   handleAiSupportChat,
   handleAiTranslateQuestion,
 } from './ai';
@@ -780,6 +781,17 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
       }
       if (pathname === '/api/ai/extract-questions' && request.method === 'POST') {
         return handleAiExtractQuestions(request, env, rateLimiter, fetchFn);
+      }
+
+      const aiGradeMatch = /^\/api\/attempts\/([^/]+)\/grade-ai-essays$/.exec(pathname);
+      if (aiGradeMatch && request.method === 'POST') {
+        return handleAiGradeEssays(
+          decodeURIComponent(aiGradeMatch[1]),
+          request,
+          env,
+          rateLimiter,
+          fetchFn
+        );
       }
 
       // NO general /api/send-email endpoint exists

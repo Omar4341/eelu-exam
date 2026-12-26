@@ -42,6 +42,7 @@ export interface SupportBotUserContext {
   user: UserProfile;
   pendingEssayAttempts: Array<{ examTitle: string; submittedAt?: string | null }>;
   inProgressAttempts: Array<{ examTitle: string; answeredCount: number }>;
+  availableCatalog?: Array<{ folderTitle: string; folderCode?: string; examTitles: string[] }>;
 }
 
 export interface SupportBotReply {
@@ -301,13 +302,37 @@ function isThanksOrClosing(norm: string): boolean {
   );
 }
 
-function isAcademicYearChangeIntent(norm: string): boolean {
-  const hasYearNoun = /(فرقه|فرقتي|الفرقه|سنه|سنتي|السنه الدراسيه|الصف الدراسي|الدفعه)/.test(norm);
-  const hasChangeOrIdentity =
-    /(تغيير|تغير|غير|اغير|نغير|تعديل|اعدل|غلط|بالغلط|غلطت|خطا|حول|احول|تحويل|انقل|نقل|انا|عملت|اخترت|سجلت|مش|بدل|ابدل|تبديل|اولي|ثانيه|تانيه|ثالثه|تالته|رابعه|[1-4])/.test(
+function isCatalogQueryIntent(norm: string): boolean {
+  const hasCatalogNoun =
+    /(امتحان|امتحانات|اختبار|اختبارات|كويز|كويزات|ماده|مواد|مجلد|مجلدات|فولدر|فولدرات)/.test(norm);
+  const hasAvailabilityCue =
+    /(متاح|متاحه|متاحلي|متاح ليا|متاح لي|موجود|موجوده|عندي|فيها|ايه اللي|اي اللي|اي الامتحان|ايه الامتحان|قائمه|عرض)/.test(
       norm
     );
-  return hasYearNoun && hasChangeOrIdentity;
+  return hasCatalogNoun && hasAvailabilityCue;
+}
+
+function isAcademicYearChangeIntent(norm: string): boolean {
+  const hasYearNoun = /(فرقه|فرقتي|الفرقه|سنه|سنتي|السنه الدراسيه|الصف الدراسي|الدفعه)/.test(norm);
+  const hasExplicitChangeVerb =
+    /(تغيير|تغير|غير|اغير|نغير|تعديل|اعدل|غلط|بالغلط|غلطت|خطا|حول|احول|تحويل|انقل|نقل|بدل|ابدل|تبديل|مش فرقتي|عملت.*غلط|سجلت.*غلط|اخترت.*غلط)/.test(
+      norm
+    );
+
+  // Questions asking about available exams/folders in the student's year must NEVER trigger year change
+  if (isCatalogQueryIntent(norm) && !hasExplicitChangeVerb) {
+    return false;
+  }
+
+  if (hasYearNoun && hasExplicitChangeVerb) {
+    return true;
+  }
+
+  // Handle implicit self-correction statements like "أنا رابعة مش تانية" or "عملت تانية وأنا أولى"
+  const hasMistakenIdentity =
+    /(عملت|اخترت|سجلت|مش|بدل)/.test(norm) &&
+    /(اولي|ثانيه|تانيه|ثالثه|تالته|رابعه|[1-4])/.test(norm);
+  return hasMistakenIdentity && !isCatalogQueryIntent(norm);
 }
 
 function isHumanEscalationIntent(norm: string): boolean {
@@ -623,6 +648,29 @@ export const supportBotService = {
       } catch {
         // Gracefully fall back to local Arabic RAG knowledge chunks if offline
       }
+    }
+
+    // 5.8 Offline / Local Catalog Listing (when Worker AI is offline or unconfigured)
+    if (isCatalogQueryIntent(norm)) {
+      const yearName = getYearNameAr(user.academicYearId);
+      const catalog = ctx.availableCatalog ?? [];
+      if (catalog.length === 0) {
+        return {
+          text: `لا توجد حالياً مجلدات أو اختبارات منشورة لـ **${yearName}**. بمجرد إضافة الأدمن اختبارات جديدة ستظهر في صفحتك الرئيسية فوراً.`,
+          sourceLabel: 'المواد والاختبارات المتاحة',
+        };
+      }
+      const lines = catalog.map((f) => {
+        const label = f.folderCode ? `${f.folderTitle} (${f.folderCode})` : f.folderTitle;
+        if (f.examTitles.length === 0) {
+          return `• فولدر **${label}**: لا توجد اختبارات منشورة بعد`;
+        }
+        return `• فولدر **${label}**: ${f.examTitles.map((t) => `«${t}»`).join('، ')}`;
+      });
+      return {
+        text: `المجلدات والاختبارات المتاحة حالياً لـ **${yearName}**:\n${lines.join('\n')}`,
+        sourceLabel: 'المواد والاختبارات المتاحة',
+      };
     }
 
     // 6. Weighted Local RAG Retrieval over Platform Knowledge Chunks (Offline Fallback)

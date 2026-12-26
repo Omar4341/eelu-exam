@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { useAdminSave } from './useAdminSave';
 import { FolderCoverImage } from '../FolderCoverImage';
+import { ProtectedImage } from '../ProtectedImage';
 import { useApp } from '../../context/AppContext';
 import { ACADEMIC_YEARS } from '../../data/academicYears';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
@@ -120,6 +121,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     updateFolder,
     deleteExam,
     addQuestionWithKey,
+    updateQuestionWithKey,
     archiveQuestion,
     importQuestionsBulk,
     reorderExamUnitTag,
@@ -206,7 +208,6 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   };
   const [exDuration, setExDuration] = useState<number>(0);
   const [exMaxAttempts, setExMaxAttempts] = useState<number>(0);
-  const [exTotalPoints, setExTotalPoints] = useState<number>(10);
   const [exPublished, setExPublished] = useState<boolean>(true);
   const [exAllowGuest, setExAllowGuest] = useState<boolean>(false);
   const [exExternalUrl, setExExternalUrl] = useState('');
@@ -240,11 +241,15 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [extractParsing, setExtractParsing] = useState(false);
   const [extractMsg, setExtractMsg] = useState<string | null>(null);
 
-  // Add Single Question Form
+  // Add / Edit Single Question Form
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [qType, setQType] = useState<QuestionType>('single_choice');
   const [qPrompt, setQPrompt] = useState('');
   const [qUnitTag, setQUnitTag] = useState('الوحدة الأولى');
   const [qPoints, setQPoints] = useState(1);
+  const [qImageUrl, setQImageUrl] = useState('');
+  const [qImageError, setQImageError] = useState<string | null>(null);
+  const [qImageUploading, setQImageUploading] = useState(false);
   const [qOptA, setQOptA] = useState('');
   const [qOptB, setQOptB] = useState('');
   const [qOptC, setQOptC] = useState('');
@@ -255,10 +260,16 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     { left: '', right: '' },
   ]);
   const [qCorrectSingle, setQCorrectSingle] = useState('a');
-  const [qCorrectMulti, setQCorrectMulti] = useState<string[]>(['a', 'c']);
+  const [qCorrectMulti, setQCorrectMulti] = useState<string[]>(['a']);
   const [qCorrectTF, setQCorrectTF] = useState(true);
   const [qFillAccepted, setQFillAccepted] = useState('');
   const [qExplanation, setQExplanation] = useState('');
+  const [qAiGrading, setQAiGrading] = useState(false);
+  const [qGradingInstructions, setQGradingInstructions] = useState('');
+  const [qAnswerImage, setQAnswerImage] = useState('');
+  const [qAnswerImageError, setQAnswerImageError] = useState<string | null>(null);
+  const [qAnswerImageUploading, setQAnswerImageUploading] = useState(false);
+  const [qFormError, setQFormError] = useState<string | null>(null);
 
   // Reset per-exam filter state when switching exams
   useEffect(() => {
@@ -303,7 +314,6 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setExFolderError(null);
     setExDuration(0);
     setExMaxAttempts(0);
-    setExTotalPoints(10);
     setExPublished(true);
     setExAllowGuest(false);
     setExExternalUrl('');
@@ -324,7 +334,6 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setExFolderError(null);
     setExDuration(exam.durationMinutes ?? 0);
     setExMaxAttempts(exam.maxAttempts);
-    setExTotalPoints(exam.totalPoints);
     setExPublished(exam.isPublished);
     setExAllowGuest(Boolean(exam.allowGuest));
     setExExternalUrl(exam.externalUrl ?? '');
@@ -346,14 +355,24 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       return;
     }
     setExFolderError(null);
+    const activeQs = editingExamId ? getQuestionsForExam(editingExamId) : [];
+    const autoTotalPoints =
+      activeQs.length > 0
+        ? Math.max(
+            1,
+            Math.round(
+              activeQs.reduce((sum, q) => sum + (Number.isFinite(q.rawPoints) ? q.rawPoints : 1), 0) * 100
+            ) / 100
+          )
+        : 1;
     const payload = {
       title: exTitle.trim(),
       description: exDesc.trim(),
       coverImageUrl: exCover.trim() || undefined,
       folderId: resolvedFolderId,
       durationMinutes: exDuration > 0 ? exDuration : null,
-      totalPoints: exTotalPoints || 10,
-      equalWeight: true,
+      totalPoints: autoTotalPoints,
+      equalWeight: false,
       maxAttempts: Math.max(0, exMaxAttempts),
       reviewPolicy: 'after_submit' as const,
       isPublished: exPublished,
@@ -438,41 +457,242 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     return Array.from(map.entries());
   }, [filteredQuestions]);
 
+  const openAddQuestionModal = () => {
+    setEditingQuestionId(null);
+    setQType('single_choice');
+    setQPrompt('');
+    setQUnitTag(qUnitFilter !== 'ALL' ? qUnitFilter : (allUnitTags[0] ?? 'الوحدة الأولى'));
+    setQPoints(1);
+    setQImageUrl('');
+    setQImageError(null);
+    setQOptA('');
+    setQOptB('');
+    setQOptC('');
+    setQOptD('');
+    setQMatchPairs([
+      { left: '', right: '' },
+      { left: '', right: '' },
+      { left: '', right: '' },
+    ]);
+    setQCorrectSingle('a');
+    setQCorrectMulti(['a']);
+    setQCorrectTF(true);
+    setQFillAccepted('');
+    setQExplanation('');
+    setQAiGrading(false);
+    setQGradingInstructions('');
+    setQAnswerImage('');
+    setQAnswerImageError(null);
+    setQFormError(null);
+    save.clearError();
+    setAddQModalOpen(true);
+  };
+
+  const openEditQuestionModal = (q: StudentQuestion) => {
+    const key = getAdminQuestionKey(q.id);
+    setEditingQuestionId(q.id);
+    setQType(q.questionType);
+    setQPrompt(q.prompt);
+    setQUnitTag(q.unitTag?.trim() || 'عام');
+    setQPoints(Number.isFinite(q.rawPoints) && q.rawPoints > 0 ? q.rawPoints : 1);
+    setQImageUrl(q.imageUrl ?? '');
+    setQImageError(null);
+
+    const opts = q.options ?? [];
+    setQOptA(opts[0]?.text ?? '');
+    setQOptB(opts[1]?.text ?? '');
+    setQOptC(opts[2]?.text ?? '');
+    setQOptD(opts[3]?.text ?? '');
+
+    if (q.questionType === 'single_choice') {
+      const rawAns = typeof key?.correctAnswer === 'string' ? key.correctAnswer : 'a';
+      setQCorrectSingle(['a', 'b', 'c', 'd'].includes(rawAns) ? rawAns : 'a');
+    } else {
+      setQCorrectSingle('a');
+    }
+
+    if (q.questionType === 'multiple_choice' && Array.isArray(key?.correctAnswer)) {
+      const validIds = key.correctAnswer.filter((id) => ['a', 'b', 'c', 'd'].includes(id));
+      setQCorrectMulti(validIds.length > 0 ? validIds : ['a']);
+    } else {
+      setQCorrectMulti(['a']);
+    }
+
+    setQCorrectTF(q.questionType === 'true_false' ? key?.correctAnswer !== false : true);
+
+    if (q.questionType === 'fill_blank') {
+      const acc = key?.acceptedAnswers?.length
+        ? key.acceptedAnswers
+        : key?.correctAnswer
+          ? [String(key.correctAnswer)]
+          : [];
+      setQFillAccepted(acc.join(', '));
+    } else {
+      setQFillAccepted('');
+    }
+
+    if (q.questionType === 'matching' && q.matchingLeft && q.matchingRight) {
+      const correctMap =
+        key?.correctAnswer && typeof key.correctAnswer === 'object' && !Array.isArray(key.correctAnswer)
+          ? (key.correctAnswer as Record<string, string>)
+          : {};
+      const pairs = q.matchingLeft.map((left) => {
+        const rightObj = q.matchingRight?.find((r) => r.id === correctMap[left.id]);
+        return { left: left.text, right: rightObj?.text ?? '' };
+      });
+      setQMatchPairs(
+        pairs.length >= 2
+          ? pairs
+          : [
+              { left: '', right: '' },
+              { left: '', right: '' },
+            ]
+      );
+    } else {
+      setQMatchPairs([
+        { left: '', right: '' },
+        { left: '', right: '' },
+        { left: '', right: '' },
+      ]);
+    }
+
+    setQExplanation(key?.explanation ?? '');
+    setQAiGrading(q.questionType === 'essay' && Boolean(q.aiGradingEnabled));
+    setQGradingInstructions(key?.gradingInstructions ?? '');
+    setQAnswerImage(key?.answerImage ?? '');
+    setQAnswerImageError(null);
+    setQFormError(null);
+    save.clearError();
+    setAddQModalOpen(true);
+  };
+
+  const handleQuestionImageUpload = async (file: File | undefined) => {
+    if (!file || !managingExamId) return;
+    setQImageError(null);
+    const check = isAllowedImageUpload(file);
+    if (!check.ok) {
+      setQImageError(check.reason ?? 'نوع الصورة غير مسموح (PNG / JPG / WebP فقط، يُمنع SVG).');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setQImageError('الحد الأقصى لحجم صورة السؤال 3 ميجابايت.');
+      return;
+    }
+    if (isSupabaseConfigured) {
+      setQImageUploading(true);
+      const uploaded = await fileService.uploadFile(file, {
+        purpose: 'question_image',
+        examId: managingExamId,
+        allowGuest: Boolean(managingExam?.allowGuest),
+      });
+      setQImageUploading(false);
+      if (!uploaded.ok || !uploaded.url) {
+        setQImageError(uploaded.error ?? 'تعذر رفع صورة السؤال إلى الخادم.');
+        return;
+      }
+      setQImageUrl(uploaded.url);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setQImageUrl(String(reader.result));
+    reader.readAsDataURL(file);
+  };
+
+  const handleAnswerImageUpload = async (file: File | undefined) => {
+    if (!file || !managingExamId) return;
+    setQAnswerImageError(null);
+    const check = isAllowedImageUpload(file);
+    if (!check.ok) {
+      setQAnswerImageError(check.reason ?? 'نوع الصورة غير مسموح (PNG / JPG / WebP فقط، يُمنع SVG).');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setQAnswerImageError('الحد الأقصى لحجم صورة الحل النموذجي 3 ميجابايت.');
+      return;
+    }
+    if (isSupabaseConfigured) {
+      setQAnswerImageUploading(true);
+      const uploaded = await fileService.uploadFile(file, {
+        purpose: 'answer_image',
+        examId: managingExamId,
+      });
+      setQAnswerImageUploading(false);
+      if (!uploaded.ok || !uploaded.url) {
+        setQAnswerImageError(uploaded.error ?? 'تعذر رفع صورة الحل النموذجي إلى الخادم.');
+        return;
+      }
+      setQAnswerImage(uploaded.url);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setQAnswerImage(String(reader.result));
+    reader.readAsDataURL(file);
+  };
+
   const handleAddSingleQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!managingExamId || !qPrompt.trim()) return;
+    if (qImageUploading || qAnswerImageUploading) {
+      setQFormError('انتظر اكتمال رفع الصورة قبل الحفظ.');
+      return;
+    }
+    setQFormError(null);
 
-    const question: Omit<StudentQuestion, 'id' | 'sortOrder'> = {
-      examId: managingExamId,
+    const safePoints =
+      Number.isFinite(qPoints) && qPoints > 0 ? Math.round(qPoints * 100) / 100 : 1;
+
+    const questionPatch: Omit<StudentQuestion, 'id' | 'examId' | 'sortOrder'> = {
       questionType: qType,
       prompt: qPrompt.trim(),
-      rawPoints: Math.max(1, qPoints),
+      imageUrl: qImageUrl.trim() || undefined,
+      rawPoints: safePoints,
       unitTag: qUnitTag.trim() || 'عام',
+      aiGradingEnabled: qType === 'essay' ? qAiGrading : false,
     };
 
     const key: Omit<QuestionKey, 'questionId'> = {
       correctAnswer: null,
       explanation: qExplanation.trim() || undefined,
     };
+
     if (qType === 'single_choice' || qType === 'multiple_choice') {
-      question.options = [
+      const options = [
         { id: 'a', text: qOptA.trim() || 'الخيار الأول' },
         { id: 'b', text: qOptB.trim() || 'الخيار الثاني' },
         ...(qOptC.trim() ? [{ id: 'c', text: qOptC.trim() }] : []),
         ...(qOptD.trim() ? [{ id: 'd', text: qOptD.trim() }] : []),
       ];
-      key.correctAnswer = qType === 'single_choice' ? qCorrectSingle : qCorrectMulti;
+      const validIds = new Set(options.map((o) => o.id));
+      questionPatch.options = options;
+      if (qType === 'single_choice') {
+        key.correctAnswer = validIds.has(qCorrectSingle) ? qCorrectSingle : options[0].id;
+      } else {
+        const filteredMulti = qCorrectMulti.filter((id) => validIds.has(id));
+        key.correctAnswer = filteredMulti.length > 0 ? filteredMulti : [options[0].id];
+      }
     } else if (qType === 'true_false') {
       key.correctAnswer = qCorrectTF;
     } else if (qType === 'fill_blank') {
       const accepted = qFillAccepted
-        .split(',')
+        .split(/[,،]/)
         .map((s) => s.trim())
         .filter(Boolean);
-      key.correctAnswer = accepted[0] ?? '';
+      if (accepted.length === 0) {
+        setQFormError('يرجى كتابة إجابة مقبولة واحدة على الأقل لسؤال إكمال الفراغ.');
+        return;
+      }
+      key.correctAnswer = accepted[0];
       key.acceptedAnswers = accepted;
     } else if (qType === 'essay') {
-      key.gradingInstructions = qExplanation.trim() || 'تقييم شامل بواسطة AI / الأدمن';
+      if (qAiGrading && !qGradingInstructions.trim() && !qAnswerImage.trim()) {
+        setQFormError('للتصحيح بالذكاء الاصطناعي، يرجى إدخال الحل النموذجي (نص أو صورة أو كلاهما).');
+        return;
+      }
+      key.gradingInstructions =
+        qGradingInstructions.trim() ||
+        qExplanation.trim() ||
+        (qAiGrading ? undefined : 'تصحيح يدوي من الأدمن');
+      key.answerImage = qAnswerImage.trim() || undefined;
     } else {
       const validPairs = qMatchPairs
         .map((p, idx) => ({
@@ -493,14 +713,24 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       finalPairs.forEach((_, idx) => {
         correctPairs[`l${idx + 1}`] = `r${idx + 1}`;
       });
-      question.matchingLeft = matchingLeft;
-      question.matchingRight = matchingRight;
+      questionPatch.matchingLeft = matchingLeft;
+      questionPatch.matchingRight = matchingRight;
       key.correctAnswer = correctPairs;
     }
 
-    const saved = await save.run(() => addQuestionWithKey(question, key));
+    const saved = editingQuestionId
+      ? await save.run(() =>
+          updateQuestionWithKey(managingExamId, editingQuestionId, questionPatch, key)
+        )
+      : await save.run(() =>
+          addQuestionWithKey({ examId: managingExamId, ...questionPatch }, key)
+        );
     if (!saved) return;
+
+    setEditingQuestionId(null);
     setQPrompt('');
+    setQImageUrl('');
+    setQImageError(null);
     setQOptA('');
     setQOptB('');
     setQOptC('');
@@ -511,6 +741,11 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       { left: '', right: '' },
     ]);
     setQExplanation('');
+    setQAiGrading(false);
+    setQGradingInstructions('');
+    setQAnswerImage('');
+    setQAnswerImageError(null);
+    setQFormError(null);
     setAddQModalOpen(false);
   };
 
@@ -856,7 +1091,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                           return (
                             <option key={f.id} value={f.id}>
                               {yrShort ? `${yrShort} — ` : ''}
-                              {getFolderPathLabel(f.id)} ({f.code})
+                              {getFolderPathLabel(f.id)}
+                              {f.code.trim() ? ` (${f.code})` : ''}
                             </option>
                           );
                         })
@@ -868,17 +1104,25 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                       </p>
                     )}
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
-                      الدرجة الكلية
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={exTotalPoints}
-                      onChange={(e) => setExTotalPoints(Number(e.target.value))}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                    />
+                  <div className="flex flex-col justify-center rounded-xl border border-blue-200/80 bg-blue-50/70 px-3.5 py-2.5 dark:border-sky-800/70 dark:bg-sky-950/35">
+                    <span className="text-xs font-extrabold text-blue-950 dark:text-sky-200">
+                      الدرجة الكلية:{' '}
+                      {editingExamId
+                        ? (() => {
+                            const qs = getQuestionsForExam(editingExamId);
+                            const sum = qs.reduce(
+                              (acc, q) => acc + (Number.isFinite(q.rawPoints) ? q.rawPoints : 1),
+                              0
+                            );
+                            return qs.length > 0
+                              ? `${Math.round(sum * 100) / 100} درجة (${qs.length} سؤال)`
+                              : 'تُحسب تلقائياً عند إضافة الأسئلة';
+                          })()
+                        : 'تلقائية من مجموع درجات الأسئلة'}
+                    </span>
+                    <span className="mt-0.5 text-[10px] font-semibold text-blue-800/80 dark:text-sky-300/80">
+                      كل سؤال بدرجته الخاصة (الافتراضي 1 درجة لكل سؤال)
+                    </span>
                   </div>
                 </div>
 
@@ -1147,6 +1391,12 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 <span>•</span>
                 <span>{examQuestions.length} سؤال</span>
                 <span>•</span>
+                <span className="text-[#0080FF] dark:text-sky-400">
+                  {examQuestions.length > 0
+                    ? `${Math.round(examQuestions.reduce((acc, q) => acc + (Number.isFinite(q.rawPoints) ? q.rawPoints : 1), 0) * 100) / 100} درجة`
+                    : `${managingExam.totalPoints} درجة`}
+                </span>
+                <span>•</span>
                 <span>{allUnitTags.length} تصنيف</span>
                 <span>•</span>
                 <span
@@ -1191,13 +1441,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                setQUnitTag(
-                  qUnitFilter !== 'ALL' ? qUnitFilter : (allUnitTags[0] ?? 'الوحدة الأولى')
-                );
-                save.clearError();
-                setAddQModalOpen(true);
-              }}
+              onClick={openAddQuestionModal}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
             >
               <Plus className="h-4 w-4" />
@@ -1827,9 +2071,27 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                               <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                 {q.rawPoints} نقطة
                               </span>
+                              {q.questionType === 'essay' && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-extrabold ${
+                                    q.aiGradingEnabled
+                                      ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
+                                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                  }`}
+                                >
+                                  {q.aiGradingEnabled ? (
+                                    <>
+                                      <Sparkles className="h-3 w-3" />
+                                      تصحيح بالـ AI
+                                    </>
+                                  ) : (
+                                    'تصحيح يدوي من الأدمن'
+                                  )}
+                                </span>
+                              )}
                             </div>
 
-                            {/* Per-Question Reorder + Archive */}
+                            {/* Per-Question Reorder + Edit + Archive */}
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
@@ -1851,9 +2113,17 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                               </button>
                               <button
                                 type="button"
+                                onClick={() => openEditQuestionModal(q)}
+                                title="تعديل السؤال"
+                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition hover:bg-blue-50 hover:text-[#0080FF] dark:text-slate-300 dark:hover:bg-sky-500/15 dark:hover:text-sky-300"
+                              >
+                                <Edit3 className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => archiveQuestion(q.id)}
                                 title="أرشفة السؤال (بدون حذف)"
-                                className="mr-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
                               >
                                 <Trash2 className="h-4 w-4" />
                               </button>
@@ -1864,6 +2134,16 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                           <p className="mt-3 font-heading text-sm leading-relaxed font-extrabold text-slate-900 dark:text-white">
                             {q.prompt}
                           </p>
+
+                          {q.imageUrl && (
+                            <div className="mt-2.5">
+                              <ProtectedImage
+                                src={q.imageUrl}
+                                alt="صورة السؤال"
+                                className="max-h-48 rounded-xl border border-slate-200 object-contain dark:border-slate-700"
+                              />
+                            </div>
+                          )}
 
                           {/* Preview: Single / Multiple Choice */}
                           {q.options && (
@@ -1998,11 +2278,24 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
                           {/* Preview: Essay */}
                           {q.questionType === 'essay' && (
-                            <div className="mt-3 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
-                              <span className="font-extrabold">معايير التصحيح: </span>
-                              {key?.gradingInstructions ||
-                                key?.explanation ||
-                                'يُصحح يدوياً من الأدمن أو بالـ AI بعد التسليم.'}
+                            <div className="mt-3 space-y-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
+                              <div>
+                                <span className="font-extrabold">
+                                  {q.aiGradingEnabled ? 'الحل النموذجي للـ AI: ' : 'معايير التصحيح: '}
+                                </span>
+                                {key?.gradingInstructions ||
+                                  key?.explanation ||
+                                  (q.aiGradingEnabled
+                                    ? 'يُصحح بالذكاء الاصطناعي باستخدام صورة الحل النموذجي.'
+                                    : 'يُصحح يدوياً من الأدمن بعد التسليم.')}
+                              </div>
+                              {key?.answerImage && (
+                                <ProtectedImage
+                                  src={key.answerImage}
+                                  alt="صورة الحل النموذجي"
+                                  className="max-h-36 rounded-lg border border-amber-300/70 object-contain dark:border-amber-700"
+                                />
+                              )}
                             </div>
                           )}
                         </div>
@@ -2031,7 +2324,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
               >
                 <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
                   <h3 className="font-heading text-lg font-black text-slate-900 dark:text-white">
-                    إضافة سؤال جديد
+                    {editingQuestionId ? 'تعديل السؤال' : 'إضافة سؤال جديد'}
                   </h3>
                   <button
                     aria-label="إغلاق"
@@ -2075,11 +2368,12 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-bold text-slate-500">
-                        الدرجة الخام
+                        درجة السؤال (الافتراضي 1)
                       </label>
                       <input
                         type="number"
-                        min={1}
+                        min={0.5}
+                        step="0.5"
                         value={qPoints}
                         onChange={(e) => setQPoints(Number(e.target.value))}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
@@ -2117,6 +2411,61 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                       onChange={(e) => setQPrompt(e.target.value)}
                       className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-900"
                     />
+                  </div>
+
+                  {/* Optional Question Image Upload (Works for Essay & All Question Types) */}
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-slate-500">
+                        صورة السؤال (اختياري)
+                      </label>
+                      {qImageUrl.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQImageUrl('');
+                            setQImageError(null);
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-600 hover:bg-rose-600 hover:text-white dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          إزالة الصورة
+                        </button>
+                      )}
+                    </div>
+                    {qImageError && (
+                      <div className="mb-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                        {qImageError}
+                      </div>
+                    )}
+                    {qImageUrl.trim() ? (
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-900/60">
+                        <ProtectedImage
+                          src={qImageUrl}
+                          alt="صورة السؤال"
+                          className="mx-auto max-h-40 rounded-xl object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-4 py-3 text-xs font-bold text-slate-600 transition hover:border-[#0080FF] hover:bg-blue-50/40 dark:border-slate-700 dark:bg-[#111B2E] dark:text-slate-300 dark:hover:border-sky-400">
+                        <Upload className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
+                        <span>
+                          {qImageUploading
+                            ? 'جارٍ رفع صورة السؤال...'
+                            : 'اضغط لرفع صورة للسؤال (PNG / JPG / WebP حتى 3 ميجابايت)'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={qImageUploading}
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleQuestionImageUpload(e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
                   </div>
 
                   {(qType === 'single_choice' || qType === 'multiple_choice') && (
@@ -2295,6 +2644,138 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     />
                   )}
 
+                  {/* Essay Grading Mode: Manual Admin vs Lenient AI Model */}
+                  {qType === 'essay' && (
+                    <div className="space-y-3 rounded-2xl border border-indigo-200/80 bg-indigo-50/45 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/25">
+                      <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                        طريقة تصحيح السؤال المقالي
+                      </label>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => setQAiGrading(false)}
+                          className={`flex cursor-pointer items-center gap-2.5 rounded-xl border-2 px-3.5 py-2.5 text-right transition ${
+                            !qAiGrading
+                              ? 'border-[#0080FF] bg-white text-[#0066CC] shadow-xs dark:border-sky-400 dark:bg-slate-900 dark:text-sky-300'
+                              : 'border-slate-200 bg-white/70 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-300'
+                          }`}
+                        >
+                          <Users className="h-4 w-4 shrink-0" />
+                          <div>
+                            <div className="text-xs font-extrabold">تصحيح يدوي من الأدمن</div>
+                            <div className="text-[10px] font-semibold opacity-75">
+                              يظهر في تبويب التصحيح لتراجعه بنفسك
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQAiGrading(true)}
+                          className={`flex cursor-pointer items-center gap-2.5 rounded-xl border-2 px-3.5 py-2.5 text-right transition ${
+                            qAiGrading
+                              ? 'border-indigo-600 bg-white text-indigo-700 shadow-xs dark:border-indigo-400 dark:bg-slate-900 dark:text-indigo-300'
+                              : 'border-slate-200 bg-white/70 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-300'
+                          }`}
+                        >
+                          <Sparkles className="h-4 w-4 shrink-0" />
+                          <div>
+                            <div className="text-xs font-extrabold">تصحيح بالذكاء الاصطناعي (AI)</div>
+                            <div className="text-[10px] font-semibold opacity-75">
+                              تقييم تلقائي مرن فور التسليم مع ملاحظة للطالب
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+
+                      {qAiGrading && (
+                        <div className="space-y-3 pt-1">
+                          <div className="rounded-xl border border-indigo-200/80 bg-white/90 px-3 py-2 text-[11px] font-semibold text-indigo-900 dark:border-indigo-800/60 dark:bg-slate-900/80 dark:text-indigo-200">
+                            التصحيح المرن مفعّل تلقائياً: لا يدقّق في الحروف الكبيرة أو الصغيرة (مثل{' '}
+                            <span className="font-mono font-bold">LION / lion</span>)، ولو أخطأ الطالب
+                            إملائياً بشكل بسيط (مثل <span className="font-mono font-bold">LIONE</span>)
+                            يُنبهه بلطف على الكتابة/النطق ويحسبها صحيحة.
+                          </div>
+
+                          <div>
+                            <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                              الحل النموذجي للذكاء الاصطناعي (نص)
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={qGradingInstructions}
+                              onChange={(e) => setQGradingInstructions(e.target.value)}
+                              placeholder="اكتب الإجابة النموذجية أو النقاط الأساسية التي يصحّح بناءً عليها الموديل..."
+                              className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                            />
+                          </div>
+
+                          <div>
+                            <div className="mb-1.5 flex items-center justify-between gap-2">
+                              <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                                صورة الحل النموذجي للذكاء الاصطناعي (اختياري)
+                              </label>
+                              {qAnswerImage.trim() && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setQAnswerImage('');
+                                    setQAnswerImageError(null);
+                                  }}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-600 hover:bg-rose-600 hover:text-white dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  حذف
+                                </button>
+                              )}
+                            </div>
+                            {qAnswerImageError && (
+                              <div className="mb-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                                {qAnswerImageError}
+                              </div>
+                            )}
+                            {qAnswerImage.trim() ? (
+                              <div className="rounded-xl border border-indigo-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-900">
+                                <ProtectedImage
+                                  src={qAnswerImage}
+                                  alt="صورة الحل النموذجي"
+                                  className="mx-auto max-h-36 rounded-lg object-contain"
+                                />
+                              </div>
+                            ) : (
+                              <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-indigo-300 bg-white/80 px-3 py-3 text-xs font-bold text-indigo-700 transition hover:border-indigo-500 hover:bg-indigo-50/40 dark:border-indigo-800 dark:bg-slate-900/60 dark:text-indigo-300">
+                                <ImageIcon className="h-4 w-4 shrink-0" />
+                                <span>
+                                  {qAnswerImageUploading
+                                    ? 'جارٍ رفع صورة الحل النموذجي...'
+                                    : 'رفع صورة الحل النموذجي (PNG / JPG / WebP — اختياري)'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  disabled={qAnswerImageUploading}
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    void handleAnswerImageUpload(e.target.files?.[0]);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {qFormError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                    >
+                      {qFormError}
+                    </div>
+                  )}
+
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-500">
                       شرح التصحيح (يظهر للطالب بعد الحل)
@@ -2321,10 +2802,10 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={save.pending}
-                    className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#0861C5]"
+                    disabled={save.pending || qImageUploading || qAnswerImageUploading}
+                    className="rounded-xl bg-[#0080FF] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#0861C5] disabled:opacity-50"
                   >
-                    حفظ السؤال
+                    {editingQuestionId ? 'حفظ التعديلات' : 'حفظ السؤال'}
                   </button>
                 </div>
               </form>

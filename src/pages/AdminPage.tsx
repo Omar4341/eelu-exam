@@ -106,7 +106,6 @@ export const AdminPage: React.FC = () => {
   const [feTitle, setFeTitle] = useState('');
   const [feDesc, setFeDesc] = useState('');
   const [feTimeLimit, setFeTimeLimit] = useState('30');
-  const [feMaxScore, setFeMaxScore] = useState('10');
   const [fePublished, setFePublished] = useState(true);
   const [feAllowGuest, setFeAllowGuest] = useState(false);
   const [resTitle, setResTitle] = useState('');
@@ -265,7 +264,7 @@ export const AdminPage: React.FC = () => {
     setEditingFolder(null);
     setFldParentId(parentId);
     setFldTitle('');
-    setFldCode(parent ? `${parent.code}-SUB` : '');
+    setFldCode('');
     setFldYear(parent?.academicYearId ?? 2);
     setFldDesc('');
     setFldCoverFit('auto');
@@ -298,7 +297,7 @@ export const AdminPage: React.FC = () => {
     if (editingFolder) {
       updateFolder(editingFolder.id, {
         title: fldTitle.trim(),
-        code: fldCode.trim() || editingFolder.code,
+        code: fldCode.trim(),
         academicYearId: fldYear,
         description: fldDesc.trim(),
         coverFit: fldCoverFit,
@@ -308,7 +307,7 @@ export const AdminPage: React.FC = () => {
       const saved = await save.run(() => createFolder({
         parentId: fldParentId,
         title: fldTitle.trim(),
-        code: fldCode.trim() || (fldParentId ? 'SUB' : 'NEW'),
+        code: fldCode.trim(),
         academicYearId: fldYear,
         description: fldDesc.trim(),
         coverFit: fldCoverFit,
@@ -523,8 +522,8 @@ export const AdminPage: React.FC = () => {
       title: feTitle.trim(),
       description: feDesc.trim() || 'اختبار جديد داخل المادة',
       durationMinutes: mins,
-      totalPoints: Math.max(1, Number(feMaxScore) || 10),
-      equalWeight: true,
+      totalPoints: 1,
+      equalWeight: false,
       maxAttempts: 0,
       reviewPolicy: 'after_submit',
       isPublished: fePublished,
@@ -536,7 +535,6 @@ export const AdminPage: React.FC = () => {
     setFeTitle('');
     setFeDesc('');
     setFeTimeLimit('30');
-    setFeMaxScore('10');
     setFePublished(true);
     setFeAllowGuest(false);
     setFolderExamModalOpen(false);
@@ -757,12 +755,14 @@ export const AdminPage: React.FC = () => {
                         <h2 className="truncate font-heading text-lg font-black text-slate-900 dark:text-white">
                           {selectedFolder.title}
                         </h2>
-                        <span
-                          dir="ltr"
-                          className="rounded-md bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-sky-300"
-                        >
-                          {selectedFolder.code}
-                        </span>
+                        {selectedFolder.code.trim() && (
+                          <span
+                            dir="ltr"
+                            className="rounded-md bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#0080FF] dark:bg-blue-950/60 dark:text-sky-300"
+                          >
+                            {selectedFolder.code}
+                          </span>
+                        )}
                         <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                           {folderYear}
                         </span>
@@ -924,13 +924,15 @@ export const AdminPage: React.FC = () => {
                             ) : (
                               <FolderIcon className="h-7 w-7 text-white/85 transition duration-300 group-hover:scale-110" />
                             )}
-                            <span
-                              dir="ltr"
-                              className="absolute top-2 right-2 rounded-md bg-slate-950/55 px-2 py-0.5 font-mono text-[10px] font-extrabold text-white backdrop-blur-xs"
-                            >
-                              {sub.code}
-                            </span>
-                            <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-slate-950/55 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs group-hover:bg-[#0080FF]">
+                            {sub.code.trim() && (
+                              <span
+                                dir="ltr"
+                                className="absolute top-2 right-2 rounded-md bg-slate-950/65 px-2 py-0.5 font-mono text-[10px] font-extrabold text-white"
+                              >
+                                {sub.code}
+                              </span>
+                            )}
+                            <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-slate-950/65 px-2 py-0.5 text-[10px] font-bold text-white group-hover:bg-[#0080FF]">
                               <span>فتح</span>
                               <ArrowLeft className="h-3 w-3" />
                             </span>
@@ -1352,13 +1354,15 @@ export const AdminPage: React.FC = () => {
                     ) : (
                       <FolderIcon className="h-9 w-9 text-white/85 transition duration-300 group-hover:scale-110" />
                     )}
-                    <span
-                      dir="ltr"
-                      className="absolute top-2.5 right-2.5 z-20 rounded-lg bg-slate-950/60 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-white backdrop-blur-xs"
-                    >
-                      {folder.code}
-                    </span>
-                    <span className="absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 rounded-lg bg-slate-950/60 px-2.5 py-1 text-[11px] font-bold text-white opacity-95 backdrop-blur-xs transition group-hover:bg-[#0080FF]">
+                    {folder.code.trim() && (
+                      <span
+                        dir="ltr"
+                        className="absolute top-2.5 right-2.5 z-20 rounded-lg bg-slate-950/70 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-white"
+                      >
+                        {folder.code}
+                      </span>
+                    )}
+                    <span className="absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 rounded-lg bg-slate-950/70 px-2.5 py-1 text-[11px] font-bold text-white opacity-95 transition group-hover:bg-[#0080FF]">
                       <span>عرض المحتوى</span>
                       <ArrowLeft className="h-3 w-3" />
                     </span>
@@ -1865,7 +1869,7 @@ export const AdminPage: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3">
                   <input
                     type="text"
-                    placeholder="الكود (مثال: CS201)"
+                    placeholder="الكود (اختياري — مثال: CS201)"
                     value={fldCode}
                     onChange={(e) => setFldCode(e.target.value)}
                     className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
@@ -2057,7 +2061,7 @@ export const AdminPage: React.FC = () => {
                   onChange={(e) => setFeDesc(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
                 />
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400">
                       المدة بالدقائق (فارغ = مفتوح)
@@ -2071,17 +2075,11 @@ export const AdminPage: React.FC = () => {
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                      الدرجة النهائية
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={feMaxScore}
-                      onChange={(e) => setFeMaxScore(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                    />
+                  <div className="flex flex-col justify-center rounded-xl border border-blue-200/80 bg-blue-50/70 px-3 py-2 text-[11px] font-bold text-blue-900 dark:border-sky-800/70 dark:bg-sky-950/35 dark:text-sky-200">
+                    <span>الدرجة النهائية: تلقائية</span>
+                    <span className="mt-0.5 text-[10px] font-semibold opacity-80">
+                      تُحسب من مجموع درجات الأسئلة (الافتراضي 1 درجة/سؤال)
+                    </span>
                   </div>
                 </div>
                 <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">

@@ -107,4 +107,18 @@ describe('supportBotService', () => {
     const humanReply = await supportBotService.ask('عايز أتكلم مع عنصر بشري', makeCtx());
     expect(humanReply.action?.type).toBe('escalate_human');
   });
+
+  it('does NOT trigger year-change flow when asking about available exams in the student year and lists folders/exams', async () => {
+    const ctx: SupportBotUserContext = {
+      ...makeCtx(),
+      availableCatalog: [
+        { folderTitle: 'electronics', folderCode: 'NEW', examTitles: ['كويز الفصل الأول', 'ميدتيرم'] },
+      ],
+    };
+    const reply = await supportBotService.ask('اي الامتحان الي متاح ليا في الفرقه التانيه', ctx);
+    expect(reply.action?.type).not.toBe('select_year');
+    expect(reply.action?.type).not.toBe('confirm_auto_year_change');
+    expect(reply.text).toContain('electronics');
+    expect(reply.text).toContain('كويز الفصل الأول');
+  });
 });

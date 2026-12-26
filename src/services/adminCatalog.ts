@@ -10,7 +10,8 @@ export interface AdminCatalog {
 }
 
 type CatalogRemote = Pick<typeof examService,
-  'createFolderRemote' | 'createExamRemote' | 'addQuestionsWithKeysRemote'>;
+  'createFolderRemote' | 'createExamRemote' | 'addQuestionsWithKeysRemote'> &
+  Partial<Pick<typeof examService, 'updateQuestionWithKeyRemote'>>;
 type NewQuestion = {
   question: Omit<StudentQuestion, 'id' | 'examId' | 'sortOrder'>;
   key: Omit<QuestionKey, 'questionId'>;
@@ -30,8 +31,18 @@ interface CatalogStore {
 }
 
 const sessionError = 'تعذّر تأكيد الحفظ. راجع حساب الأدمن وأعد التحقق بخطوتين.';
+const mfaError =
+  'انتهت صلاحية جلسة التحقق بخطوتين (MFA) للأدمن. يرجى إعادة تأكيد التحقق بخطوتين ثم المحاولة مجدداً.';
+const validationError =
+  'تعذّر حفظ البيانات: راجع الحقول المطلوبة (مثل نص السؤال والإجابة الصحيحة والدرجة) ثم أعد المحاولة.';
 const conflictError =
   'تم تعديل هذا الاختبار من جلسة أو جهاز آخر أثناء عملك. حدّث الصفحة للحصول على أحدث إصدار قبل الحفظ.';
+
+function computeAutoTotalPoints(exam: Exam, activeQuestions: StudentQuestion[]): number {
+  if (exam.equalWeight) return exam.totalPoints;
+  const sum = activeQuestions.reduce((acc, q) => acc + (Number.isFinite(q.rawPoints) ? q.rawPoints : 1), 0);
+  return Math.max(1, Math.round(sum * 100) / 100);
+}
 
 export function createAdminCatalogActions(store: CatalogStore) {
   // Track pending exam creation IDs per payload signature so retrying after a dropped network reply
@@ -39,7 +50,7 @@ export function createAdminCatalogActions(store: CatalogStore) {
   let pendingExamRetry: { key: string; examId: string; versionId: string } | null = null;
 
   // Publish rows and their success audit together, only after the server confirms the write.
-  async function save<T, R extends { ok: boolean; conflict?: boolean }>(
+  async function save<T, R extends { ok: boolean; conflict?: boolean; code?: string; error?: string }>(
     label: string,
     value: T,
     write: (remote: CatalogRemote, userId: string) => Promise<R>,
@@ -50,14 +61,24 @@ export function createAdminCatalogActions(store: CatalogStore) {
     let remoteResult: R | undefined;
     if (store.remote) {
       const session = store.session();
-      const error = 'تعذّر تأكيد ' + label + ' على الخادم. تأكد من الاتصال وصلاحية جلسة التحقق بخطوتين، وراجع ما تم حفظه قبل إعادة المحاولة.';
+      const networkError =
+        'تعذّر تأكيد ' + label + ' على الخادم. تأكد من الاتصال وصلاحية جلسة التحقق بخطوتين، وراجع ما تم حفظه قبل إعادة المحاولة.';
       try {
         remoteResult = await write(store.remote, userId);
         if (!remoteResult.ok) {
-          return { ok: false, error: remoteResult.conflict ? conflictError : error };
+          if (remoteResult.conflict) return { ok: false, error: conflictError };
+          const code = remoteResult.code ?? '';
+          const rawMsg = remoteResult.error ?? '';
+          if (code === '42501' || /verified administrator|mfa|aal2|forbidden/i.test(rawMsg)) {
+            return { ok: false, error: mfaError };
+          }
+          if (code === '22023' || code === '22P02' || /invalid question|invalid exam|invalid input/i.test(rawMsg)) {
+            return { ok: false, error: validationError };
+          }
+          return { ok: false, error: networkError };
         }
       } catch {
-        return { ok: false, error };
+        return { ok: false, error: networkError };
       }
       if (store.session() !== session || store.adminId() !== userId) {
         return { ok: false, error: sessionError };
@@ -133,13 +154,80 @@ export function createAdminCatalogActions(store: CatalogStore) {
           versionNumber: remoteResult?.versionNumber ?? version.versionNumber,
           questionIds: remoteResult?.questionIds ?? version.questionIds,
         };
-        store.commit(prev => ({
-          questions: [...prev.questions, ...finalQuestions],
-          questionKeys: { ...prev.questionKeys, ...Object.fromEntries(keys.map(k => [k.questionId, k])) },
-          versions: [finalVersion, ...prev.versions],
-          exams: prev.exams.map(e => e.id === examId ? { ...e, currentVersionId: finalVersion.id } : e),
-        }), bulk ? 'QUESTIONS_IMPORTED' : 'QUESTION_ADDED', 'exam', examId, summary);
+        store.commit(prev => {
+          const nextQuestions = [...prev.questions, ...finalQuestions];
+          const activeForExam = nextQuestions.filter(q => q.examId === examId && !q.archivedAt);
+          return {
+            questions: nextQuestions,
+            questionKeys: { ...prev.questionKeys, ...Object.fromEntries(keys.map(k => [k.questionId, k])) },
+            versions: [finalVersion, ...prev.versions],
+            exams: prev.exams.map(e => {
+              if (e.id !== examId) return e;
+              const nextTotal =
+                typeof remoteResult?.totalPoints === 'number'
+                  ? remoteResult.totalPoints
+                  : computeAutoTotalPoints(e, activeForExam);
+              return { ...e, currentVersionId: finalVersion.id, totalPoints: nextTotal };
+            }),
+          };
+        }, bulk ? 'QUESTIONS_IMPORTED' : 'QUESTION_ADDED', 'exam', examId, summary);
       });
+  }
+
+  async function updateQuestionWithKey(
+    examId: string,
+    questionId: string,
+    patch: Omit<StudentQuestion, 'id' | 'examId' | 'sortOrder'>,
+    keyPatch: Omit<QuestionKey, 'questionId'>
+  ): Promise<AdminSaveResult<string>> {
+    const catalog = store.read();
+    const existing = catalog.questions.find(q => q.id === questionId && q.examId === examId && !q.archivedAt);
+    if (!existing) {
+      return { ok: false, error: 'تعذّر العثور على السؤال المطلوب تعديله.' };
+    }
+    const updatedQuestion: StudentQuestion = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      examId: existing.examId,
+      sortOrder: existing.sortOrder,
+      aiGradingEnabled: patch.questionType === 'essay' ? Boolean(patch.aiGradingEnabled) : false,
+    };
+    const updatedKey: QuestionKey = { ...keyPatch, questionId: existing.id };
+    return save(
+      'تعديل السؤال',
+      existing.id,
+      (remote, userId) =>
+        remote.updateQuestionWithKeyRemote
+          ? remote.updateQuestionWithKeyRemote(examId, updatedQuestion, updatedKey, userId)
+          : Promise.resolve({ ok: true }),
+      (remoteResult) => {
+        store.commit(
+          prev => {
+            const nextQuestions = prev.questions.map(q =>
+              q.id === questionId ? updatedQuestion : q
+            );
+            const activeForExam = nextQuestions.filter(q => q.examId === examId && !q.archivedAt);
+            return {
+              questions: nextQuestions,
+              questionKeys: { ...prev.questionKeys, [questionId]: updatedKey },
+              exams: prev.exams.map(e => {
+                if (e.id !== examId) return e;
+                const nextTotal =
+                  typeof remoteResult?.totalPoints === 'number'
+                    ? remoteResult.totalPoints
+                    : computeAutoTotalPoints(e, activeForExam);
+                return { ...e, totalPoints: nextTotal };
+              }),
+            };
+          },
+          'QUESTION_UPDATED',
+          'exam',
+          examId,
+          'تعديل سؤال (' + updatedQuestion.questionType + ')'
+        );
+      }
+    );
   }
 
   return {
@@ -148,6 +236,7 @@ export function createAdminCatalogActions(store: CatalogStore) {
     addQuestionWithKey({ examId, ...question }: Omit<StudentQuestion, 'id' | 'sortOrder'>, key: NewQuestion['key']) {
       return saveQuestions(examId, [{ question, key }], false);
     },
+    updateQuestionWithKey,
     importQuestionsBulk(examId: string, items: NewQuestion[]) {
       return saveQuestions(examId, items, true);
     },

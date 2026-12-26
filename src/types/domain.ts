@@ -101,6 +101,7 @@ export interface StudentQuestion {
   unitTag?: string;
   groupId?: string;
   sortOrder: number;
+  aiGradingEnabled?: boolean;
   archivedAt?: string | null;
 }
 

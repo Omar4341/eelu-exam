@@ -113,6 +113,7 @@ function mapQuestion(row: Record<string, unknown>): StudentQuestion {
     rawPoints: Number(row.raw_points ?? 1),
     unitTag: typeof row.unit_tag === 'string' ? row.unit_tag : undefined,
     sortOrder: Number(row.sort_order ?? 0),
+    aiGradingEnabled: Boolean(row.ai_grading_enabled),
     archivedAt: typeof row.archived_at === 'string' ? row.archived_at : null,
   };
 }
@@ -482,9 +483,9 @@ export const examService = {
     exam: Exam,
     version: ExamVersion,
     createdBy?: string | null
-  ): Promise<{ ok: boolean; error?: string; conflict?: boolean }> {
+  ): Promise<{ ok: boolean; error?: string; code?: string; conflict?: boolean }> {
     if (!isSupabaseConfigured || !supabase) return { ok: true };
-    if (!createdBy) return { ok: false, error: 'Missing admin session' };
+    if (!createdBy) return { ok: false, code: '42501', error: 'Missing admin session' };
     const { error } = await supabase.rpc('admin_create_exam', {
       p_actor_id: createdBy,
       p_exam_id: exam.id,
@@ -511,6 +512,7 @@ export const examService = {
       return {
         ok: false,
         error: error.message,
+        code: error.code,
         conflict: error.code === 'PT409' || error.code === '23505',
       };
     }
@@ -565,14 +567,16 @@ export const examService = {
   ): Promise<{
     ok: boolean;
     error?: string;
+    code?: string;
     conflict?: boolean;
     versionNumber?: number;
     questionIds?: string[];
     firstSortOrder?: number;
+    totalPoints?: number;
   }> {
     if (!isSupabaseConfigured || !supabase || questions.length === 0) return { ok: true };
     if (!createdBy || !baseVersionId) {
-      return { ok: false, error: 'Missing admin session or base version' };
+      return { ok: false, code: '42501', error: 'Missing admin session or base version' };
     }
 
     const keyById = new Map(keys.map((k) => [k.questionId, k]));
@@ -591,6 +595,7 @@ export const examService = {
         matching_right: q.matchingRight ?? null,
         raw_points: q.rawPoints,
         unit_tag: q.unitTag ?? null,
+        ai_grading_enabled: q.questionType === 'essay' ? Boolean(q.aiGradingEnabled) : false,
         key: {
           correct_answer: k?.correctAnswer ?? null,
           accepted_answers: k?.acceptedAnswers ?? null,
@@ -612,6 +617,7 @@ export const examService = {
       return {
         ok: false,
         error: error.message,
+        code: error.code,
         conflict: error.code === 'PT409',
       };
     }
@@ -620,12 +626,107 @@ export const examService = {
       string,
       unknown
     >;
+    const parsedTotal = Number(row.total_points);
     return {
       ok: true,
       versionNumber: typeof row.version_number === 'number' ? row.version_number : undefined,
       questionIds: Array.isArray(row.question_ids) ? row.question_ids.map(String) : undefined,
       firstSortOrder: typeof row.first_sort_order === 'number' ? row.first_sort_order : undefined,
+      totalPoints: Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : undefined,
     };
+  },
+
+  async updateQuestionWithKeyRemote(
+    examId: string,
+    question: StudentQuestion,
+    key: QuestionKey,
+    actorId?: string | null
+  ): Promise<{ ok: boolean; error?: string; code?: string; totalPoints?: number }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    if (!actorId) return { ok: false, code: '42501', error: 'Missing admin session' };
+
+    const { data, error } = await supabase.rpc('admin_update_question', {
+      p_actor_id: actorId,
+      p_exam_id: examId,
+      p_question_id: question.id,
+      p_question: {
+        question_type: question.questionType,
+        prompt: question.prompt,
+        code_snippet: question.codeSnippet ?? null,
+        code_language: question.codeLanguage ?? null,
+        math_latex: question.mathLatex ?? null,
+        image_url: question.imageUrl ?? null,
+        options: question.options ?? null,
+        matching_left: question.matchingLeft ?? null,
+        matching_right: question.matchingRight ?? null,
+        raw_points: question.rawPoints,
+        unit_tag: question.unitTag ?? null,
+        ai_grading_enabled: question.questionType === 'essay' ? Boolean(question.aiGradingEnabled) : false,
+      },
+      p_key: {
+        correct_answer: key.correctAnswer ?? null,
+        accepted_answers: key.acceptedAnswers ?? null,
+        answer_image: key.answerImage ?? null,
+        explanation: key.explanation ?? null,
+        grading_instructions: key.gradingInstructions ?? null,
+      },
+    });
+    if (error) {
+      return { ok: false, error: error.message, code: error.code };
+    }
+    const row = (data && typeof data === 'object' ? (data as Record<string, unknown>) : {}) as Record<
+      string,
+      unknown
+    >;
+    const parsedTotal = Number(row.total_points);
+    return {
+      ok: true,
+      totalPoints: Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : undefined,
+    };
+  },
+
+  async gradeAiEssaysRemote(attemptId: string): Promise<{
+    ok: boolean;
+    gradedCount?: number;
+    score?: number;
+    maxScore?: number;
+    status?: string;
+    needsManualGrading?: boolean;
+    error?: string;
+  }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true, gradedCount: 0 };
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) return { ok: false, error: 'Missing session' };
+
+      const res = await fetch(`/api/attempts/${encodeURIComponent(attemptId)}/grade-ai-essays`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        gradedCount?: number;
+        score?: number;
+        maxScore?: number;
+        status?: string;
+        needsManualGrading?: boolean;
+        error?: string;
+      };
+      if (!res.ok || data.ok !== true) {
+        return { ok: false, error: data.error ?? 'تعذر التصحيح بالذكاء الاصطناعي حالياً.' };
+      }
+      return {
+        ok: true,
+        gradedCount: data.gradedCount ?? 0,
+        score: data.score,
+        maxScore: data.maxScore,
+        status: data.status,
+        needsManualGrading: data.needsManualGrading,
+      };
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بخدمة التصحيح الذكي.' };
+    }
   },
 
   async archiveQuestionRemote(
@@ -634,12 +735,12 @@ export const examService = {
     newVersion: ExamVersion,
     createdBy?: string | null,
     baseVersionId?: string
-  ): Promise<{ ok: boolean; error?: string; conflict?: boolean }> {
+  ): Promise<{ ok: boolean; error?: string; code?: string; conflict?: boolean; totalPoints?: number }> {
     if (!isSupabaseConfigured || !supabase) return { ok: true };
     if (!createdBy || !baseVersionId) {
-      return { ok: false, error: 'Missing admin session or base version' };
+      return { ok: false, code: '42501', error: 'Missing admin session or base version' };
     }
-    const { error } = await supabase.rpc('admin_archive_question', {
+    const { data, error } = await supabase.rpc('admin_archive_question', {
       p_actor_id: createdBy,
       p_exam_id: newVersion.examId,
       p_question_id: questionId,
@@ -648,9 +749,17 @@ export const examService = {
       p_archived_at: archivedAt,
     });
     if (error) {
-      return { ok: false, error: error.message, conflict: error.code === 'PT409' };
+      return { ok: false, error: error.message, code: error.code, conflict: error.code === 'PT409' };
     }
-    return { ok: true };
+    const row = (data && typeof data === 'object' ? (data as Record<string, unknown>) : {}) as Record<
+      string,
+      unknown
+    >;
+    const parsedTotal = Number(row.total_points);
+    return {
+      ok: true,
+      totalPoints: Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : undefined,
+    };
   },
 
   async syncQuestionOrderAndTagsRemote(

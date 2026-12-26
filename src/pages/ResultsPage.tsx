@@ -177,6 +177,7 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
   const cached = attemptId ? attempts.find(a => a.id === attemptId &&
     (admin || a.userId === (userId ?? 'guest')) && (a.status === 'graded' || a.status === 'submitted')) : undefined;
   const [detail, setDetail] = useState<ResultDetails | null>(null);
+  const [aiGradingPending, setAiGradingPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const loadRemote = isSupabaseConfigured && !admin && Boolean(userId && attemptId);
@@ -185,22 +186,48 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
     let cancelled = false;
     setFailed(false);
     setDetail(null);
+    setAiGradingPending(false);
     async function load(id: string, owner: string) {
-      const attempt = await examService.fetchAttemptRemote(id, owner);
+      let attempt = await examService.fetchAttemptRemote(id, owner);
       if (cancelled) return;
       if (!attempt || attempt.id !== id || attempt.userId !== owner ||
           (attempt.status !== 'submitted' && attempt.status !== 'graded') || attempt.score === null) {
         setFailed(true);
         return;
       }
-      const policy = exams.find(e => e.id === attempt.examId)?.reviewPolicy;
+
+      // If attempt has pending AI-graded essay questions, run server-side AI grading automatically
+      if (attempt.status === 'submitted' && attempt.needsManualGrading) {
+        const examQs = getQuestionsForExam(attempt.examId);
+        const hasPendingAiEssay = examQs.some(
+          (q) =>
+            q.questionType === 'essay' &&
+            q.aiGradingEnabled &&
+            attempt!.questionOrder.includes(q.id) &&
+            (attempt!.answers[q.id]?.manualRawScore === null ||
+              attempt!.answers[q.id]?.manualRawScore === undefined)
+        );
+        if (hasPendingAiEssay) {
+          setAiGradingPending(true);
+          const aiRes = await examService.gradeAiEssaysRemote(id);
+          if (!cancelled) setAiGradingPending(false);
+          if (!cancelled && aiRes.ok && (aiRes.gradedCount ?? 0) > 0) {
+            const refreshed = await examService.fetchAttemptRemote(id, owner);
+            if (!cancelled && refreshed) {
+              attempt = refreshed;
+            }
+          }
+        }
+      }
+
+      const policy = exams.find(e => e.id === attempt!.examId)?.reviewPolicy;
       const allowed = policy === 'after_submit' || (policy === 'after_grading' && attempt.status === 'graded');
       const keys = allowed ? await examService.fetchAttemptReviewKeysRemote(id).catch(() => null) : {};
       if (!cancelled) setDetail({ attempt, keys: keys ?? {}, keysUnavailable: keys === null });
     }
-    void load(attemptId, userId).catch(() => { if (!cancelled) setFailed(true); });
+    void load(attemptId, userId).catch(() => { if (!cancelled) { setAiGradingPending(false); setFailed(true); } });
     return () => { cancelled = true; };
-  }, [attemptId, exams, loadRemote, retry, userId]);
+  }, [attemptId, exams, getQuestionsForExam, loadRemote, retry, userId]);
 
   const activeDetailAttempt = loadRemote ? detail?.attempt : cached;
   const targetDetailPct =
@@ -270,6 +297,14 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
               <button type="button" className="mx-3 font-bold underline" onClick={() => setRetry(n => n + 1)}>إعادة المحاولة</button>
               <Link to="/results" className="font-bold underline">كل النتائج</Link>
             </>
+          ) : aiGradingPending ? (
+            <div className="space-y-2">
+              <Sparkles className="mx-auto h-7 w-7 animate-pulse text-[#0080FF]" />
+              <p className="font-bold text-slate-800 dark:text-white">
+                جارٍ تصحيح الأسئلة المقالية تلقائياً بالذكاء الاصطناعي…
+              </p>
+              <p className="text-xs text-slate-500">ثوانٍ قليلة وستظهر نتيجتك وملاحظات التصحيح فوراً.</p>
+            </div>
           ) : <p>جارٍ تحميل تفاصيل النتيجة…</p>}
         </div>
       );
@@ -941,9 +976,24 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                       )}
 
                     {ans?.graderFeedback && (
-                      <div className="rounded-2xl border border-blue-200 bg-blue-50 p-3.5 text-xs text-blue-950 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
-                        <span className="font-extrabold">ملاحظة المدرّس: </span>
+                      <div className="rounded-2xl border border-blue-200 bg-blue-50 p-3.5 text-xs leading-relaxed text-blue-950 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
+                        <span className="font-extrabold">
+                          {q.aiGradingEnabled && !ans.gradedBy ? 'ملاحظة التصحيح (AI): ' : 'ملاحظة المدرّس: '}
+                        </span>
                         {ans.graderFeedback}
+                      </div>
+                    )}
+
+                    {key?.answerImage && (
+                      <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3.5 dark:border-emerald-800/70 dark:bg-emerald-950/30">
+                        <div className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300">
+                          صورة الإجابة النموذجية:
+                        </div>
+                        <ProtectedImage
+                          src={key.answerImage}
+                          alt="صورة الإجابة النموذجية"
+                          className="max-h-64 rounded-xl border border-emerald-200/80 object-contain dark:border-emerald-800"
+                        />
                       </div>
                     )}
 

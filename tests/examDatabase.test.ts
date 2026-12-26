@@ -272,3 +272,149 @@ it('restricts soc_clear_records to verified aal2 admins, preserves rules, and lo
   expect((await db.query('select rule_key from public.soc_rules')).rows).toHaveLength(5);
   expect((await db.query("select action from public.audit_logs where action = 'SOC_CLEARED'")).rows).toHaveLength(1);
 });
+
+it('auto-sums total_points when equal_weight=false, allows verified admins to edit questions, and restricts apply_ai_essay_grades to service_role', async () => {
+  const autoExamId = crypto.randomUUID();
+  const autoV1 = crypto.randomUUID();
+  const autoV2 = crypto.randomUUID();
+  const autoV3 = crypto.randomUUID();
+  const qMcqId = crypto.randomUUID();
+  const qAiEssayId = crypto.randomUUID();
+  const qManualEssayId = crypto.randomUUID();
+
+  await asUser(admin);
+  await rpc('admin_create_exam($1, $2, $3, $4)', [
+    admin,
+    autoExamId,
+    autoV1,
+    JSON.stringify({
+      folder_id: folder,
+      title: 'Auto Points + AI Essay Exam',
+      is_published: true,
+      max_attempts: 0,
+      equal_weight: false,
+      total_points: 1,
+    }),
+  ]);
+
+  // Append 3 questions (1 + 2 + 3 = 6 total points automatically!)
+  const appended = await rpc('admin_append_exam_questions($1, $2, $3, $4, $5)', [
+    admin,
+    autoExamId,
+    autoV1,
+    autoV2,
+    JSON.stringify([
+      {
+        id: qMcqId,
+        question_type: 'single_choice',
+        prompt: 'Q1',
+        options: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }],
+        raw_points: 1,
+        key: { correct_answer: 'a' },
+      },
+      {
+        id: qAiEssayId,
+        question_type: 'essay',
+        prompt: 'Write LION',
+        image_url: '/api/files/11111111-1111-4111-8111-111111111111',
+        raw_points: 2,
+        ai_grading_enabled: true,
+        key: {
+          correct_answer: null,
+          grading_instructions: 'LION',
+          answer_image: '/api/files/22222222-2222-4222-8222-222222222222',
+        },
+      },
+      {
+        id: qManualEssayId,
+        question_type: 'essay',
+        prompt: 'Manual essay',
+        raw_points: 3,
+        ai_grading_enabled: false,
+        key: { correct_answer: null, grading_instructions: 'Manual rubric' },
+      },
+    ]),
+  ]);
+  expect(Number(appended.total_points)).toBe(6);
+
+  // Student MUST be refused from admin_update_question
+  await asUser(student);
+  await db.exec('savepoint stu_edit_q');
+  await expect(
+    rpc('admin_update_question($1, $2, $3, $4, $5)', [
+      student,
+      autoExamId,
+      qMcqId,
+      JSON.stringify({ question_type: 'single_choice', prompt: 'Hacked', raw_points: 1 }),
+      JSON.stringify({ correct_answer: 'a' }),
+    ])
+  ).rejects.toThrow(/Verified administrator required/);
+  await db.exec('rollback to savepoint stu_edit_q');
+
+  // Verified admin edits qMcqId from 1 pt -> 4 pts => exam total_points auto-updates to 9!
+  await asUser(admin);
+  const edited = await rpc('admin_update_question($1, $2, $3, $4, $5)', [
+    admin,
+    autoExamId,
+    qMcqId,
+    JSON.stringify({
+      question_type: 'single_choice',
+      prompt: 'Q1 Edited',
+      options: [{ id: 'a', text: 'A1' }, { id: 'b', text: 'B1' }],
+      raw_points: 4,
+    }),
+    JSON.stringify({ correct_answer: 'b', explanation: 'Updated explanation' }),
+  ]);
+  expect(edited).toMatchObject({ ok: true, question_id: qMcqId });
+  expect(Number(edited.total_points)).toBe(9);
+
+  // Archive manual essay (3 pts) => exam total_points auto-updates to 6 (4 + 2)!
+  const archived = await rpc('admin_archive_question($1, $2, $3, $4, $5)', [
+    admin,
+    autoExamId,
+    qManualEssayId,
+    autoV2,
+    autoV3,
+  ]);
+  expect(Number(archived.total_points)).toBe(6);
+
+  // Student starts & submits attempt (gets Q1 wrong = 0, answers AI essay "lione")
+  await asUser(student);
+  const started = await rpc('start_attempt($1)', [autoExamId]);
+  const attemptId = started.attempt_id as string;
+  const sub = await rpc('submit_attempt($1, $2, $3)', [
+    attemptId,
+    JSON.stringify({
+      [qMcqId]: { type: 'single_choice', optionId: 'b' },
+      [qAiEssayId]: { type: 'essay', text: 'lione' },
+    }),
+    1,
+  ]);
+  expect(sub).toMatchObject({ status: 'submitted', score: 4, max_score: 6, needs_manual_grading: true });
+
+  // Student (authenticated) MUST be refused from apply_ai_essay_grades!
+  await db.exec('savepoint stu_ai_grade');
+  await expect(
+    rpc('apply_ai_essay_grades($1, $2)', [
+      attemptId,
+      JSON.stringify([{ question_id: qAiEssayId, raw_score: 2, feedback: 'cheat' }]),
+    ])
+  ).rejects.toThrow(/permission denied/i);
+  await db.exec('rollback to savepoint stu_ai_grade');
+
+  // Switch to service_role -> applies AI grade (clamped to raw_points=2), total becomes 6/6, status='graded'!
+  await db.exec('set local role service_role');
+  const graded = await rpc('apply_ai_essay_grades($1, $2)', [
+    attemptId,
+    JSON.stringify([{ question_id: qAiEssayId, raw_score: 99, feedback: 'إجابتك صحيحة! ملاحظة نطق: LION بدل lione.' }]),
+  ]);
+  expect(graded).toMatchObject({
+    ok: true,
+    graded_count: 1,
+    score: 6,
+    max_score: 6,
+    status: 'graded',
+    needs_manual_grading: false,
+  });
+  await db.exec('set local role authenticated');
+});

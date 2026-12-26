@@ -1,5 +1,4 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -279,44 +278,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         { to: '/welcome', label: 'عن المنصة', icon: Sparkles },
       ];
 
-  const handleThemeToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const doc = document as Document & {
-      startViewTransition?: (cb: () => void) => { ready: Promise<void> };
-    };
-
-    if (prefersReduced || typeof doc.startViewTransition !== 'function') {
-      document.documentElement.classList.add('theme-switching');
-      toggleDarkMode();
-      window.setTimeout(() => document.documentElement.classList.remove('theme-switching'), 450);
-      return;
-    }
-
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    const maxRadius = Math.hypot(
-      Math.max(x, window.innerWidth - x),
-      Math.max(y, window.innerHeight - y)
-    );
-
-    const transition = doc.startViewTransition(() => {
-      flushSync(() => {
-        toggleDarkMode();
+  const handleThemeToggle = () => {
+    const root = document.documentElement;
+    // Disable CSS transitions for a single paint frame so Dark <-> Light flips instantaneously with zero stutter
+    root.classList.add('theme-instant');
+    toggleDarkMode();
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        root.classList.remove('theme-instant');
       });
-    });
-
-    void transition.ready.then(() => {
-      document.documentElement.animate(
-        {
-          clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${maxRadius}px at ${x}px ${y}px)`],
-        },
-        {
-          duration: 540,
-          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-          pseudoElement: '::view-transition-new(root)',
-        }
-      );
     });
   };
 

@@ -22,7 +22,7 @@ import { authService, MIN_PASSWORD_LENGTH } from '../services/authService';
 export const LoginPage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { currentUser, darkMode, signInWithEmail, updateAcademicYear } = useApp();
+  const { currentUser, darkMode, signInWithEmail, updateAcademicYear, updateMyDisplayName } = useApp();
 
   const isRegisterRoute = location.pathname === '/register';
   const [view, setView] = useState<'login' | 'register' | 'forgot'>(
@@ -30,6 +30,7 @@ export const LoginPage: React.FC = () => {
   );
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
+  const [onboardingName, setOnboardingName] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [selectedYear, setSelectedYear] = useState<number>(2);
   const [savingOnboardingYear, setSavingOnboardingYear] = useState(false);
@@ -46,18 +47,41 @@ export const LoginPage: React.FC = () => {
     return <Navigate to="/" replace />;
   }
 
-  // First-time onboarding: pick academic year if user signed in without one
+  // First-time onboarding: confirm/edit display name & pick academic year
   if (currentUser && !currentUser.academicYearId) {
+    const draftName = onboardingName ?? currentUser.fullName;
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F3F6FA] px-4 py-10 dark:bg-[#0B111E]">
         <div className="app-card w-full max-w-lg rounded-3xl p-8 text-center">
           <div className="mx-auto mb-4 flex justify-center">
             <EtqanMascotLogo theme="on-light" size="lg" />
           </div>
-          <h1 className="font-heading text-2xl font-black">أهلاً بك يا {currentUser.fullName}!</h1>
+          <h1 className="font-heading text-2xl font-black">أهلاً بك يا {draftName.trim() || currentUser.fullName}!</h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-            اختر فرقتك الدراسية لتظهر لك موادك واختباراتك مباشرة. يتم تثبيت الفرقة بعد اختيارها ويمكن طلب تعديلها عبر الدعم عند الحاجة.
+            تأكد من اسمك الظاهر على المنصة، ثم اختر فرقتك الدراسية لتظهر لك موادك واختباراتك مباشرة.
           </p>
+
+          <div className="mt-5 text-right">
+            <label
+              htmlFor="onboarding-display-name"
+              className="mb-1.5 block text-xs font-extrabold text-slate-600 dark:text-slate-300"
+            >
+              الاسم الظاهر على المنصة (يمكنك تغييره الآن أو لاحقاً من حسابي)
+            </label>
+            <div className="relative">
+              <User className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#0080FF] dark:text-sky-400" />
+              <input
+                id="onboarding-display-name"
+                type="text"
+                maxLength={80}
+                value={draftName}
+                onChange={(e) => setOnboardingName(e.target.value)}
+                placeholder="اكتب اسمك كما تحب أن يظهر على المنصة"
+                className="touch-target w-full rounded-2xl border border-slate-200 bg-white py-3 pr-10 pl-4 text-sm font-bold text-slate-900 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
           {onboardingError && (
             <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -72,7 +96,20 @@ export const LoginPage: React.FC = () => {
                 disabled={savingOnboardingYear}
                 onClick={async () => {
                   setOnboardingError(null);
+                  const cleanedName = draftName.trim();
+                  if (cleanedName.length < 2) {
+                    setOnboardingError('يرجى كتابة اسم صالح (حرفين على الأقل).');
+                    return;
+                  }
                   setSavingOnboardingYear(true);
+                  if (cleanedName !== currentUser.fullName) {
+                    const nameRes = await updateMyDisplayName(cleanedName);
+                    if (!nameRes.ok) {
+                      setSavingOnboardingYear(false);
+                      setOnboardingError(nameRes.error ?? 'تعذر حفظ الاسم.');
+                      return;
+                    }
+                  }
                   const res = await updateAcademicYear(currentUser.userId, y.id);
                   setSavingOnboardingYear(false);
                   if (!res.ok) {
