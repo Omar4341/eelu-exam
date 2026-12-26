@@ -20,28 +20,28 @@ const ANNOUNCEMENT_STYLES: Record<
   }
 > = {
   critical: {
-    bgCls: 'bg-[#E11D48]',
-    borderCls: 'border-b border-[#BE123C]',
+    bgCls: 'bg-[#BE123C]',
+    borderCls: 'border-b border-[#9F1239]',
     label: 'تنبيه عاجل',
     Icon: AlertTriangle,
     shakeOnce: true,
   },
   warning: {
-    bgCls: 'bg-[#D97706]',
-    borderCls: 'border-b border-[#B45309]',
+    bgCls: 'bg-[#B45309]',
+    borderCls: 'border-b border-[#92400E]',
     label: 'تحذير',
     Icon: AlertTriangle,
     shakeOnce: true,
   },
   info: {
-    bgCls: 'bg-[#0073E6]',
-    borderCls: 'border-b border-[#005BB8]',
+    bgCls: 'bg-[#0062C4]',
+    borderCls: 'border-b border-[#004E9E]',
     label: 'تنويه هام',
     Icon: Info,
   },
   event: {
-    bgCls: 'bg-[#059669]',
-    borderCls: 'border-b border-[#047857]',
+    bgCls: 'bg-[#047857]',
+    borderCls: 'border-b border-[#065F46]',
     label: 'حدث بالمنصة',
     Icon: Megaphone,
   },

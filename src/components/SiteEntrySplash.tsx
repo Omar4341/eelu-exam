@@ -1,15 +1,12 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
-
-const MascotIntro = lazy(() =>
-  import('./MascotIntro').then((mod) => ({ default: mod.MascotIntro }))
-);
+import { MascotIntro } from './MascotIntro';
 
 type SplashPhase = 'intro' | 'intro_exit' | 'done';
 
 /**
  * Full-Screen Graduate Mascot Intro on site load.
- * Lazy-loads MascotIntro (GSAP) in its own chunk so main app JS stays lightweight.
+ * Uses pure GPU-composited CSS animations (no GSAP bundle or forced reflow).
  */
 export const SiteEntrySplash: React.FC = () => {
   const [phase, setPhase] = useState<SplashPhase>('intro');
@@ -53,13 +50,11 @@ export const SiteEntrySplash: React.FC = () => {
         isExitingSite ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
-      <Suspense fallback={null}>
-        <MascotIntro
-          onComplete={finishIntro}
-          onSkip={skipAll}
-          fadingOut={isExitingSite}
-        />
-      </Suspense>
+      <MascotIntro
+        onComplete={finishIntro}
+        onSkip={skipAll}
+        fadingOut={isExitingSite}
+      />
     </div>
   );
 };

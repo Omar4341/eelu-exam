@@ -7,16 +7,37 @@
   Cache-Control: public, max-age=31536000, immutable
 
 /team/*
-  Cache-Control: public, max-age=604800
+  Cache-Control: public, max-age=31536000, immutable
 
 /etqan-logo.png
-  Cache-Control: public, max-age=604800
+  Cache-Control: public, max-age=31536000, immutable
+
+/etqan-logo.webp
+  Cache-Control: public, max-age=31536000, immutable
+
+/etqan-logo-180.webp
+  Cache-Control: public, max-age=31536000, immutable
+
+/etqan-logo-96.webp
+  Cache-Control: public, max-age=31536000, immutable
 
 /admin-mascot.png
-  Cache-Control: public, max-age=604800
+  Cache-Control: public, max-age=31536000, immutable
+
+/admin-mascot.webp
+  Cache-Control: public, max-age=31536000, immutable
 
 /student-mascot.jpg
-  Cache-Control: public, max-age=604800
+  Cache-Control: public, max-age=31536000, immutable
+
+/student-mascot.webp
+  Cache-Control: public, max-age=31536000, immutable
 
 /theme-init.js
-  Cache-Control: public, max-age=604800
+  Cache-Control: public, max-age=2592000
+
+/robots.txt
+  Cache-Control: public, max-age=86400
+
+/llms.txt
+  Cache-Control: public, max-age=86400

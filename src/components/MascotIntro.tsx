@@ -1,5 +1,4 @@
 import React, { useEffect, useRef } from 'react';
-import gsap from 'gsap';
 
 interface MascotIntroProps {
   onComplete: () => void;
@@ -8,20 +7,17 @@ interface MascotIntroProps {
 }
 
 /**
- * Full-Screen Animated Graduate Mascot Website Intro (exact 2s GSAP choreography)
+ * Full-Screen Animated Graduate Mascot Website Intro.
+ * Pure GPU-composited CSS choreography (0 KB GSAP, 0ms forced reflow) preserving the exact 2s mascot sequence.
  */
 export const MascotIntro: React.FC<MascotIntroProps> = ({
   onComplete,
   onSkip,
   fadingOut = false,
 }) => {
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const completedRef = useRef(false);
 
   useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-
     const triggerDone = () => {
       if (completedRef.current) return;
       completedRef.current = true;
@@ -29,118 +25,21 @@ export const MascotIntro: React.FC<MascotIntroProps> = ({
     };
 
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) {
-      el.querySelectorAll<SVGPathElement>('.mi-draw').forEach((p) => {
-        p.style.strokeDashoffset = '0';
-      });
-      const timer = window.setTimeout(triggerDone, 450);
-      return () => window.clearTimeout(timer);
-    }
-
-    let holdTimer: number | undefined;
-    const ctx = gsap.context(() => {
-      gsap.set(['.mi-face', '.mi-cap', '.mi-tassel', '.mi-handL', '.mi-pen', '.mi-opt'], {
-        autoAlpha: 0,
-      });
-
-      const tl = gsap.timeline({ paused: true });
-
-      // Phase 1: Reveal
-      tl.fromTo(
-        '.mi-paper',
-        { scale: 0, svgOrigin: '1018 975' },
-        { scale: 1, duration: 0.45, ease: 'back.out(1.7)' },
-        0
-      )
-        .fromTo(
-          '.mi-face',
-          { autoAlpha: 0, scale: 0.2, y: 120, svgOrigin: '1152 760' },
-          { autoAlpha: 1, scale: 1, y: 0, duration: 0.55, ease: 'back.out(1.7)', immediateRender: false },
-          0.1
-        )
-        .fromTo(
-          ['.mi-cap', '.mi-tassel'],
-          { y: 800 },
-          { y: 0, duration: 0.55, ease: 'back.out(1.3)', immediateRender: false },
-          0.18
-        )
-        .fromTo(
-          ['.mi-cap', '.mi-tassel'],
-          { autoAlpha: 0 },
-          { autoAlpha: 1, duration: 0.12, immediateRender: false },
-          0.18
-        )
-        .fromTo(
-          '.mi-handL',
-          { autoAlpha: 0, x: -130, scale: 0.5, svgOrigin: '765 955' },
-          { autoAlpha: 1, x: 0, scale: 1, duration: 0.35, ease: 'back.out(2)', immediateRender: false },
-          0.4
-        )
-        .fromTo(
-          '.mi-pen',
-          { autoAlpha: 0, x: 160, y: 60 },
-          { autoAlpha: 1, x: 0, y: 0, duration: 0.35, ease: 'back.out(1.8)', immediateRender: false },
-          0.45
-        )
-        .fromTo(
-          '.mi-opt',
-          { autoAlpha: 0, scale: 0, transformOrigin: '50% 50%' },
-          { autoAlpha: 1, scale: 1, duration: 0.25, stagger: 0.07, ease: 'back.out(2.5)', immediateRender: false },
-          0.45
-        )
-        .to('.mi-bar', { strokeDashoffset: 0, duration: 0.3, stagger: 0.08, ease: 'power3.out' }, 0.55);
-
-      // Phase 2: Settle, blink & checkmark
-      tl.to('.mi-cap', { y: 18, duration: 0.16, ease: 'power2.out' }, 0.85)
-        .to('.mi-cap', { y: 0, duration: 0.6, ease: 'elastic.out(1,.4)' }, 1.01)
-        .to(
-          '.mi-tassel',
-          { keyframes: { rotation: [0, 5, -3.5, 2, -1, 0] }, svgOrigin: '1462 305', duration: 1.2, ease: 'sine.inOut' },
-          0.85
-        )
-        .to(
-          '.mi-fringe',
-          { keyframes: { rotation: [0, 11, -8, 4, -2, 0] }, svgOrigin: '1629 545', duration: 1.25, ease: 'sine.inOut' },
-          0.9
-        )
-        .to('.mi-eyeL', { scaleY: 0.08, svgOrigin: '1002 675', duration: 0.08, yoyo: true, repeat: 1 }, 1.05)
-        .to('.mi-eyeR', { scaleY: 0.08, svgOrigin: '1319 675', duration: 0.08, yoyo: true, repeat: 1 }, 1.05)
-        .to('.mi-pen', { x: -24, y: -18, rotation: -4, svgOrigin: '1480 1040', duration: 0.18, ease: 'power2.out' }, 1.25)
-        .to('.mi-check', { strokeDashoffset: 0, duration: 0.4, ease: 'power3.out' }, 1.33)
-        .to('.mi-pen', { x: 0, y: 0, rotation: 0, duration: 0.5, ease: 'elastic.out(1,.5)' }, 1.5);
-
-      // Whole sequence = 2.0s
-      const master = gsap.timeline({
-        onComplete: () => {
-          holdTimer = window.setTimeout(triggerDone, 360);
-        },
-      });
-      master.add(tl.paused(false).timeScale(tl.duration() / 2), 0);
-      master.fromTo(
-        '.mi-caption',
-        { autoAlpha: 0, y: 12 },
-        { autoAlpha: 1, y: 0, duration: 0.45, ease: 'power2.out' },
-        0.55
-      );
-    }, rootRef);
-
-    return () => {
-      if (holdTimer) window.clearTimeout(holdTimer);
-      ctx.revert();
-    };
+    const durationMs = prefersReduced ? 420 : 2250;
+    const timer = window.setTimeout(triggerDone, durationMs);
+    return () => window.clearTimeout(timer);
   }, [onComplete]);
 
   return (
     <div
-      ref={rootRef}
-      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#D8ECFA] px-6 transition-all duration-400 dark:bg-[#0B111E] ${
+      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#D8ECFA] px-6 transition-all duration-300 dark:bg-[#0B111E] ${
         fadingOut ? 'pointer-events-none scale-[1.02] opacity-0' : 'scale-100 opacity-100'
       }`}
     >
       <button
         type="button"
         onClick={onSkip}
-        className="absolute top-5 left-5 rounded-xl border border-[#B9D7EE] bg-white/75 px-3.5 py-1.5 text-xs font-bold text-[#0E335D] backdrop-blur-md transition hover:bg-white dark:border-slate-700/80 dark:bg-slate-800/75 dark:text-slate-200 dark:hover:bg-slate-800"
+        className="absolute top-5 left-5 cursor-pointer rounded-xl border border-[#B9D7EE] bg-white/80 px-3.5 py-1.5 text-xs font-bold text-[#0E335D] backdrop-blur-md transition hover:bg-white dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
       >
         تخطي الانترو
       </button>
@@ -149,7 +48,7 @@ export const MascotIntro: React.FC<MascotIntroProps> = ({
         viewBox="475 90 1400 1180"
         role="img"
         aria-label="Etqan Graduate Mascot Intro"
-        className="w-[min(360px,78vw)] overflow-visible"
+        className="mi-svg w-[min(360px,78vw)] overflow-visible"
       >
         <g>
           <g className="mi-face">
@@ -227,14 +126,14 @@ export const MascotIntro: React.FC<MascotIntroProps> = ({
 
           <g>
             <g fill="none" stroke="#5B8BD9" strokeWidth="16" strokeLinecap="round">
-              <circle className="mi-opt" cx="898" cy="864" r="40" />
-              <circle className="mi-opt" cx="927" cy="975" r="36" />
-              <circle className="mi-opt" cx="948" cy="1083" r="36" />
+              <circle className="mi-opt mi-opt-1" cx="898" cy="864" r="40" />
+              <circle className="mi-opt mi-opt-2" cx="927" cy="975" r="36" />
+              <circle className="mi-opt mi-opt-3" cx="948" cy="1083" r="36" />
             </g>
             <g fill="none" stroke="#93B3E2" strokeWidth="31" strokeLinecap="round">
-              <path className="mi-draw mi-bar" pathLength={1} strokeDasharray={1} strokeDashoffset={1} d="M988 867L1152 871" />
-              <path className="mi-draw mi-bar" pathLength={1} strokeDasharray={1} strokeDashoffset={1} d="M1010 975L1189 973" />
-              <path className="mi-draw mi-bar" pathLength={1} strokeDasharray={1} strokeDashoffset={1} d="M1032 1078L1216 1072" />
+              <path className="mi-draw mi-bar mi-bar-1" pathLength={1} strokeDasharray={1} strokeDashoffset={1} d="M988 867L1152 871" />
+              <path className="mi-draw mi-bar mi-bar-2" pathLength={1} strokeDasharray={1} strokeDashoffset={1} d="M1010 975L1189 973" />
+              <path className="mi-draw mi-bar mi-bar-3" pathLength={1} strokeDasharray={1} strokeDashoffset={1} d="M1032 1078L1216 1072" />
             </g>
             <path
               className="mi-draw mi-check"
@@ -362,7 +261,7 @@ export const MascotIntro: React.FC<MascotIntroProps> = ({
         </g>
       </svg>
 
-      <div className="mi-caption mt-4 text-center opacity-0">
+      <div className="mi-caption mt-4 text-center">
         <div
           dir="ltr"
           className="font-brand text-2xl font-extrabold tracking-wider text-[#0855B8] sm:text-3xl dark:text-sky-400"

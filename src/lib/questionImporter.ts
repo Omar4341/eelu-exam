@@ -27,6 +27,9 @@ export interface ImportedQuestionCandidate {
   issues: ImportIssue[];
   fingerprint: string;
   isDuplicateInExam: boolean;
+  isDuplicateInInput?: boolean;
+  duplicateOfIndex?: number;
+  duplicateOfUnitTag?: string;
   sourcePage?: number | null;
 }
 
@@ -48,6 +51,8 @@ export interface ImportParseOptions {
   defaultUnitTag?: string;
   forceUnitTag?: boolean;
   existingQuestions?: StudentQuestion[];
+  /** Keep in-file duplicates in `items` tagged with `isDuplicateInInput: true` so admins can inspect & decide */
+  keepInFileDuplicates?: boolean;
 }
 
 type Obj = Record<string, unknown>;
@@ -1365,21 +1370,38 @@ export async function parseQuestionImport(
   }
 
   const items: ImportedQuestionCandidate[] = [];
-  const seenInInput = new Set<string>();
+  const seenInInput = new Map<string, { displayNum: number; index: number; unitTag?: string }>();
   let duplicatesInInput = 0;
 
   for (let i = 0; i < entries.length && i < MAX_QUESTIONS; i++) {
     const candidate = await buildCandidateFromObj(entries[i], i, options, existingFingerprints);
-    if (seenInInput.has(candidate.fingerprint)) {
+    const firstSeen = seenInInput.get(candidate.fingerprint);
+    if (firstSeen) {
       duplicatesInInput++;
+      if (options.keepInFileDuplicates) {
+        items.push({
+          ...candidate,
+          isDuplicateInInput: true,
+          duplicateOfIndex: firstSeen.index,
+          duplicateOfUnitTag: firstSeen.unitTag,
+        });
+      }
       continue;
     }
-    seenInInput.add(candidate.fingerprint);
+    seenInInput.set(candidate.fingerprint, {
+      displayNum: items.length + 1,
+      index: candidate.index,
+      unitTag: candidate.question.unitTag,
+    });
     items.push(candidate);
   }
 
   if (duplicatesInInput > 0) {
-    notes.push(`تم تجاهل ${duplicatesInInput} سؤال مكرر داخل نفس الملف تلقائياً.`);
+    notes.push(
+      options.keepInFileDuplicates
+        ? `تم اكتشاف ${duplicatesInInput} سؤال مكرر داخل نفس الملف — يمكنك استعراضها من تبويب «مكرر داخل الملف» وتقرير إضافتها أو تخطيها.`
+        : `تم تجاهل ${duplicatesInInput} سؤال مكرر داخل نفس الملف تلقائياً.`
+    );
   }
 
   const summary = {

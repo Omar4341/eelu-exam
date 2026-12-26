@@ -35,7 +35,10 @@ const UserCircleAvatar: React.FC<{
       }`}
     >
       <img
-        src={isAdmin ? '/admin-mascot.png' : '/student-mascot.jpg'}
+        src={isAdmin ? '/admin-mascot.webp' : '/student-mascot.webp'}
+        width={40}
+        height={40}
+        decoding="async"
         alt={isAdmin ? 'صورة الأدمن' : 'صورة الطالب'}
         className="h-full w-full object-cover"
       />
@@ -155,7 +158,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const profileContainerRef = useRef<HTMLDivElement | null>(null);
   const desktopNavRef = useRef<HTMLElement | null>(null);
   const topChromeRef = useRef<HTMLDivElement | null>(null);
-  const [topChromeHeight, setTopChromeHeight] = useState(77);
+  const [topChromeHeight, setTopChromeHeight] = useState(75);
   const menuHeight = `calc(100dvh - ${topChromeHeight + 24}px)`;
   const [navIndicator, setNavIndicator] = useState<{
     left: number;
@@ -838,19 +841,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <div className="font-heading font-extrabold text-[#013399] dark:text-[#83E2FF]">
                   الصفحات
                 </div>
-                <div className="flex flex-col space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  <Link to="/" className="hover:text-[#0080FF]">
+                <div className="flex flex-col space-y-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <Link to="/" className="hover:text-[#005CC8] dark:hover:text-sky-300">
                     الرئيسية
                   </Link>
-                  <Link to="/subjects" className="hover:text-[#0080FF]">
+                  <Link to="/subjects" className="hover:text-[#005CC8] dark:hover:text-sky-300">
                     {currentUser ? 'المواد الدراسية' : 'المواد والامتحانات'}
                   </Link>
                   {currentUser && (
-                    <Link to="/results" className="hover:text-[#0080FF]">
+                    <Link to="/results" className="hover:text-[#005CC8] dark:hover:text-sky-300">
                       نتائجي ومراجعاتي
                     </Link>
                   )}
-                  <Link to="/welcome" className="hover:text-[#0080FF]">
+                  <Link to="/welcome" className="hover:text-[#005CC8] dark:hover:text-sky-300">
                     عن المنصة وفريق العمل
                   </Link>
                 </div>
@@ -860,30 +863,30 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <div className="font-heading font-extrabold text-[#013399] dark:text-[#83E2FF]">
                   {currentUser ? 'الدعم والحساب' : 'ابدأ الآن'}
                 </div>
-                <div className="flex flex-col space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <div className="flex flex-col space-y-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
                   {currentUser ? (
                     <>
-                      <Link to="/account" className="hover:text-[#0080FF]">
+                      <Link to="/account" className="hover:text-[#005CC8] dark:hover:text-sky-300">
                         ملفي وحسابي
                       </Link>
-                      <Link to="/tickets" className="hover:text-[#0080FF]">
+                      <Link to="/tickets" className="hover:text-[#005CC8] dark:hover:text-sky-300">
                         الشكاوى والدعم الفني
                       </Link>
                       {currentUser.role === 'admin' && (
-                        <Link to="/admin" className="hover:text-[#0080FF]">
+                        <Link to="/admin" className="hover:text-[#005CC8] dark:hover:text-sky-300">
                           لوحة تحكم الأدمن
                         </Link>
                       )}
                     </>
                   ) : (
                     <>
-                      <Link to="/login" className="hover:text-[#0080FF]">
+                      <Link to="/login" className="hover:text-[#005CC8] dark:hover:text-sky-300">
                         تسجيل الدخول
                       </Link>
-                      <Link to="/register" className="hover:text-[#0080FF]">
+                      <Link to="/register" className="hover:text-[#005CC8] dark:hover:text-sky-300">
                         إنشاء حساب جديد
                       </Link>
-                      <Link to="/welcome#team-ao-nexus" className="hover:text-[#0080FF]">
+                      <Link to="/welcome#team-ao-nexus" className="hover:text-[#005CC8] dark:hover:text-sky-300">
                         فريق التطوير
                       </Link>
                     </>
@@ -895,7 +898,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <div className="font-heading font-extrabold text-[#013399] dark:text-[#83E2FF]">
                   مميزات الامتحان
                 </div>
-                <div className="flex flex-col space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <div className="flex flex-col space-y-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
                   <span>• حفظ لحظي حتى مع انقطاع النت</span>
                   <span>• معادلات KaTeX وكود برمجي LTR</span>
                   <span>• تصحيح فوري ومراجعة بشرح كل سؤال</span>
@@ -914,7 +917,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 {TEAM_MEMBERS.map((member) => (
                   <img
                     key={member.id}
-                    src={member.avatarUrl}
+                    src={member.smallAvatarUrl}
+                    width={28}
+                    height={28}
+                    decoding="async"
                     alt={member.name}
                     loading="lazy"
                     className="h-7 w-7 rounded-full object-cover ring-2 ring-[#cde5f7] transition-transform duration-200 group-hover:scale-105 dark:ring-[#0D1526]"

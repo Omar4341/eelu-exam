@@ -614,4 +614,200 @@ describe('Step 6.5 Security — Server-Side Gemini AI (Support Chat, Translation
       p_grades: [{ question_id: essayQId, raw_score: 2 }],
     });
   });
+
+  it('enforces lock/review gates on /api/ai/explain-question and enforces bilingual Arabic+English-terms no-hallucination prompt', async () => {
+    const studentJwt = makeFakeJwt({ sub: STUDENT_ID, aal: 'aal1' });
+    const otherStudentId = '44444444-4444-4444-8444-444444444444';
+    const otherJwt = makeFakeJwt({ sub: otherStudentId, aal: 'aal1' });
+    const attemptId = '55555555-5555-4555-8555-555555555555';
+    const examId = '66666666-6666-4666-8666-666666666666';
+    const qId = '77777777-7777-4777-8777-777777777777';
+
+    let attemptStatus = 'in_progress';
+    let answerLocked = false;
+    let reviewPolicy = 'after_submit';
+    const geminiBodies: Array<Record<string, unknown>> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const auth = ((init?.headers ?? {}) as Record<string, string>).Authorization ?? '';
+
+      if (url.endsWith('/auth/v1/user')) {
+        if (auth === `Bearer ${studentJwt}`) {
+          return new Response(JSON.stringify({ id: STUDENT_ID, email: 'stu@etqan.test' }), { status: 200 });
+        }
+        if (auth === `Bearer ${otherJwt}`) {
+          return new Response(JSON.stringify({ id: otherStudentId, email: 'other@etqan.test' }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ error: 'invalid' }), { status: 401 });
+      }
+      if (url.includes('/rest/v1/user_roles')) {
+        return new Response(JSON.stringify([{ role: 'student' }]), { status: 200 });
+      }
+      if (url.endsWith('/rest/v1/rpc/soc_check_ban')) {
+        return new Response(JSON.stringify({ banned: false }), { status: 200 });
+      }
+      if (url.includes(`/rest/v1/attempts?id=eq.${attemptId}`)) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: attemptId,
+              exam_id: examId,
+              user_id: STUDENT_ID,
+              status: attemptStatus,
+              question_order: [qId],
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes(`/rest/v1/exams?id=eq.${examId}`)) {
+        return new Response(
+          JSON.stringify([{ id: examId, review_policy: reviewPolicy, allow_instant_check: true }]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/rest/v1/attempt_answers?attempt_id=eq.')) {
+        return new Response(
+          JSON.stringify([
+            {
+              answer_payload: { type: 'single_choice', optionId: 'a' },
+              locked: answerLocked,
+              auto_raw_score: 0,
+              manual_raw_score: null,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes(`/rest/v1/questions?id=eq.${qId}`)) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: qId,
+              question_type: 'single_choice',
+              prompt: 'Which OOP concept hides internal object state?',
+              options: [
+                { id: 'a', text: 'Inheritance' },
+                { id: 'b', text: 'Encapsulation' },
+              ],
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes(`/rest/v1/question_keys?question_id=eq.${qId}`)) {
+        return new Response(
+          JSON.stringify([{ correct_answer: 'b', accepted_answers: null, explanation: null, grading_instructions: null }]),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+        geminiBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: 'الإجابة الصحيحة هي Encapsulation لأنها المبدأ المسؤول في OOP عن إخفاء البيانات الداخلية للكائن، بينما Inheritance تخص الوراثة.',
+                    },
+                  ],
+                },
+              },
+            ],
+            modelVersion: 'secret-model',
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 });
+    };
+
+    const worker = createWorkerHandler({
+      fetchFn: mockFetch,
+      rateLimiterFactory: () => new InMemoryTestRateLimiter(),
+    });
+    const env = createBaseEnv();
+
+    // 1. Unauthenticated -> 401
+    const unauth = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/ai/explain-question`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attemptId, questionId: qId }),
+      }),
+      env
+    );
+    expect(unauth.status).toBe(401);
+
+    // 2. Cross-student -> 403
+    const cross = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/ai/explain-question`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${otherJwt}` },
+        body: JSON.stringify({ attemptId, questionId: qId }),
+      }),
+      env
+    );
+    expect(cross.status).toBe(403);
+
+    // 3. In-progress UNLOCKED question -> 403 FORBIDDEN (prevents leaking answer before lock!)
+    const unlocked = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/ai/explain-question`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentJwt}` },
+        body: JSON.stringify({ attemptId, questionId: qId }),
+      }),
+      env
+    );
+    expect(unlocked.status).toBe(403);
+    expect(geminiBodies).toHaveLength(0);
+
+    // 4. In-progress LOCKED question on instant-check exam -> 200 with bilingual explanation
+    answerLocked = true;
+    const lockedRes = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/ai/explain-question`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentJwt}` },
+        body: JSON.stringify({ attemptId, questionId: qId }),
+      }),
+      env
+    );
+    expect(lockedRes.status).toBe(200);
+    const lockedText = await lockedRes.text();
+    expect(lockedText).toContain('Encapsulation');
+    expect(lockedText).not.toContain('secret-model');
+    expect(lockedText).not.toContain('gemini');
+    const sysInstruction = JSON.stringify(geminiBodies[0].systemInstruction);
+    expect(sysInstruction).toContain('OOP');
+    expect(sysInstruction).toContain('ممنوع الفتي');
+
+    // 5. Submitted attempt with review_policy='after_grading' (still submitted, not graded) -> 403
+    attemptStatus = 'submitted';
+    answerLocked = false;
+    reviewPolicy = 'after_grading';
+    const blockedPolicy = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/ai/explain-question`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentJwt}` },
+        body: JSON.stringify({ attemptId, questionId: qId }),
+      }),
+      env
+    );
+    expect(blockedPolicy.status).toBe(403);
+
+    // 6. Submitted attempt with review_policy='after_submit' -> 200
+    reviewPolicy = 'after_submit';
+    const afterSubmitRes = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/ai/explain-question`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentJwt}` },
+        body: JSON.stringify({ attemptId, questionId: qId }),
+      }),
+      env
+    );
+    expect(afterSubmitRes.status).toBe(200);
+  });
 });

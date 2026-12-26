@@ -246,6 +246,9 @@ export const AboutPage: React.FC = () => {
               <div className="relative h-24 w-24 overflow-hidden rounded-full bg-slate-100 ring-4 ring-slate-100 transition duration-200 group-hover:ring-[#0A66C2]/25 sm:h-28 sm:w-28 dark:bg-slate-800 dark:ring-slate-800 dark:group-hover:ring-sky-400/30">
                 <img
                   src={member.avatarUrl}
+                  width={112}
+                  height={112}
+                  decoding="async"
                   alt={member.name}
                   loading="lazy"
                   className="h-full w-full object-cover transition duration-300 group-hover:scale-105"

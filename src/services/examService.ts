@@ -729,6 +729,41 @@ export const examService = {
     }
   },
 
+  async explainQuestionRemote(
+    attemptId: string,
+    questionId: string
+  ): Promise<{ ok: boolean; explanation?: string; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, error: 'خدمة الشرح بالذكاء الاصطناعي تتطلب الاتصال بالخادم.' };
+    }
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) return { ok: false, error: 'يرجى تسجيل الدخول أولاً.' };
+
+      const res = await fetch('/api/ai/explain-question', {
+        method: 'POST',
+        signal: requestDeadline(),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ attemptId, questionId }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        explanation?: string;
+        error?: string;
+      };
+      if (!res.ok || data.ok !== true || !data.explanation) {
+        return { ok: false, error: data.error ?? 'تعذر توليد شرح السؤال حالياً.' };
+      }
+      return { ok: true, explanation: data.explanation };
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بخدمة الشرح الذكي.' };
+    }
+  },
+
   async archiveQuestionRemote(
     questionId: string,
     archivedAt: string,

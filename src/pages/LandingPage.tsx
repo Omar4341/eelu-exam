@@ -116,7 +116,13 @@ export const LandingPage: React.FC = () => {
 
                 <div className="relative z-10 my-5 flex justify-center">
                   <img
-                    src="/etqan-logo.png?v=2"
+                    src="/etqan-logo-180.webp"
+                    srcSet="/etqan-logo-180.webp 180w, /etqan-logo.webp 256w"
+                    sizes="(min-width: 640px) 164px, 145px"
+                    width={164}
+                    height={144}
+                    fetchPriority="high"
+                    decoding="async"
                     alt="شعار منصة إتقان"
                     className="hero-float-a h-32 w-auto object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.35)] sm:h-36"
                   />
@@ -337,13 +343,13 @@ export const LandingPage: React.FC = () => {
                 <span className="rounded-lg bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
                   تصحيح فوري وشرح كل سؤال
                 </span>
-                <span className="font-mono text-xs font-bold text-[#0080FF]">9.5 / 10</span>
+                <span className="font-mono text-xs font-bold text-[#005CC8]">9.5 / 10</span>
               </div>
               <div className="mt-4 space-y-2.5">
                 <div className="h-3 w-3/4 rounded-full bg-blue-100" />
                 <div className="h-3 w-1/2 rounded-full bg-emerald-100" />
                 <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs font-bold">
-                  <div className="rounded-xl bg-[#EEF6FF] p-2.5 text-[#0080FF]">حفظ تلقائي</div>
+                  <div className="rounded-xl bg-[#EEF6FF] p-2.5 text-[#005CC8]">حفظ تلقائي</div>
                   <div className="rounded-xl bg-[#ECFDF5] p-2.5 text-emerald-700">دعم الكود والمعادلات</div>
                   <div className="rounded-xl bg-[#F0F9FF] p-2.5 text-sky-800">تصحيح بالـ AI</div>
                 </div>

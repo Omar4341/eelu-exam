@@ -20,6 +20,7 @@ import {
   Lock,
   RotateCcw,
   Save,
+  Sparkles,
   Upload,
   X,
   XCircle,
@@ -31,6 +32,7 @@ import { useApp } from '../context/AppContext';
 import { defaultEmptyPayload } from '../lib/grading';
 import { isQuestionAnswered, MAX_FILL_BLANK_LENGTH } from '../lib/examPayload';
 import { translateText } from '../lib/translate';
+import { examService } from '../services/examService';
 import type { QuestionType } from '../types/domain';
 import { useExamSession } from './useExamSession';
 
@@ -102,10 +104,13 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
 
   const [activeMatchLeftId, setActiveMatchLeftId] = useState<string | null>(null);
 
-  // Translation state for question prompt & instant explanation
+  // Translation & on-demand AI explanation state
   const [translatedPrompts, setTranslatedPrompts] = useState<Record<string, string>>({});
   const [translatedExplanations, setTranslatedExplanations] = useState<Record<string, string>>({});
   const [translatingTarget, setTranslatingTarget] = useState<string | null>(null);
+  const [aiExplanations, setAiExplanations] = useState<Record<string, string>>({});
+  const [aiExplainLoading, setAiExplainLoading] = useState<string | null>(null);
+  const [aiExplainError, setAiExplainError] = useState<Record<string, string>>({});
 
   const assignedOrder = activeAttempt?.questionOrder;
   const orderedQuestions = useMemo(() => {
@@ -165,6 +170,23 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
     const translated = await translateText(text);
     setTranslatedExplanations((prev) => ({ ...prev, [qId]: translated }));
     setTranslatingTarget(null);
+  };
+
+  const handleRequestAiExplanation = async (qId: string) => {
+    if (!activeAttempt || isGuest || aiExplainLoading === qId) return;
+    setAiExplainLoading(qId);
+    setAiExplainError((prev) => {
+      const next = { ...prev };
+      delete next[qId];
+      return next;
+    });
+    const res = await examService.explainQuestionRemote(activeAttempt.id, qId);
+    setAiExplainLoading(null);
+    if (res.ok && res.explanation) {
+      setAiExplanations((prev) => ({ ...prev, [qId]: res.explanation! }));
+    } else {
+      setAiExplainError((prev) => ({ ...prev, [qId]: res.error ?? 'تعذر توليد الشرح حالياً.' }));
+    }
   };
 
   if (initError) {
@@ -1147,34 +1169,75 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 )}
               </div>
 
-              {/* Warm Amber "تصحيح السؤال" Card with "ترجمة التصحيح" */}
-              {feedback.explanation && (
-                <div className="overflow-hidden rounded-2xl border border-amber-300/80 bg-amber-50/80 dark:border-amber-800/70 dark:bg-amber-950/25">
-                  <div className="flex items-center gap-2 border-b border-amber-200/80 bg-amber-100/60 px-4 py-2.5 text-xs font-black text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
-                    <FileText className="h-4 w-4 text-amber-700 dark:text-amber-400" />
-                    <span>تصحيح السؤال</span>
-                  </div>
-                  <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
-                    <p>{translatedExplanations[currentQuestion.id] ?? feedback.explanation}</p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleTranslateExplanation(currentQuestion.id, feedback.explanation!)
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3.5 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
-                    >
-                      <Languages className="h-3.5 w-3.5" />
-                      <span>
-                        {translatingTarget === `exp_${currentQuestion.id}`
-                          ? 'جاري الترجمة...'
-                          : translatedExplanations[currentQuestion.id]
-                            ? 'عرض النص الأصلي'
-                            : 'ترجمة التصحيح'}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              )}
+              {/* Warm Amber "شرح التصحيح" Card (Stored OR On-Demand AI Bilingual Explanation) */}
+              {(() => {
+                const activeExplanation =
+                  feedback.explanation?.trim() || aiExplanations[currentQuestion.id]?.trim() || '';
+                if (activeExplanation) {
+                  return (
+                    <div className="overflow-hidden rounded-2xl border border-amber-300/80 bg-amber-50/80 dark:border-amber-800/70 dark:bg-amber-950/25">
+                      <div className="flex items-center justify-between gap-2 border-b border-amber-200/80 bg-amber-100/60 px-4 py-2.5 text-xs font-black text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
+                        <span className="inline-flex items-center gap-2">
+                          <FileText className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                          <span>شرح التصحيح</span>
+                        </span>
+                        {!feedback.explanation?.trim() && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 dark:bg-amber-900/60 dark:text-amber-200">
+                            <Sparkles className="h-3 w-3" />
+                            <span>شرح ذكي</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
+                        <p dir="auto">
+                          {translatedExplanations[currentQuestion.id] ?? activeExplanation}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleTranslateExplanation(currentQuestion.id, activeExplanation)
+                          }
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3.5 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
+                        >
+                          <Languages className="h-3.5 w-3.5" />
+                          <span>
+                            {translatingTarget === `exp_${currentQuestion.id}`
+                              ? 'جاري الترجمة...'
+                              : translatedExplanations[currentQuestion.id]
+                                ? 'عرض النص الأصلي'
+                                : 'ترجمة التصحيح'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+                if (!isGuest && activeAttempt) {
+                  return (
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        disabled={aiExplainLoading === currentQuestion.id}
+                        onClick={() => void handleRequestAiExplanation(currentQuestion.id)}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50/90 px-3.5 py-2 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60 dark:border-amber-700/80 dark:bg-amber-950/35 dark:text-amber-200 dark:hover:bg-amber-950/60"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                        <span>
+                          {aiExplainLoading === currentQuestion.id
+                            ? 'جاري تحضير شرح التصحيح...'
+                            : 'اشرحلي التصحيح بالـ AI'}
+                        </span>
+                      </button>
+                      {aiExplainError[currentQuestion.id] && (
+                        <p className="text-xs font-bold text-rose-600 dark:text-rose-400">
+                          {aiExplainError[currentQuestion.id]}
+                        </p>
+                      )}
+                    </div>
+                  );
+                }
+                return null;
+              })()}
 
               {/* Correct Answer Pill (when wrong) */}
               {!feedback.isCorrect && correctAnswerDisplay && (

@@ -1,4 +1,5 @@
 import {
+  handleAiExplainQuestion,
   handleAiExtractQuestions,
   handleAiGradeEssays,
   handleAiSupportChat,
@@ -89,10 +90,12 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
           headers.set('Cross-Origin-Resource-Policy', 'same-origin');
           if (pathname === '/reset-password') {
             headers.set('Cache-Control', 'no-store');
-          } else if (pathname.startsWith('/assets/')) {
+          } else if (pathname.startsWith('/assets/') || /\.(png|jpe?g|webp|svg|ico|woff2?)$/i.test(pathname)) {
             headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-          } else if (pathname === '/theme-init.js' || /\.(png|jpe?g|webp|svg|ico|woff2?)$/i.test(pathname)) {
-            headers.set('Cache-Control', 'public, max-age=604800');
+          } else if (pathname === '/theme-init.js') {
+            headers.set('Cache-Control', 'public, max-age=2592000');
+          } else if (pathname === '/robots.txt' || pathname === '/llms.txt') {
+            headers.set('Cache-Control', 'public, max-age=86400');
           } else {
             headers.set('Cache-Control', 'no-cache');
           }
@@ -778,6 +781,9 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
       }
       if (pathname === '/api/ai/translate-question' && request.method === 'POST') {
         return handleAiTranslateQuestion(request, env, rateLimiter, fetchFn);
+      }
+      if (pathname === '/api/ai/explain-question' && request.method === 'POST') {
+        return handleAiExplainQuestion(request, env, rateLimiter, fetchFn);
       }
       if (pathname === '/api/ai/extract-questions' && request.method === 'POST') {
         return handleAiExtractQuestions(request, env, rateLimiter, fetchFn);

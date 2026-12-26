@@ -168,6 +168,9 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
   const [highlightedQId, setHighlightedQId] = useState<string | null>(null);
   const [translatedExplanations, setTranslatedExplanations] = useState<Record<string, string>>({});
   const [translatingKey, setTranslatingKey] = useState<string | null>(null);
+  const [aiExplanations, setAiExplanations] = useState<Record<string, string>>({});
+  const [aiExplainLoading, setAiExplainLoading] = useState<string | null>(null);
+  const [aiExplainError, setAiExplainError] = useState<Record<string, string>>({});
   const [animatedPct, setAnimatedPct] = useState<number>(0);
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>('all');
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
@@ -281,6 +284,23 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
     const result = await translateText(originalText);
     setTranslatedExplanations((prev) => ({ ...prev, [qId]: result }));
     setTranslatingKey(null);
+  };
+
+  const handleRequestAiExplanation = async (attId: string, qId: string) => {
+    if (isGuest || aiExplainLoading === qId) return;
+    setAiExplainLoading(qId);
+    setAiExplainError((prev) => {
+      const next = { ...prev };
+      delete next[qId];
+      return next;
+    });
+    const res = await examService.explainQuestionRemote(attId, qId);
+    setAiExplainLoading(null);
+    if (res.ok && res.explanation) {
+      setAiExplanations((prev) => ({ ...prev, [qId]: res.explanation! }));
+    } else {
+      setAiExplainError((prev) => ({ ...prev, [qId]: res.error ?? 'تعذر توليد الشرح حالياً.' }));
+    }
   };
 
   // =========================================================================
@@ -724,7 +744,7 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                     </span>
 
                     <div className="min-w-0">
-                      <div className="font-heading text-base font-extrabold text-slate-900 dark:text-white">
+                      <div dir="auto" className="font-heading text-base font-extrabold text-slate-900 dark:text-white">
                         {idx + 1}. {q.prompt}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-bold">
@@ -752,6 +772,12 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                                 <span className="text-emerald-600 dark:text-emerald-400">
                                   {shortCorrectAnswer}
                                 </span>
+                              </span>
+                            )}
+                            {Boolean(key?.explanation?.trim() || aiExplanations[q.id]?.trim()) && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/90 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
+                                <FileText className="h-3 w-3" />
+                                <span>شرح التصحيح</span>
                               </span>
                             )}
                           </>
@@ -997,32 +1023,76 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                       </div>
                     )}
 
-                    {/* Warm Amber "تصحيح السؤال" Card with "ترجمة التصحيح" Button */}
-                    {key?.explanation && (
-                      <div className="overflow-hidden rounded-2xl border border-amber-300/80 bg-amber-50/75 dark:border-amber-800/70 dark:bg-amber-950/25">
-                        <div className="flex items-center gap-2 border-b border-amber-200/80 bg-amber-100/60 px-4 py-2.5 text-xs font-black text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
-                          <FileText className="h-4 w-4 text-amber-700 dark:text-amber-400" />
-                          <span>تصحيح السؤال</span>
-                        </div>
-                        <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
-                          <p>{translatedExp ?? key.explanation}</p>
-                          <button
-                            type="button"
-                            onClick={() => handleTranslateExplanation(q.id, key.explanation!)}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3.5 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
-                          >
-                            <Languages className="h-3.5 w-3.5" />
-                            <span>
-                              {translatingKey === q.id
-                                ? 'جاري الترجمة...'
-                                : translatedExp
-                                  ? 'عرض النص الأصلي'
-                                  : 'ترجمة التصحيح'}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    {/* Warm Amber "شرح التصحيح" Card (Stored OR On-Demand AI Bilingual Explanation — Visible for BOTH Correct & Wrong Answers!) */}
+                    {(() => {
+                      const activeExplanation =
+                        key?.explanation?.trim() || aiExplanations[q.id]?.trim() || '';
+                      if (activeExplanation) {
+                        return (
+                          <div className="overflow-hidden rounded-2xl border border-amber-300/80 bg-amber-50/75 dark:border-amber-800/70 dark:bg-amber-950/25">
+                            <div className="flex items-center justify-between gap-2 border-b border-amber-200/80 bg-amber-100/60 px-4 py-2.5 text-xs font-black text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
+                              <span className="inline-flex items-center gap-2">
+                                <FileText className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                                <span>شرح التصحيح</span>
+                              </span>
+                              {!key?.explanation?.trim() && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 dark:bg-amber-900/60 dark:text-amber-200">
+                                  <Sparkles className="h-3 w-3" />
+                                  <span>شرح ذكي</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
+                              <p dir="auto">{translatedExp ?? activeExplanation}</p>
+                              <button
+                                type="button"
+                                onClick={() => handleTranslateExplanation(q.id, activeExplanation)}
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3.5 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
+                              >
+                                <Languages className="h-3.5 w-3.5" />
+                                <span>
+                                  {translatingKey === q.id
+                                    ? 'جاري الترجمة...'
+                                    : translatedExp
+                                      ? 'عرض النص الأصلي'
+                                      : 'ترجمة التصحيح'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+                      const canExplainWithAi =
+                        !isGuest &&
+                        isSupabaseConfigured &&
+                        (exam.reviewPolicy === 'after_submit' ||
+                          (exam.reviewPolicy === 'after_grading' && attempt.status === 'graded'));
+                      if (canExplainWithAi) {
+                        return (
+                          <div className="space-y-1.5">
+                            <button
+                              type="button"
+                              disabled={aiExplainLoading === q.id}
+                              onClick={() => void handleRequestAiExplanation(attempt.id, q.id)}
+                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50/90 px-3.5 py-2 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60 dark:border-amber-700/80 dark:bg-amber-950/35 dark:text-amber-200 dark:hover:bg-amber-950/60"
+                            >
+                              <Sparkles className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                              <span>
+                                {aiExplainLoading === q.id
+                                  ? 'جاري تحضير شرح التصحيح...'
+                                  : 'اشرحلي الإجابة بالـ AI'}
+                              </span>
+                            </button>
+                            {aiExplainError[q.id] && (
+                              <p className="text-xs font-bold text-rose-600 dark:text-rose-400">
+                                {aiExplainError[q.id]}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                 )}
               </div>

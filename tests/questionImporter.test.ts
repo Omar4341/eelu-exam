@@ -212,5 +212,16 @@ Foreign Key -> مفتاح خارجي للربط
     expect(parsed.items[2].question.unitTag).toBe('offline Quiz-1');
     expect(parsed.items[2].question.aiGradingEnabled).toBe(true);
     expect(parsed.items[2].key.gradingInstructions).toContain('255.255.255.240');
+
+    // When keepInFileDuplicates is true, in-file duplicates stay visible & tagged so admin decides
+    const parsedWithDups = await parseQuestionImport(aiExtractedSample, {
+      keepInFileDuplicates: true,
+    });
+    expect(parsedWithDups.items).toHaveLength(4);
+    expect(parsedWithDups.summary.duplicatesInInput).toBe(1);
+    expect(parsedWithDups.items[3].isDuplicateInInput).toBe(true);
+    expect(parsedWithDups.items[3].duplicateOfIndex).toBe(0);
+    expect(parsedWithDups.items[3].duplicateOfUnitTag).toBe('Mid 2021-2022');
+    expect(parsedWithDups.items[3].question.unitTag).toBe('Mid 2024-2025');
   });
 });

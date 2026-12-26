@@ -3,9 +3,23 @@ import { describe, expect, it } from 'vitest';
 import * as workerEntry from '../worker/src';
 import type { WorkerEnv } from '../worker/src/security';
 
-const week = 'public, max-age=604800';
+const day = 'public, max-age=86400';
+const month = 'public, max-age=2592000';
 const year = 'public, max-age=31536000, immutable';
-const paths = ['/team/*', '/etqan-logo.png', '/admin-mascot.png', '/student-mascot.jpg', '/theme-init.js'];
+const immutablePaths = [
+  '/assets/*',
+  '/team/*',
+  '/etqan-logo.png',
+  '/etqan-logo.webp',
+  '/etqan-logo-180.webp',
+  '/etqan-logo-96.webp',
+  '/admin-mascot.png',
+  '/admin-mascot.webp',
+  '/student-mascot.jpg',
+  '/student-mascot.webp',
+];
+const monthPaths = ['/theme-init.js'];
+const dayPaths = ['/robots.txt', '/llms.txt'];
 
 describe('Static asset caching', () => {
   it('exports only the Worker handler and callable entry points supported by workerd', () => {
@@ -23,7 +37,11 @@ describe('Static asset caching', () => {
     expect(rules.shift()).toEqual([
       '/*\n  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload\n  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Resource-Policy: same-origin',
     ]);
-    const expected = [['/assets/*', year], ...paths.map(path => [path, week])];
+    const expected = [
+      ...immutablePaths.map(path => [path, year]),
+      ...monthPaths.map(path => [path, month]),
+      ...dayPaths.map(path => [path, day]),
+    ];
     expect(rules.sort()).toEqual(expected.sort());
     expect(patterns.sort()).toEqual(['/*', ...expected.map(([path]) => '!' + path)].sort());
   });
@@ -35,8 +53,16 @@ describe('Static asset caching', () => {
       SUPABASE_URL: 'https://database.example', SUPABASE_SERVICE_ROLE_KEY: 'test-placeholder',
       ASSETS: { fetch: async () => new Response('asset') },
     };
-    for (const [path, cache] of [['/assets/main-hash.js', year], ['/theme-init.js', week],
-      ['/team/omar.jpg', week], ['/admin', 'no-cache'], ['/reset-password', 'no-store']]) {
+    for (const [path, cache] of [
+      ['/assets/main-hash.js', year],
+      ['/etqan-logo-180.webp', year],
+      ['/team/omar-sm.webp', year],
+      ['/theme-init.js', month],
+      ['/robots.txt', day],
+      ['/llms.txt', day],
+      ['/admin', 'no-cache'],
+      ['/reset-password', 'no-store'],
+    ]) {
       const res = await worker.fetch(new Request(env.APP_ORIGIN + path), env);
       expect(res.headers.get('Cache-Control')).toBe(cache);
       expect(res.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains; preload');

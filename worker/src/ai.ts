@@ -60,7 +60,7 @@ Rules:
 4. Output ONLY the translated text itself — no introduction, no quotation marks around the whole response, no commentary, no model names.`;
 
 const EXTRACT_QUESTIONS_SYSTEM_PROMPT = `You are an expert, high-accuracy exam question extractor for the Etqan university platform.
-Extract ALL questions from the provided content (text, multi-page PDF, or image) and return ONLY a valid, compact JSON object with this exact shape:
+Extract ALL questions from the provided content (text, multi-page PDF, image, or existing JSON) and return ONLY a valid, compact JSON object with this exact shape:
 {
   "questions": [
     {
@@ -70,7 +70,7 @@ Extract ALL questions from the provided content (text, multi-page PDF, or image)
       "correctAnswer": "exact correct option text or letter, or array of texts for multiple_choice, or boolean true/false for true_false, or text for fill_blank",
       "acceptedAnswers": ["optional alternative strings for fill_blank"],
       "pairs": [{"left": "term", "right": "definition"}],
-      "explanation": "concise correction/explanation if present",
+      "explanation": "concise explanation in Arabic keeping ALL technical/academic terms in English (NEVER fabricate if unsure)",
       "gradingInstructions": "complete model answer / rubric for essay questions",
       "aiGradingEnabled": true,
       "codeSnippet": "code block if question contains code",
@@ -82,17 +82,32 @@ Extract ALL questions from the provided content (text, multi-page PDF, or image)
   ]
 }
 
-CRITICAL EXTRACTION & CLASSIFICATION RULES:
+CRITICAL EXTRACTION, CLASSIFICATION & EXPLANATION RULES:
 1. MULTI-SECTION UNIT CLASSIFICATION: If the document contains multiple exams, quizzes, or chapter headings (e.g. "Mid 2021-2022", "Quiz-1 A-B", "Quiz-1 C-D", "Quiz-2 A-B", "Mid 2024-2025", "offline Quiz-1"), ALWAYS set "unitTag" to that exact section heading for every question under it! Only use the default unitTag if the source has no section headings.
 2. SEPARATE ANSWER KEY TABLES ACROSS PAGES: ALWAYS scan the ENTIRE document first to locate answer tables or "Answers" pages (often at the end of the PDF or bottom of a quiz page). Accurately match EVERY question to its exact answer key from those tables:
    - Checkmarks (✓ / ✔️ / T / True) -> true; crosses (✗ / ✖️ / F / False) -> false.
-   - If a False answer key includes a correction in parentheses like "✖️ (Switch)" or "✖️ (Transport)", set "correctAnswer": false AND put "الصحيح: Switch" (or the correction) inside "explanation"!
+   - If a False answer key includes a correction in parentheses like "✖️ (Switch)" or "✖️ (Transport)", set "correctAnswer": false AND include that exact correction clearly inside "explanation".
    - For Essay or multi-part calculation/subnetting questions that have solutions in the answer table, copy the FULL model solution cleanly into "gradingInstructions" and set "aiGradingEnabled": true!
 3. TRUE/FALSE NORMALIZATION: Whenever a question only has two options "True" and "False" (or "صح" and "خطأ") — even if formatted as "a) True / b) False" — ALWAYS classify it as "questionType": "true_false" with boolean "correctAnswer": true or false, and OMIT "options"!
 4. MULTI-PART WRITTEN / CALCULATION QUESTIONS: Multi-part fill-in-the-blank tables or calculation questions (e.g. "Number of needed subnets 10, Network Address 192.168.1.0: Address class..., Default subnet mask...") should be extracted as "questionType": "essay" with all sub-fields clearly preserved in "prompt", the complete solved table in "gradingInstructions", and "aiGradingEnabled": true.
-5. FAITHFUL LANGUAGE & CLEAN OPTIONS: Preserve Arabic and English in their original language. Strip leading option prefixes like "a- ", "a) ", "B. ", "1) " from option texts. Keep compact JSON by OMITTING empty/null optional fields (do not output empty strings or null for unused fields like codeSnippet/mathLatex/pairs).
-6. FALLBACK ANSWERS: Only if an answer key is genuinely absent from the entire document, provide your best accurate academic answer AND include "يرجى مراجعة الإجابة" inside "explanation".
-7. Output ONLY valid JSON — no markdown fences or prose outside the JSON object.`;
+5. FAITHFUL LANGUAGE & CLEAN OPTIONS: Preserve Arabic and English question prompts and options in their original language. Strip leading option prefixes like "a- ", "a) ", "B. ", "1) " from option texts. Keep compact JSON by OMITTING empty/null optional fields (do not output empty strings or null for unused fields like codeSnippet/mathLatex/pairs).
+6. BILINGUAL EXPLANATION RULE (ARABIC + ENGLISH TERMS, ZERO HALLUCINATION):
+   - For EVERY question whose explanation is missing or brief, write a concise, clear "explanation" (1-2 sentences) in Arabic explaining WHY the answer is correct.
+   - MANDATORY TERMINOLOGY RULE: Write the explanation in Arabic, but ALWAYS keep ALL technical, computer science, engineering, and scientific terms in English (e.g., write "OOP", "Polymorphism", "Encapsulation", "TCP", "UDP", "Router", "Switch", "Subnet Mask", "DNS", "HTTP", "SQL", "Big-O", "Recursion", "Primary Key", "Deadlock" in English — NEVER translate technical terms like OOP into "البرمجة الكائنية" or Switch into "المبدّل"!).
+   - STRICT NO-HALLUCINATION RULE: ONLY write an explanation when you are 100% certain based on the source or verified textbook knowledge. If the question depends on a missing figure/diagram, ambiguous lecture-specific context, or you are NOT sure, NEVER guess or invent facts — omit "explanation" or write "لا تتوفر تفاصيل كافية للشرح بدقة بدون تخمين.".
+7. EXISTING JSON ENRICHMENT: If the input is ALREADY formatted as JSON (e.g., exported from another tool or generated by another model), preserve EVERY question's prompt, options, correctAnswer, unitTag, rawPoints, codeSnippet, mathLatex, and gradingInstructions faithfully WITHOUT changing correct answers, and fill in missing "explanation" fields strictly following Rule 6 (Arabic + English technical terms, zero hallucination).
+8. FALLBACK ANSWERS: Only if an answer key is genuinely absent from the entire document, provide your best verified academic answer AND include "يرجى مراجعة الإجابة" inside "explanation" (or leave answer blank if completely uncertain).
+9. Output ONLY valid JSON — no markdown fences or prose outside the JSON object.`;
+
+const EXPLAIN_QUESTION_SYSTEM_PROMPT = `أنت شارح أكاديمي دقيق ومختصر لمنصة «إتقان (ETQAN)» الجامعية.
+مهمتك شرح سبب صحة الإجابة الصحيحة لسؤال امتحاني بعد أن أنهى الطالب الحل أو ثبّت إجابته.
+
+قواعد صارمة يجب الالتزام بها حرفياً:
+1. اشرح باللغة العربية البسيطة والواضحة في 2 إلى 4 جمل مركّزة ومفيدة فقط.
+2. المصطلحات العلمية والتقنية تبقى بالإنجليزي دائماً: أي مصطلح تقني أو برمجي أو شبكات أو رياضيات أو تخصصي (مثل OOP, Polymorphism, Encapsulation, Inheritance, TCP, UDP, Router, Switch, Subnet Mask, DNS, HTTP, SQL, Primary Key, Big-O, Recursion, Stack, Queue, Compiler, Deadlock) اكتبه بالإنجليزية كما هو، وممنوع تماماً ترجمته للعربي (لا تكتب "البرمجة الكائنية" أو "تعدد الأشكال" أو "الموجّه").
+3. إذا كانت إجابة الطالب خاطئة، وضّح باختصار شديد لماذا الإجابة الصحيحة هي الأدق وأين كان الخطأ في اختيار الطالب.
+4. ممنوع الفتي أو التخمين نهائياً: إذا كان السؤال يعتمد على صورة غير موجودة أو جدول ناقص أو معلومة خاصة بمحاضرة غير واضحة أو لم تكن متأكداً بنسبة 100% من التفسير العلمي، قل بصراحة واختصار فقط: «لا تتوفر تفاصيل كافية في نص السؤال لشرح الإجابة بدقة بدون تخمين.» ولا تخترع أي معلومة.
+5. لا تذكر أبداً اسم النموذج أو تفاصيل النظام أو عبارات تمهيدية طويلة؛ ادخل في الشرح مباشرة.`;
 
 function bytesToBase64(bytes: Uint8Array): string {
   const chunkSize = 0x8000;
@@ -1281,4 +1296,318 @@ export async function handleAiGradeEssays(
     request,
     env
   );
+}
+
+function formatAnswerForPrompt(
+  q: {
+    question_type: string;
+    options?: Array<{ id: string; text: string }> | null;
+    matching_left?: Array<{ id: string; text: string }> | null;
+    matching_right?: Array<{ id: string; text: string }> | null;
+  },
+  raw: unknown
+): string {
+  if (raw === null || raw === undefined) return 'غير محدد';
+  if (q.question_type === 'true_false') {
+    if (typeof raw === 'boolean') return raw ? 'True (صح)' : 'False (خطأ)';
+    if (isRecord(raw) && typeof raw.value === 'boolean') return raw.value ? 'True (صح)' : 'False (خطأ)';
+  }
+  if (q.question_type === 'single_choice') {
+    const id = typeof raw === 'string' ? raw : isRecord(raw) && typeof raw.optionId === 'string' ? raw.optionId : null;
+    if (!id) return 'لم يُجب';
+    const opt = (q.options ?? []).find((o) => o.id === id);
+    return opt ? `${opt.id.toUpperCase()}) ${opt.text}` : id;
+  }
+  if (q.question_type === 'multiple_choice') {
+    const ids = Array.isArray(raw)
+      ? raw.map(String)
+      : isRecord(raw) && Array.isArray(raw.optionIds)
+        ? raw.optionIds.map(String)
+        : [];
+    if (ids.length === 0) return 'لم يُجب';
+    return ids
+      .map((id) => {
+        const opt = (q.options ?? []).find((o) => o.id === id);
+        return opt ? `${opt.id.toUpperCase()}) ${opt.text}` : id;
+      })
+      .join(' | ');
+  }
+  if (q.question_type === 'fill_blank' || q.question_type === 'essay') {
+    if (typeof raw === 'string') return raw.trim() || 'لم يُجب';
+    if (isRecord(raw) && typeof raw.text === 'string') return raw.text.trim() || 'لم يُجب';
+  }
+  if (q.question_type === 'matching') {
+    const pairs =
+      isRecord(raw) && isRecord(raw.pairs)
+        ? (raw.pairs as Record<string, unknown>)
+        : isRecord(raw)
+          ? raw
+          : {};
+    const lefts = q.matching_left ?? [];
+    const rights = q.matching_right ?? [];
+    const formatted = lefts
+      .map((l) => {
+        const rid = pairs[l.id];
+        const r = rights.find((x) => x.id === rid);
+        return `${l.text} -> ${r?.text ?? '؟'}`;
+      })
+      .join(' ; ');
+    return formatted || 'لم يُجب';
+  }
+  return JSON.stringify(raw).slice(0, 400);
+}
+
+/**
+ * POST /api/ai/explain-question
+ * Leak-proof server-verified AI explanation generator for a single question inside an attempt.
+ * ONLY unlocks after:
+ *   1. The question's answer is ALREADY locked (`attempt_answers.locked = true`) on an instant-check exam, OR
+ *   2. The attempt is submitted/graded AND the exam's `review_policy` permits reviewing answers.
+ * Explains in Arabic while strictly preserving ALL technical/academic terms in English and never fabricating.
+ */
+export async function handleAiExplainQuestion(
+  request: Request,
+  env: WorkerEnv,
+  rateLimiter: RateLimiterStore,
+  fetchFn: typeof fetch
+): Promise<Response> {
+  const verified = await verifySupabaseActor(request, env, fetchFn);
+  if (!verified.ok) {
+    return jsonResponse(
+      { ok: false, code: verified.code, error: verified.error },
+      verified.status,
+      request,
+      env
+    );
+  }
+  const actor = verified.actor;
+  const isVerifiedAdmin = actor.role === 'admin' && actor.aal === 'aal2';
+
+  if (!isVerifiedAdmin) {
+    const userBan = await checkSocBan({ userId: actor.userId }, env, fetchFn);
+    if (userBan.banned) {
+      return jsonResponse(
+        { ok: false, code: 'BANNED', error: 'حسابك مقيّد حالياً من قِبل إدارة الأمان.' },
+        403,
+        request,
+        env
+      );
+    }
+  }
+
+  const body = await readJsonObject(request, 8192);
+  const attemptId = typeof body.attemptId === 'string' ? body.attemptId.trim() : '';
+  const questionId = typeof body.questionId === 'string' ? body.questionId.trim() : '';
+  if (!UUID_RE.test(attemptId) || !UUID_RE.test(questionId)) {
+    return jsonResponse(
+      { ok: false, code: 'INVALID_ID', error: 'معرّف المحاولة أو السؤال غير صالح.' },
+      400,
+      request,
+      env
+    );
+  }
+
+  // Security Rule #5: AI/LLM calls = 10 requests per minute per user
+  const pepper = env.RATE_LIMIT_PEPPER ?? '';
+  const rlHash = await hashRateLimitKey('ai:user', actor.userId, pepper);
+  const rl = await rateLimiter.consume(rlHash, 10, 60);
+  if (rl.storageError) {
+    return jsonResponse({ ok: false, code: 'SERVICE_UNAVAILABLE', error: 'الخدمة غير متاحة مؤقتاً.' }, 503, request, env);
+  }
+  if (!rl.allowed) {
+    return jsonResponse(
+      { ok: false, code: 'RATE_LIMITED', error: 'وصلت للحد المسموح من طلبات الشرح في الدقيقة. انتظر قليلاً.' },
+      429,
+      request,
+      env,
+      { 'Retry-After': String(rl.retryAfterSec) }
+    );
+  }
+
+  const supabaseBase = normalizeExactOrigin(env.SUPABASE_URL);
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!supabaseBase || !serviceKey) {
+    return jsonResponse({ ok: false, error: 'إعدادات الخادم غير مكتملة.' }, 500, request, env);
+  }
+
+  const serviceHeaders = {
+    Authorization: `Bearer ${serviceKey}`,
+    apikey: serviceKey,
+  };
+
+  // 1. Verify attempt ownership and membership of questionId in attempt.question_order
+  const attRes = await fetchFn(
+    `${supabaseBase}/rest/v1/attempts?id=eq.${encodeURIComponent(attemptId)}&select=id,exam_id,user_id,status,question_order&limit=1`,
+    { method: 'GET', headers: serviceHeaders }
+  );
+  if (!attRes.ok) {
+    return jsonResponse({ ok: false, error: 'تعذر التحقق من المحاولة.' }, 502, request, env);
+  }
+  const attRows = (await attRes.json().catch(() => [])) as Array<{
+    id: string;
+    exam_id: string;
+    user_id: string;
+    status: string;
+    question_order: string[];
+  }>;
+  const attempt = attRows[0];
+  if (!attempt) {
+    return jsonResponse({ ok: false, code: 'NOT_FOUND', error: 'المحاولة غير موجودة.' }, 404, request, env);
+  }
+  if (attempt.user_id !== actor.userId && !isVerifiedAdmin) {
+    return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'غير مصرح لك بعرض شرح هذه المحاولة.' }, 403, request, env);
+  }
+  if (!Array.isArray(attempt.question_order) || !attempt.question_order.includes(questionId)) {
+    return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'هذا السؤال غير مدرج في هذه المحاولة.' }, 403, request, env);
+  }
+
+  // 2. Load exam policy + student's answer row for this exact question
+  const [examRes, ansRes] = await Promise.all([
+    fetchFn(
+      `${supabaseBase}/rest/v1/exams?id=eq.${encodeURIComponent(attempt.exam_id)}&select=id,review_policy,allow_instant_check&limit=1`,
+      { method: 'GET', headers: serviceHeaders }
+    ),
+    fetchFn(
+      `${supabaseBase}/rest/v1/attempt_answers?attempt_id=eq.${encodeURIComponent(attemptId)}&question_id=eq.${encodeURIComponent(questionId)}&select=answer_payload,locked,auto_raw_score,manual_raw_score&limit=1`,
+      { method: 'GET', headers: serviceHeaders }
+    ),
+  ]);
+  if (!examRes.ok || !ansRes.ok) {
+    return jsonResponse({ ok: false, error: 'تعذر التحقق من صلاحية الشرح.' }, 502, request, env);
+  }
+  const examRows = (await examRes.json().catch(() => [])) as Array<{
+    id: string;
+    review_policy?: string | null;
+    allow_instant_check?: boolean | null;
+  }>;
+  const ansRows = (await ansRes.json().catch(() => [])) as Array<{
+    answer_payload?: unknown;
+    locked?: boolean;
+    auto_raw_score?: number | null;
+    manual_raw_score?: number | null;
+  }>;
+
+  const exam = examRows[0];
+  const answer = ansRows[0];
+  if (!exam) {
+    return jsonResponse({ ok: false, code: 'NOT_FOUND', error: 'الاختبار غير موجود.' }, 404, request, env);
+  }
+
+  const finishedAllowed =
+    (attempt.status === 'submitted' && exam.review_policy === 'after_submit') ||
+    (attempt.status === 'graded' &&
+      (exam.review_policy === 'after_submit' || exam.review_policy === 'after_grading'));
+  const instantLockedAllowed =
+    attempt.status === 'in_progress' &&
+    exam.allow_instant_check === true &&
+    answer?.locked === true;
+
+  if (!finishedAllowed && !instantLockedAllowed && !isVerifiedAdmin) {
+    return jsonResponse(
+      {
+        ok: false,
+        code: 'FORBIDDEN',
+        error: 'لا يمكن عرض شرح الإجابة قبل تثبيتها أو تسليم الاختبار.',
+      },
+      403,
+      request,
+      env
+    );
+  }
+
+  // 3. Load question & server-side answer key (NEVER trust client-supplied answer keys)
+  const [qRes, keyRes] = await Promise.all([
+    fetchFn(
+      `${supabaseBase}/rest/v1/questions?id=eq.${encodeURIComponent(questionId)}&exam_id=eq.${encodeURIComponent(attempt.exam_id)}&select=id,question_type,prompt,code_snippet,math_latex,image_url,options,matching_left,matching_right&limit=1`,
+      { method: 'GET', headers: serviceHeaders }
+    ),
+    fetchFn(
+      `${supabaseBase}/rest/v1/question_keys?question_id=eq.${encodeURIComponent(questionId)}&select=correct_answer,accepted_answers,explanation,grading_instructions&limit=1`,
+      { method: 'GET', headers: serviceHeaders }
+    ),
+  ]);
+  if (!qRes.ok || !keyRes.ok) {
+    return jsonResponse({ ok: false, error: 'تعذر جلب بيانات السؤال للشرح.' }, 502, request, env);
+  }
+
+  const qRows = (await qRes.json().catch(() => [])) as Array<{
+    id: string;
+    question_type: string;
+    prompt: string;
+    code_snippet?: string | null;
+    math_latex?: string | null;
+    image_url?: string | null;
+    options?: Array<{ id: string; text: string }> | null;
+    matching_left?: Array<{ id: string; text: string }> | null;
+    matching_right?: Array<{ id: string; text: string }> | null;
+  }>;
+  const keyRows = (await keyRes.json().catch(() => [])) as Array<{
+    correct_answer?: unknown;
+    accepted_answers?: string[] | null;
+    explanation?: string | null;
+    grading_instructions?: string | null;
+  }>;
+
+  const question = qRows[0];
+  const key = keyRows[0];
+  if (!question || !key) {
+    return jsonResponse({ ok: false, code: 'NOT_FOUND', error: 'تعذر العثور على السؤال.' }, 404, request, env);
+  }
+
+  const storedExplanation = typeof key.explanation === 'string' ? key.explanation.trim() : '';
+  if (storedExplanation) {
+    return jsonResponse({ ok: true, explanation: storedExplanation, source: 'stored' }, 200, request, env);
+  }
+
+  const optionsText =
+    Array.isArray(question.options) && question.options.length > 0
+      ? `\nOptions:\n${question.options.map((o) => `${o.id.toUpperCase()}) ${o.text}`).join('\n')}`
+      : '';
+  const codeText = question.code_snippet ? `\nCode:\n${question.code_snippet}` : '';
+  const mathText = question.math_latex ? `\nMath (LaTeX): ${question.math_latex}` : '';
+  const correctDisplay =
+    question.question_type === 'essay'
+      ? (key.grading_instructions?.trim() || 'لا يوجد حل نموذجي محدد')
+      : question.question_type === 'fill_blank' && Array.isArray(key.accepted_answers) && key.accepted_answers.length > 0
+        ? key.accepted_answers.join(' | ')
+        : formatAnswerForPrompt(question, key.correct_answer);
+  const studentDisplay = formatAnswerForPrompt(question, answer?.answer_payload);
+
+  const parts: GeminiPart[] = [
+    {
+      text: `Question Type: ${question.question_type}\nQuestion: ${question.prompt}${optionsText}${codeText}${mathText}\nOfficial Correct Answer / Model Answer: ${correctDisplay}\nStudent Answer: ${studentDisplay}\n\nاشرح للطالب بالعربي سبب صحة الإجابة الصحيحة (ولماذا إجابته خاطئة إن كانت خطأ)، مع الإبقاء على كل المصطلحات العلمية والتقنية بالإنجليزية فقط، وبدون أي تخمين إذا كانت التفاصيل ناقصة.`,
+    },
+  ];
+
+  const qImgPart = await loadPrivateR2ImagePart(
+    question.image_url,
+    { purpose: 'question_image', examId: attempt.exam_id },
+    supabaseBase,
+    serviceHeaders,
+    env,
+    fetchFn
+  );
+  if (qImgPart) {
+    parts.push({ text: 'Attached Question Image:' });
+    parts.push(qImgPart);
+  }
+
+  const aiRes = await callGemini(
+    {
+      model: FAST_MODEL,
+      fallbackModel: EXTRACT_MODEL,
+      systemPrompt: EXPLAIN_QUESTION_SYSTEM_PROMPT,
+      contents: [{ role: 'user', parts }],
+      thinkingLevel: 'MINIMAL',
+      maxOutputTokens: 384,
+    },
+    env,
+    fetchFn
+  );
+
+  if (!aiRes.ok) {
+    return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, request, env);
+  }
+
+  return jsonResponse({ ok: true, explanation: aiRes.text.slice(0, 1500), source: 'ai' }, 200, request, env);
 }

@@ -130,13 +130,20 @@ export const EtqanMascotLogo: React.FC<{
   if (layout === 'horizontal') {
     const imgSize =
       size === 'lg' ? 'h-12 w-auto' : size === 'sm' ? 'h-9 w-auto' : 'h-11 w-auto';
+    const imgDims =
+      size === 'lg' ? { width: 54, height: 48 } : size === 'sm' ? { width: 41, height: 36 } : { width: 50, height: 44 };
     const wordmarkHeight =
       size === 'lg' ? 'h-8' : size === 'sm' ? 'h-6' : 'h-7';
 
     return (
       <div className="inline-flex items-center gap-2.5 select-none">
         <img
-          src="/etqan-logo.png?v=2"
+          src="/etqan-logo-96.webp"
+          srcSet="/etqan-logo-96.webp 96w, /etqan-logo-180.webp 180w"
+          sizes="54px"
+          width={imgDims.width}
+          height={imgDims.height}
+          decoding="async"
           alt="شعار منصة إتقان"
           className={`${imgSize} shrink-0 object-contain drop-shadow-xs`}
         />
@@ -151,6 +158,12 @@ export const EtqanMascotLogo: React.FC<{
       : size === 'sm'
         ? 'h-9 w-auto'
         : 'h-11 w-auto';
+  const imgDims =
+    size === 'lg'
+      ? { width: 73, height: 64 }
+      : size === 'sm'
+        ? { width: 41, height: 36 }
+        : { width: 50, height: 44 };
   const textCls =
     size === 'lg'
       ? 'text-xl font-extrabold'
@@ -158,12 +171,17 @@ export const EtqanMascotLogo: React.FC<{
         ? 'text-xs font-extrabold'
         : 'text-[14px] font-extrabold';
   const labelColor =
-    theme === 'on-blue' ? 'text-white' : 'text-[#0080FF] dark:text-[#48CFFF]';
+    theme === 'on-blue' ? 'text-white' : 'text-[#0052B4] dark:text-[#48CFFF]';
 
   return (
     <div className="inline-flex flex-col items-center justify-center leading-none select-none">
       <img
-        src="/etqan-logo.png?v=2"
+        src="/etqan-logo-96.webp"
+        srcSet="/etqan-logo-96.webp 96w, /etqan-logo-180.webp 180w"
+        sizes="73px"
+        width={imgDims.width}
+        height={imgDims.height}
+        decoding="async"
         alt="شعار منصة إتقان"
         className={`${imgSize} object-contain ${
           theme === 'on-blue'

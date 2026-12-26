@@ -232,10 +232,29 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [addQModalOpen, setAddQModalOpen] = useState(false);
   const [extractModalOpen, setExtractModalOpen] = useState(false);
   const [extractText, setExtractText] = useState('');
-  const [extractUnitTag, setExtractUnitTag] = useState('الوحدة الأولى');
+  const [extractUnitTag, setExtractUnitTag] = useState('');
   const [extractFileName, setExtractFileName] = useState<string | null>(null);
   const [extractResult, setExtractResult] = useState<ImportParseResult | null>(null);
   const [extractExcludedIdxs, setExtractExcludedIdxs] = useState<number[]>([]);
+  const [extractForceIncludeIdxs, setExtractForceIncludeIdxs] = useState<number[]>([]);
+  const [extractFilter, setExtractFilter] = useState<
+    'all' | 'ready' | 'needs_review' | 'dup_input' | 'dup_exam' | 'invalid'
+  >('all');
+  const [extractExpandedIdxs, setExtractExpandedIdxs] = useState<number[]>([]);
+  const [editingPreviewIdx, setEditingPreviewIdx] = useState<number | null>(null);
+  const [epPrompt, setEpPrompt] = useState('');
+  const [epType, setEpType] = useState<QuestionType>('single_choice');
+  const [epUnitTag, setEpUnitTag] = useState('');
+  const [epPoints, setEpPoints] = useState(1);
+  const [epOptions, setEpOptions] = useState<Array<{ id: string; text: string }>>([]);
+  const [epCorrectSingle, setEpCorrectSingle] = useState('a');
+  const [epCorrectMulti, setEpCorrectMulti] = useState<string[]>(['a']);
+  const [epCorrectTF, setEpCorrectTF] = useState(true);
+  const [epFillAccepted, setEpFillAccepted] = useState('');
+  const [epMatchPairs, setEpMatchPairs] = useState<Array<{ left: string; right: string }>>([]);
+  const [epExplanation, setEpExplanation] = useState('');
+  const [epAiGrading, setEpAiGrading] = useState(true);
+  const [epGradingInstructions, setEpGradingInstructions] = useState('');
   const [extractSkipDuplicates, setExtractSkipDuplicates] = useState(true);
   const [extractIncludeReview, setExtractIncludeReview] = useState(true);
   const [extractParsing, setExtractParsing] = useState(false);
@@ -761,11 +780,16 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     try {
       const existing = managingExamId ? getQuestionsForExam(managingExamId) : [];
       const result = await parseQuestionImport(trimmed, {
-        defaultUnitTag: extractUnitTag.trim() || 'عام',
+        defaultUnitTag: extractUnitTag.trim() || undefined,
         existingQuestions: existing,
+        keepInFileDuplicates: true,
       });
       setExtractResult(result);
       setExtractExcludedIdxs([]);
+      setExtractForceIncludeIdxs([]);
+      setExtractFilter('all');
+      setExtractExpandedIdxs([]);
+      setEditingPreviewIdx(null);
       if (result.items.length === 0) {
         setExtractMsg(
           'لم يتم العثور على أسئلة منسّقة محلياً — اضغط «استخراج ذكي بالـ AI» لتحليل النص غير المنسّق تلقائياً.'
@@ -835,11 +859,16 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
       const existing = managingExamId ? getQuestionsForExam(managingExamId) : [];
       const result = await parseQuestionImport(payload.rawJson, {
-        defaultUnitTag: extractUnitTag.trim() || 'عام',
+        defaultUnitTag: extractUnitTag.trim() || undefined,
         existingQuestions: existing,
+        keepInFileDuplicates: true,
       });
       setExtractResult(result);
       setExtractExcludedIdxs([]);
+      setExtractForceIncludeIdxs([]);
+      setExtractFilter('all');
+      setExtractExpandedIdxs([]);
+      setEditingPreviewIdx(null);
       if (result.items.length === 0) {
         setExtractMsg('لم يتمكن الذكاء الاصطناعي من استخراج أسئلة صالحة من هذا المحتوى.');
       }
@@ -903,6 +932,199 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       void handleParseAiExtract(content);
     };
     reader.readAsText(file);
+  };
+
+  const openPreviewEditor = (item: ImportedQuestionCandidate) => {
+    setEditingPreviewIdx(item.index);
+    setEpPrompt(item.question.prompt);
+    setEpType(item.question.questionType);
+    setEpUnitTag(item.question.unitTag ?? '');
+    setEpPoints(Number.isFinite(item.question.rawPoints) && item.question.rawPoints > 0 ? item.question.rawPoints : 1);
+    const opts =
+      item.question.options && item.question.options.length > 0
+        ? item.question.options.map((o) => ({ id: o.id, text: o.text }))
+        : [
+            { id: 'a', text: '' },
+            { id: 'b', text: '' },
+            { id: 'c', text: '' },
+            { id: 'd', text: '' },
+          ];
+    setEpOptions(opts);
+    if (item.question.questionType === 'single_choice') {
+      setEpCorrectSingle(typeof item.key.correctAnswer === 'string' ? item.key.correctAnswer : opts[0]?.id ?? 'a');
+    } else {
+      setEpCorrectSingle('a');
+    }
+    if (item.question.questionType === 'multiple_choice' && Array.isArray(item.key.correctAnswer)) {
+      setEpCorrectMulti(item.key.correctAnswer.map(String));
+    } else {
+      setEpCorrectMulti(['a']);
+    }
+    setEpCorrectTF(item.question.questionType === 'true_false' ? item.key.correctAnswer !== false : true);
+    if (item.question.questionType === 'fill_blank') {
+      const list = item.key.acceptedAnswers?.length
+        ? item.key.acceptedAnswers
+        : item.key.correctAnswer
+          ? [String(item.key.correctAnswer)]
+          : [];
+      setEpFillAccepted(list.join(', '));
+    } else {
+      setEpFillAccepted('');
+    }
+    if (item.question.questionType === 'matching' && item.question.matchingLeft && item.question.matchingRight) {
+      const cmap =
+        item.key.correctAnswer && typeof item.key.correctAnswer === 'object' && !Array.isArray(item.key.correctAnswer)
+          ? (item.key.correctAnswer as Record<string, string>)
+          : {};
+      setEpMatchPairs(
+        item.question.matchingLeft.map((l) => ({
+          left: l.text,
+          right: item.question.matchingRight?.find((r) => r.id === cmap[l.id])?.text ?? '',
+        }))
+      );
+    } else {
+      setEpMatchPairs([
+        { left: '', right: '' },
+        { left: '', right: '' },
+      ]);
+    }
+    setEpExplanation(item.key.explanation ?? '');
+    setEpAiGrading(item.question.questionType === 'essay' ? Boolean(item.question.aiGradingEnabled) : false);
+    setEpGradingInstructions(item.key.gradingInstructions ?? '');
+  };
+
+  const savePreviewEditor = (targetIndex: number) => {
+    setExtractResult((prev) => {
+      if (!prev) return prev;
+      const nextItems = prev.items.map((item) => {
+        if (item.index !== targetIndex) return item;
+        const cleanPrompt = epPrompt.trim();
+        const safePoints =
+          Number.isFinite(epPoints) && epPoints > 0 ? Math.round(epPoints * 100) / 100 : 1;
+        const nextQuestion: ImportedQuestionCandidate['question'] = {
+          ...item.question,
+          questionType: epType,
+          prompt: cleanPrompt,
+          unitTag: epUnitTag.trim() || 'عام',
+          rawPoints: safePoints,
+          aiGradingEnabled: epType === 'essay' ? epAiGrading : false,
+        };
+        const nextKey: ImportedQuestionCandidate['key'] = {
+          ...item.key,
+          explanation: epExplanation.trim() || undefined,
+        };
+        const issues: ImportedQuestionCandidate['issues'] = [];
+
+        if (!cleanPrompt) {
+          issues.push({ level: 'error', code: 'EMPTY_PROMPT', msg: 'نص السؤال مطلوب.' });
+        }
+
+        if (epType === 'single_choice' || epType === 'multiple_choice') {
+          const validOpts = epOptions
+            .map((o, idx) => ({ id: String.fromCharCode(97 + idx), text: o.text.trim(), origId: o.id }))
+            .filter((o) => o.text.length > 0);
+          nextQuestion.options = validOpts.map((o) => ({ id: o.id, text: o.text }));
+          nextQuestion.matchingLeft = undefined;
+          nextQuestion.matchingRight = undefined;
+          if (validOpts.length < 2) {
+            issues.push({ level: 'error', code: 'FEW_OPTIONS', msg: 'يجب توفير اختيارين على الأقل.' });
+          }
+          if (epType === 'single_choice') {
+            const mapped = validOpts.find((o) => o.origId === epCorrectSingle || o.id === epCorrectSingle);
+            nextKey.correctAnswer = mapped?.id ?? validOpts[0]?.id ?? 'a';
+          } else {
+            const mappedIds = validOpts
+              .filter((o) => epCorrectMulti.includes(o.origId) || epCorrectMulti.includes(o.id))
+              .map((o) => o.id);
+            nextKey.correctAnswer = mappedIds.length > 0 ? mappedIds : [validOpts[0]?.id ?? 'a'];
+          }
+          nextKey.acceptedAnswers = undefined;
+          nextKey.gradingInstructions = undefined;
+        } else if (epType === 'true_false') {
+          nextQuestion.options = undefined;
+          nextQuestion.matchingLeft = undefined;
+          nextQuestion.matchingRight = undefined;
+          nextKey.correctAnswer = epCorrectTF;
+          nextKey.acceptedAnswers = undefined;
+          nextKey.gradingInstructions = undefined;
+        } else if (epType === 'fill_blank') {
+          const accepted = epFillAccepted
+            .split(/[,،|]/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          nextQuestion.options = undefined;
+          nextQuestion.matchingLeft = undefined;
+          nextQuestion.matchingRight = undefined;
+          nextKey.acceptedAnswers = accepted;
+          nextKey.correctAnswer = accepted[0] ?? '';
+          nextKey.gradingInstructions = undefined;
+          if (accepted.length === 0) {
+            issues.push({ level: 'review', code: 'NO_FILL_ANSWER', msg: 'أضف إجابة مقبولة واحدة على الأقل.' });
+          }
+        } else if (epType === 'matching') {
+          const cleanPairs = epMatchPairs
+            .map((p) => ({ left: p.left.trim(), right: p.right.trim() }))
+            .filter((p) => p.left && p.right);
+          nextQuestion.options = undefined;
+          nextQuestion.matchingLeft = cleanPairs.map((p, i) => ({ id: `l${i + 1}`, text: p.left }));
+          nextQuestion.matchingRight = cleanPairs.map((p, i) => ({ id: `r${i + 1}`, text: p.right }));
+          const cmap: Record<string, string> = {};
+          cleanPairs.forEach((_, i) => {
+            cmap[`l${i + 1}`] = `r${i + 1}`;
+          });
+          nextKey.correctAnswer = cmap;
+          nextKey.acceptedAnswers = undefined;
+          nextKey.gradingInstructions = undefined;
+          if (cleanPairs.length < 2) {
+            issues.push({ level: 'error', code: 'FEW_PAIRS', msg: 'يجب توفير زوجين للتوصيل على الأقل.' });
+          }
+        } else {
+          // essay
+          nextQuestion.options = undefined;
+          nextQuestion.matchingLeft = undefined;
+          nextQuestion.matchingRight = undefined;
+          nextKey.correctAnswer = null;
+          nextKey.acceptedAnswers = undefined;
+          nextKey.gradingInstructions = epGradingInstructions.trim() || undefined;
+          if (epAiGrading && !epGradingInstructions.trim()) {
+            issues.push({
+              level: 'review',
+              code: 'NO_RUBRIC',
+              msg: 'فعّلت تصحيح الـ AI — يُنصح بكتابة الحل النموذجي أو معايير التصحيح.',
+            });
+          }
+        }
+
+        const nextStatus: ImportedQuestionCandidate['status'] = issues.some((x) => x.level === 'error')
+          ? 'invalid'
+          : issues.some((x) => x.level === 'review')
+            ? 'needs_review'
+            : 'ready';
+
+        return {
+          ...item,
+          question: nextQuestion,
+          key: nextKey,
+          status: nextStatus,
+          issues,
+        };
+      });
+
+      return {
+        ...prev,
+        items: nextItems,
+        summary: {
+          ...prev.summary,
+          total: nextItems.length,
+          ready: nextItems.filter((i) => i.status === 'ready').length,
+          needsReview: nextItems.filter((i) => i.status === 'needs_review').length,
+          invalid: nextItems.filter((i) => i.status === 'invalid').length,
+          duplicatesInExam: nextItems.filter((i) => i.isDuplicateInExam).length,
+          duplicatesInInput: nextItems.filter((i) => i.isDuplicateInInput).length,
+        },
+      };
+    });
+    setEditingPreviewIdx(null);
   };
 
   const formatCandidateAnswerPreview = (item: ImportedQuestionCandidate): string => {
@@ -1427,9 +1649,13 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
               onClick={() => {
                 setExtractResult(null);
                 setExtractExcludedIdxs([]);
+                setExtractForceIncludeIdxs([]);
+                setExtractFilter('all');
+                setExtractExpandedIdxs([]);
+                setEditingPreviewIdx(null);
                 setExtractFileName(null);
                 setExtractMsg(null);
-                setExtractUnitTag(allUnitTags[0] ?? 'الوحدة الأولى');
+                setExtractUnitTag('');
                 save.clearError();
                 setExtractModalOpen(true);
               }}
@@ -2817,15 +3043,51 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
           typeof document !== 'undefined' &&
           (() => {
             const excludedSet = new Set(extractExcludedIdxs);
+            const forceIncludedSet = new Set(extractForceIncludeIdxs);
+            const expandedSet = new Set(extractExpandedIdxs);
             const activeItems = (extractResult?.items ?? []).filter(
               (item) => !excludedSet.has(item.index)
             );
-            const commitReadyItems = activeItems.filter((item) => {
-              if (item.status === 'invalid') return false;
-              if (item.status === 'needs_review' && !extractIncludeReview) return false;
-              if (item.isDuplicateInExam && extractSkipDuplicates) return false;
+            const indexToDisplayPos = new Map<number, number>(
+              activeItems.map((it, idx) => [it.index, idx + 1])
+            );
+
+            const readyCount = activeItems.filter((i) => i.status === 'ready').length;
+            const reviewCount = activeItems.filter((i) => i.status === 'needs_review').length;
+            const invalidCount = activeItems.filter((i) => i.status === 'invalid').length;
+            const dupInputItems = activeItems.filter((i) => Boolean(i.isDuplicateInInput));
+            const dupExamItems = activeItems.filter((i) => Boolean(i.isDuplicateInExam));
+
+            const isItemSkipped = (item: ImportedQuestionCandidate) => {
+              if (item.status === 'invalid') return true;
+              if (item.status === 'needs_review' && !extractIncludeReview) return true;
+              const isDup = Boolean(item.isDuplicateInExam || item.isDuplicateInInput);
+              if (isDup && extractSkipDuplicates && !forceIncludedSet.has(item.index)) return true;
+              return false;
+            };
+
+            const commitReadyItems = activeItems.filter((item) => !isItemSkipped(item));
+
+            const visiblePreviewItems = activeItems.filter((item) => {
+              if (extractFilter === 'ready') return item.status === 'ready';
+              if (extractFilter === 'needs_review') return item.status === 'needs_review';
+              if (extractFilter === 'dup_input') return Boolean(item.isDuplicateInInput);
+              if (extractFilter === 'dup_exam') return Boolean(item.isDuplicateInExam);
+              if (extractFilter === 'invalid') return item.status === 'invalid';
               return true;
             });
+
+            const toggleForceInclude = (idx: number) => {
+              setExtractForceIncludeIdxs((prev) =>
+                prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]
+              );
+            };
+
+            const toggleExpandPreview = (idx: number) => {
+              setExtractExpandedIdxs((prev) =>
+                prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]
+              );
+            };
 
             return (
               <ModalLayer onDismiss={() => !save.pending && setExtractModalOpen(false)}
@@ -2835,7 +3097,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
               >
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="app-card flex w-full max-w-3xl flex-col overflow-hidden rounded-3xl"
+                  className="app-card flex w-full max-w-4xl flex-col overflow-hidden rounded-3xl"
                 >
                   <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
                     <div className="flex items-center gap-2.5">
@@ -2844,10 +3106,10 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                       </div>
                       <div>
                         <h3 className="font-heading text-base font-black text-slate-900 sm:text-lg dark:text-white">
-                          استيراد واستخراج الأسئلة ومعاينتها
+                          استيراد واستخراج الأسئلة ومعاينتها وتعديلها
                         </h3>
                         <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                          يدعم كل الأنواع الستة + JSON المرن + كشف المكرر بالبصمة (SHA-256)
+                          يدعم كل الأنواع الستة + تعديل فوري قبل الاعتماد + كشف المكرر مع حرية القرار
                         </p>
                       </div>
                     </div>
@@ -2869,11 +3131,12 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     <div className="flex items-start gap-2.5 rounded-2xl border border-blue-200/75 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700 dark:border-sky-500/25 dark:bg-sky-950/30 dark:text-slate-200">
                       <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
                       <span>
-                        <strong>استخراج ذكي بالـ AI + محرك استيراد مرن:</strong> ارفع ملف{' '}
+                        <strong>استخراج ذكي بالـ AI + معاينة وتعديل كامل:</strong> ارفع ملف{' '}
                         <code className="font-mono">.pdf</code> أو صورة{' '}
-                        <code className="font-mono">PNG / JPG</code> أو الصق أي نص غير منسّق
-                        لاستخراج الأسئلة تلقائياً بالذكاء الاصطناعي ومعاينتها قبل الاعتماد، أو ارفع{' '}
-                        <code className="font-mono">.json / .txt</code> للتحليل الفوري مع كشف المكرر.
+                        <code className="font-mono">PNG / JPG</code> أو الصق نصاً أو{' '}
+                        <code className="font-mono">JSON</code>؛ زر <strong>استخراج ذكي بالـ AI</strong>{' '}
+                        بيضيف تلقائياً «شرح التصحيح» بالعربي مع المصطلحات الإنجليزي للأسئلة اللي مفيهاش
+                        شرح (بدون تخمين)، وتقدر تعاين وتعدّل أي سؤال وتتحكم في المكرر قبل الاعتماد.
                       </span>
                     </div>
 
@@ -2881,15 +3144,18 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-xs font-extrabold text-slate-600 dark:text-slate-300">
-                          التصنيف / الوحدة الافتراضية
+                          التصنيف الافتراضي (اختياري)
                         </label>
                         <input
                           type="text"
                           value={extractUnitTag}
                           onChange={(e) => setExtractUnitTag(e.target.value)}
-                          placeholder="مثال: مراجعة الميدتيرم 2026"
+                          placeholder="اتركه فارغاً ليصنّف الـ AI كل قسم تلقائياً (مثل: Mid 2021, Quiz 1)"
                           className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-900 focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                         />
+                        <p className="mt-1 text-[10px] font-semibold text-slate-400 dark:text-slate-400">
+                          لو سبته فاضي: الـ AI هيكتشف أسماء الأقسام والكويزات داخل الملف ويصنفها لوحده.
+                        </p>
                       </div>
 
                       <div>
@@ -2925,7 +3191,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                         </span>
                       </div>
                       <textarea
-                        rows={6}
+                        rows={5}
+                        dir="auto"
                         value={extractText}
                         onChange={(e) => setExtractText(e.target.value)}
                         placeholder={
@@ -2971,13 +3238,18 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                           type="button"
                           disabled={save.pending || extractParsing}
                           onClick={async () => {
-                            const saved = await save.run(() => importQuestionsBulk(managingExam.id, commitReadyItems));
+                            const saved = await save.run(() =>
+                              importQuestionsBulk(managingExam.id, commitReadyItems)
+                            );
                             if (!saved) return;
                             setExtractModalOpen(false);
                             setExtractText('');
                             setExtractFileName(null);
                             setExtractResult(null);
                             setExtractExcludedIdxs([]);
+                            setExtractForceIncludeIdxs([]);
+                            setExtractExpandedIdxs([]);
+                            setEditingPreviewIdx(null);
                           }}
                           className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-extrabold text-white transition hover:bg-emerald-700"
                         >
@@ -2987,10 +3259,10 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                       )}
                     </div>
 
-                    {/* Detailed Preview & Deduplication Review Panel */}
+                    {/* Detailed Preview, Filter Tabs, Inline Edit & Deduplication Review Panel */}
                     {extractResult && activeItems.length > 0 && (
                       <div className="space-y-3 border-t border-slate-200/80 pt-4 dark:border-slate-800">
-                        {/* Notes from lenient parser (salvage / in-file dupes) */}
+                        {/* Notes from lenient parser */}
                         {extractResult.notes.length > 0 && (
                           <div className="space-y-1 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs font-bold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
                             {extractResult.notes.map((n, idx) => (
@@ -2999,147 +3271,680 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                           </div>
                         )}
 
-                        {/* Summary Pills + Filter Toggles */}
-                        <div className="flex flex-wrap items-center justify-between gap-2.5">
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
-                            <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                              الإجمالي: {activeItems.length}
-                            </span>
-                            <span className="rounded-lg bg-emerald-100 px-2.5 py-1 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              جاهز: {activeItems.filter((i) => i.status === 'ready').length}
-                            </span>
-                            {activeItems.some((i) => i.status === 'needs_review') && (
-                              <span className="rounded-lg bg-amber-100 px-2.5 py-1 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                يحتاج مراجعة:{' '}
-                                {activeItems.filter((i) => i.status === 'needs_review').length}
-                              </span>
-                            )}
-                            {activeItems.some((i) => i.status === 'invalid') && (
-                              <span className="rounded-lg bg-rose-100 px-2.5 py-1 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                                غير صالح:{' '}
-                                {activeItems.filter((i) => i.status === 'invalid').length}
-                              </span>
-                            )}
-                            {activeItems.some((i) => i.isDuplicateInExam) && (
-                              <span className="rounded-lg bg-indigo-100 px-2.5 py-1 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                                مكرر بالاختبار:{' '}
-                                {activeItems.filter((i) => i.isDuplicateInExam).length}
-                              </span>
-                            )}
+                        {/* Clickable Filter Tabs + Checkboxes */}
+                        <div className="space-y-2.5 rounded-2xl border border-slate-200/85 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-900/60">
+                          <div className="flex flex-wrap items-center justify-between gap-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+                              <button
+                                type="button"
+                                onClick={() => setExtractFilter('all')}
+                                className={`cursor-pointer rounded-lg px-2.5 py-1 transition ${
+                                  extractFilter === 'all'
+                                    ? 'bg-[#0E335D] text-white dark:bg-[#0080FF]'
+                                    : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700'
+                                }`}
+                              >
+                                الكل ({activeItems.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setExtractFilter('ready')}
+                                className={`cursor-pointer rounded-lg px-2.5 py-1 transition ${
+                                  extractFilter === 'ready'
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/70'
+                                }`}
+                              >
+                                جاهز ({readyCount})
+                              </button>
+                              {reviewCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExtractFilter('needs_review')}
+                                  className={`cursor-pointer rounded-lg px-2.5 py-1 transition ${
+                                    extractFilter === 'needs_review'
+                                      ? 'bg-amber-600 text-white'
+                                      : 'bg-amber-100 text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-200 dark:ring-amber-700'
+                                  }`}
+                                >
+                                  يحتاج مراجعة ({reviewCount})
+                                </button>
+                              )}
+                              {dupInputItems.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExtractFilter('dup_input')}
+                                  className={`cursor-pointer rounded-lg px-2.5 py-1 transition ${
+                                    extractFilter === 'dup_input'
+                                      ? 'bg-purple-600 text-white'
+                                      : 'bg-purple-100 text-purple-800 ring-1 ring-purple-200 hover:bg-purple-200 dark:bg-purple-950/60 dark:text-purple-200 dark:ring-purple-800'
+                                  }`}
+                                >
+                                  مكرر داخل الملف ({dupInputItems.length})
+                                </button>
+                              )}
+                              {dupExamItems.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExtractFilter('dup_exam')}
+                                  className={`cursor-pointer rounded-lg px-2.5 py-1 transition ${
+                                    extractFilter === 'dup_exam'
+                                      ? 'bg-indigo-600 text-white'
+                                      : 'bg-indigo-100 text-indigo-800 ring-1 ring-indigo-200 hover:bg-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-200 dark:ring-indigo-800'
+                                  }`}
+                                >
+                                  مكرر بالاختبار ({dupExamItems.length})
+                                </button>
+                              )}
+                              {invalidCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExtractFilter('invalid')}
+                                  className={`cursor-pointer rounded-lg px-2.5 py-1 transition ${
+                                    extractFilter === 'invalid'
+                                      ? 'bg-rose-600 text-white'
+                                      : 'bg-rose-100 text-rose-800 ring-1 ring-rose-200 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-200 dark:ring-rose-800'
+                                  }`}
+                                >
+                                  غير صالح ({invalidCount})
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                              <label className="inline-flex cursor-pointer items-center gap-1.5">
+                                <input
+                                  type="checkbox"
+                                  checked={extractSkipDuplicates}
+                                  onChange={(e) => setExtractSkipDuplicates(e.target.checked)}
+                                  className="accent-[#0080FF]"
+                                />
+                                <span>تخطي المكرر تلقائياً</span>
+                              </label>
+                              <label className="inline-flex cursor-pointer items-center gap-1.5">
+                                <input
+                                  type="checkbox"
+                                  checked={extractIncludeReview}
+                                  onChange={(e) => setExtractIncludeReview(e.target.checked)}
+                                  className="accent-[#0080FF]"
+                                />
+                                <span>تضمين «يحتاج مراجعة»</span>
+                              </label>
+                            </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                            <label className="inline-flex cursor-pointer items-center gap-1.5">
-                              <input
-                                type="checkbox"
-                                checked={extractSkipDuplicates}
-                                onChange={(e) => setExtractSkipDuplicates(e.target.checked)}
-                                className="accent-[#0080FF]"
-                              />
-                              <span>تخطي المكرر</span>
-                            </label>
-                            <label className="inline-flex cursor-pointer items-center gap-1.5">
-                              <input
-                                type="checkbox"
-                                checked={extractIncludeReview}
-                                onChange={(e) => setExtractIncludeReview(e.target.checked)}
-                                className="accent-[#0080FF]"
-                              />
-                              <span>تضمين «يحتاج مراجعة»</span>
-                            </label>
+                          {/* Clear Arabic Explanations of the Two Options + Bulk Duplicate Action */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                            <span>
+                              <strong>تخطي المكرر:</strong> يمنع تكرار نفس السؤال (ويمكنك فتح تبويب
+                              «مكرر داخل الملف» لإضافة أي سؤال مكرر يدوياً) •{' '}
+                              <strong>تضمين يحتاج مراجعة:</strong> يدخل الأسئلة اللي عليها تنبيه بسيط
+                              بعد ما تراجعها من تبويبها.
+                            </span>
+
+                            {extractFilter === 'dup_input' && dupInputItems.length > 0 && extractSkipDuplicates && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const allDupIdxs = dupInputItems.map((d) => d.index);
+                                  const allIncluded = allDupIdxs.every((idx) =>
+                                    forceIncludedSet.has(idx)
+                                  );
+                                  setExtractForceIncludeIdxs((prev) =>
+                                    allIncluded
+                                      ? prev.filter((x) => !allDupIdxs.includes(x))
+                                      : Array.from(new Set([...prev, ...allDupIdxs]))
+                                  );
+                                }}
+                                className="cursor-pointer rounded-lg bg-purple-600 px-2.5 py-1 text-[11px] font-extrabold text-white transition hover:bg-purple-700"
+                              >
+                                {dupInputItems.every((d) => forceIncludedSet.has(d.index))
+                                  ? 'تخطي كل المكرر داخل الملف'
+                                  : `إضافة كل المكرر داخل الملف (${dupInputItems.length})`}
+                              </button>
+                            )}
                           </div>
                         </div>
 
                         {/* Preview Cards */}
                         <div className="space-y-2.5">
-                          {activeItems.map((item, idx) => {
-                            const willSkip =
-                              item.status === 'invalid' ||
-                              (item.status === 'needs_review' && !extractIncludeReview) ||
-                              (item.isDuplicateInExam && extractSkipDuplicates);
-                            return (
-                              <div
-                                key={item.index}
-                                className={`rounded-2xl border p-3.5 text-xs transition ${
-                                  willSkip
-                                    ? 'border-slate-200/70 bg-slate-50/50 opacity-65 dark:border-slate-800 dark:bg-slate-900/40'
-                                    : 'border-slate-200 bg-slate-50/90 dark:border-slate-700/80 dark:bg-slate-900/80'
-                                }`}
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="font-mono text-[11px] font-black text-slate-500">
-                                      #{idx + 1}
-                                    </span>
-                                    <span
-                                      className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
-                                        QUESTION_TYPE_BADGE_STYLES[item.question.questionType]
-                                      }`}
-                                    >
-                                      {QUESTION_TYPE_LABELS[item.question.questionType]}
-                                    </span>
-                                    <span
-                                      className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
-                                        item.status === 'ready'
-                                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          {visiblePreviewItems.length === 0 ? (
+                            <div className="rounded-2xl border border-dashed border-slate-300 py-8 text-center text-xs font-bold text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                              لا توجد أسئلة في هذا التصنيف حالياً.
+                            </div>
+                          ) : (
+                            visiblePreviewItems.map((item) => {
+                              const displayNum = indexToDisplayPos.get(item.index) ?? item.index + 1;
+                              const isDup = Boolean(item.isDuplicateInExam || item.isDuplicateInInput);
+                              const isForced = forceIncludedSet.has(item.index);
+                              const willSkip = isItemSkipped(item);
+                              const isExpanded = expandedSet.has(item.index);
+                              const isEditing = editingPreviewIdx === item.index;
+                              const origPos =
+                                item.duplicateOfIndex !== undefined
+                                  ? indexToDisplayPos.get(item.duplicateOfIndex) ?? item.duplicateOfIndex + 1
+                                  : null;
+
+                              return (
+                                <div
+                                  key={item.index}
+                                  className={`rounded-2xl border p-3.5 text-xs transition ${
+                                    isEditing
+                                      ? 'border-[#0080FF] bg-white shadow-sm ring-2 ring-[#0080FF]/15 dark:border-sky-400 dark:bg-slate-900'
+                                      : willSkip
+                                        ? 'border-slate-200/70 bg-slate-50/50 opacity-70 dark:border-slate-800 dark:bg-slate-900/40'
+                                        : 'border-slate-200 bg-white/95 dark:border-slate-700/80 dark:bg-slate-900/85'
+                                  }`}
+                                >
+                                  {/* Top Row: Badges + Actions */}
+                                  <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-mono text-[11px] font-black text-slate-500">
+                                        #{displayNum}
+                                      </span>
+                                      <span
+                                        className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
+                                          QUESTION_TYPE_BADGE_STYLES[item.question.questionType]
+                                        }`}
+                                      >
+                                        {QUESTION_TYPE_LABELS[item.question.questionType]}
+                                      </span>
+                                      <span
+                                        className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
+                                          item.status === 'ready'
+                                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                            : item.status === 'needs_review'
+                                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                              : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                        }`}
+                                      >
+                                        {item.status === 'ready'
+                                          ? 'جاهز'
                                           : item.status === 'needs_review'
-                                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                            : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                                      }`}
-                                    >
-                                      {item.status === 'ready'
-                                        ? 'جاهز'
-                                        : item.status === 'needs_review'
-                                          ? 'يحتاج مراجعة'
-                                          : 'غير صالح'}
-                                    </span>
-                                    {item.isDuplicateInExam && (
-                                      <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                                        موجود مسبقاً بالاختبار
+                                            ? 'يحتاج مراجعة'
+                                            : 'غير صالح'}
                                       </span>
-                                    )}
-                                    {item.question.unitTag && (
-                                      <span className="rounded-md bg-slate-200/75 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                        {item.question.unitTag}
+                                      {item.isDuplicateInInput && (
+                                        <span className="rounded-md bg-purple-100 px-2 py-0.5 text-[10px] font-extrabold text-purple-800 dark:bg-purple-950/60 dark:text-purple-200">
+                                          مكرر داخل الملف
+                                          {origPos
+                                            ? ` (مع #${origPos}${item.duplicateOfUnitTag ? ` — ${item.duplicateOfUnitTag}` : ''})`
+                                            : ''}
+                                        </span>
+                                      )}
+                                      {item.isDuplicateInExam && (
+                                        <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                          موجود مسبقاً بالاختبار
+                                        </span>
+                                      )}
+                                      {item.question.unitTag && (
+                                        <span className="rounded-md bg-slate-200/75 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                          {item.question.unitTag}
+                                        </span>
+                                      )}
+                                      <span className="rounded-md bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0080FF] dark:bg-sky-950/50 dark:text-sky-300">
+                                        {item.question.rawPoints} درجة
                                       </span>
-                                    )}
-                                    {item.sourcePage && (
-                                      <span className="rounded-md bg-slate-200/75 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                        ص {item.sourcePage}
-                                      </span>
-                                    )}
+                                      {item.sourcePage && (
+                                        <span className="rounded-md bg-slate-200/75 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                          ص {item.sourcePage}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {isDup && extractSkipDuplicates && (
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleForceInclude(item.index)}
+                                          className={`cursor-pointer rounded-lg px-2 py-1 text-[10px] font-extrabold transition ${
+                                            isForced
+                                              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                              : 'border border-purple-300 bg-purple-50 text-purple-800 hover:bg-purple-600 hover:text-white dark:border-purple-700 dark:bg-purple-950/40 dark:text-purple-200'
+                                          }`}
+                                        >
+                                          {isForced ? 'سيُضاف ✓ (إلغاء)' : 'إضافة رغم التكرار'}
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleExpandPreview(item.index)}
+                                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                      >
+                                        {isExpanded ? (
+                                          <>
+                                            <ChevronUp className="h-3 w-3" />
+                                            <span>إخفاء</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <ChevronDown className="h-3 w-3" />
+                                            <span>معاينة</span>
+                                          </>
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          isEditing
+                                            ? setEditingPreviewIdx(null)
+                                            : openPreviewEditor(item)
+                                        }
+                                        className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-extrabold transition ${
+                                          isEditing
+                                            ? 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-white'
+                                            : 'border border-blue-200 bg-blue-50 text-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300'
+                                        }`}
+                                      >
+                                        <Edit3 className="h-3 w-3" />
+                                        <span>{isEditing ? 'إغلاق التعديل' : 'تعديل'}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (editingPreviewIdx === item.index) {
+                                            setEditingPreviewIdx(null);
+                                          }
+                                          setExtractExcludedIdxs((prev) => [...prev, item.index]);
+                                        }}
+                                        title="استبعاد السؤال من الاستيراد"
+                                        className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                                      >
+                                        <X className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
                                   </div>
 
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setExtractExcludedIdxs((prev) => [...prev, item.index])
-                                    }
-                                    title="استبعاد السؤال من الاستيراد"
-                                    className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                                  >
-                                    <X className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
+                                  {isEditing ? (
+                                    /* Inline Editor right inside Preview Card */
+                                    <div className="mt-3 space-y-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+                                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                                        <div>
+                                          <label className="mb-1 block text-[11px] font-extrabold text-slate-500">
+                                            نوع السؤال
+                                          </label>
+                                          <select
+                                            value={epType}
+                                            onChange={(e) => setEpType(e.target.value as QuestionType)}
+                                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800"
+                                          >
+                                            {Object.entries(QUESTION_TYPE_LABELS).map(([k, lbl]) => (
+                                              <option key={k} value={k}>
+                                                {lbl}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                        <div>
+                                          <label className="mb-1 block text-[11px] font-extrabold text-slate-500">
+                                            التصنيف / الوحدة
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={epUnitTag}
+                                            onChange={(e) => setEpUnitTag(e.target.value)}
+                                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="mb-1 block text-[11px] font-extrabold text-slate-500">
+                                            الدرجة
+                                          </label>
+                                          <input
+                                            type="number"
+                                            min={0.5}
+                                            step={0.5}
+                                            value={epPoints}
+                                            onChange={(e) => setEpPoints(Number(e.target.value))}
+                                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800"
+                                          />
+                                        </div>
+                                      </div>
 
-                                <div className="mt-2 font-bold text-slate-900 dark:text-white">
-                                  {item.question.prompt || '(بدون نص سؤال)'}
-                                </div>
+                                      <div>
+                                        <label className="mb-1 block text-[11px] font-extrabold text-slate-500">
+                                          نص السؤال
+                                        </label>
+                                        <textarea
+                                          rows={2}
+                                          dir="auto"
+                                          value={epPrompt}
+                                          onChange={(e) => setEpPrompt(e.target.value)}
+                                          className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800"
+                                        />
+                                      </div>
 
-                                <div className="mt-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                                  الإجابة: {formatCandidateAnswerPreview(item)}
-                                </div>
+                                      {(epType === 'single_choice' || epType === 'multiple_choice') && (
+                                        <div className="space-y-1.5">
+                                          <div className="flex items-center justify-between">
+                                            <span className="text-[11px] font-extrabold text-slate-500">
+                                              الاختيارات (حدّد الإجابة الصحيحة)
+                                            </span>
+                                            {epOptions.length < 6 && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setEpOptions((prev) => [
+                                                    ...prev,
+                                                    { id: String.fromCharCode(97 + prev.length), text: '' },
+                                                  ])
+                                                }
+                                                className="cursor-pointer text-[11px] font-extrabold text-[#0080FF] hover:underline"
+                                              >
+                                                + إضافة خيار
+                                              </button>
+                                            )}
+                                          </div>
+                                          {epOptions.map((opt, optIdx) => {
+                                            const letter = OPTION_LETTERS[optIdx] ?? String(optIdx + 1);
+                                            const isChecked =
+                                              epType === 'single_choice'
+                                                ? epCorrectSingle === opt.id
+                                                : epCorrectMulti.includes(opt.id);
+                                            return (
+                                              <div key={opt.id} className="flex items-center gap-2">
+                                                <input
+                                                  type={epType === 'single_choice' ? 'radio' : 'checkbox'}
+                                                  name={`ep-correct-${item.index}`}
+                                                  checked={isChecked}
+                                                  onChange={() => {
+                                                    if (epType === 'single_choice') {
+                                                      setEpCorrectSingle(opt.id);
+                                                    } else {
+                                                      setEpCorrectMulti((prev) =>
+                                                        prev.includes(opt.id)
+                                                          ? prev.filter((x) => x !== opt.id)
+                                                          : [...prev, opt.id]
+                                                      );
+                                                    }
+                                                  }}
+                                                  className="h-4 w-4 accent-emerald-600"
+                                                />
+                                                <span className="w-5 font-mono text-[11px] font-black text-slate-500">
+                                                  {letter})
+                                                </span>
+                                                <input
+                                                  type="text"
+                                                  dir="auto"
+                                                  value={opt.text}
+                                                  onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    setEpOptions((prev) =>
+                                                      prev.map((o, k) =>
+                                                        k === optIdx ? { ...o, text: val } : o
+                                                      )
+                                                    );
+                                                  }}
+                                                  className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800"
+                                                />
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
 
-                                {item.issues.length > 0 && (
-                                  <div className="mt-2 space-y-0.5 rounded-lg border border-amber-200/80 bg-amber-50/75 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
-                                    {item.issues.map((iss, j) => (
-                                      <div key={j}>• {iss.msg}</div>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
+                                      {epType === 'true_false' && (
+                                        <div className="flex items-center gap-3">
+                                          <span className="text-[11px] font-extrabold text-slate-500">
+                                            الإجابة الصحيحة:
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => setEpCorrectTF(true)}
+                                            className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-extrabold ${
+                                              epCorrectTF
+                                                ? 'bg-emerald-600 text-white'
+                                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                            }`}
+                                          >
+                                            صح ✓
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setEpCorrectTF(false)}
+                                            className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-extrabold ${
+                                              !epCorrectTF
+                                                ? 'bg-rose-600 text-white'
+                                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                            }`}
+                                          >
+                                            خطأ ✗
+                                          </button>
+                                        </div>
+                                      )}
+
+                                      {epType === 'fill_blank' && (
+                                        <div>
+                                          <label className="mb-1 block text-[11px] font-extrabold text-slate-500">
+                                            الإجابات المقبولة (افصل بينهم بفاصلة)
+                                          </label>
+                                          <input
+                                            type="text"
+                                            dir="auto"
+                                            value={epFillAccepted}
+                                            onChange={(e) => setEpFillAccepted(e.target.value)}
+                                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800"
+                                          />
+                                        </div>
+                                      )}
+
+                                      {epType === 'matching' && (
+                                        <div className="space-y-1.5">
+                                          <span className="text-[11px] font-extrabold text-slate-500">
+                                            أزواج التوصيل
+                                          </span>
+                                          {epMatchPairs.map((pair, pIdx) => (
+                                            <div key={pIdx} className="grid grid-cols-2 gap-2">
+                                              <input
+                                                type="text"
+                                                dir="auto"
+                                                value={pair.left}
+                                                placeholder="العمود أ"
+                                                onChange={(e) => {
+                                                  const v = e.target.value;
+                                                  setEpMatchPairs((prev) =>
+                                                    prev.map((x, k) =>
+                                                      k === pIdx ? { ...x, left: v } : x
+                                                    )
+                                                  );
+                                                }}
+                                                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800"
+                                              />
+                                              <input
+                                                type="text"
+                                                dir="auto"
+                                                value={pair.right}
+                                                placeholder="العمود ب"
+                                                onChange={(e) => {
+                                                  const v = e.target.value;
+                                                  setEpMatchPairs((prev) =>
+                                                    prev.map((x, k) =>
+                                                      k === pIdx ? { ...x, right: v } : x
+                                                    )
+                                                  );
+                                                }}
+                                                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800"
+                                              />
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      {epType === 'essay' && (
+                                        <div className="space-y-2 rounded-xl border border-blue-100 bg-blue-50/50 p-2.5 dark:border-sky-900/60 dark:bg-sky-950/25">
+                                          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                                            <input
+                                              type="checkbox"
+                                              checked={epAiGrading}
+                                              onChange={(e) => setEpAiGrading(e.target.checked)}
+                                              className="accent-[#0080FF]"
+                                            />
+                                            <span>تصحيح تلقائي مرن بواسطة الـ AI</span>
+                                          </label>
+                                          <div>
+                                            <label className="mb-1 block text-[11px] font-extrabold text-slate-500">
+                                              الحل النموذجي / معايير التصحيح
+                                            </label>
+                                            <textarea
+                                              rows={3}
+                                              dir="auto"
+                                              value={epGradingInstructions}
+                                              onChange={(e) => setEpGradingInstructions(e.target.value)}
+                                              className="w-full rounded-xl border border-slate-200 bg-white p-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900"
+                                            />
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      <div>
+                                        <label className="mb-1 block text-[11px] font-extrabold text-slate-500">
+                                          الشرح / التوضيح للطالب (اختياري)
+                                        </label>
+                                        <input
+                                          type="text"
+                                          dir="auto"
+                                          value={epExplanation}
+                                          onChange={(e) => setEpExplanation(e.target.value)}
+                                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800"
+                                        />
+                                      </div>
+
+                                      <div className="flex items-center justify-end gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingPreviewIdx(null)}
+                                          className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                                        >
+                                          إلغاء
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => savePreviewEditor(item.index)}
+                                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0080FF] px-3.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#0861C5]"
+                                        >
+                                          <Check className="h-3.5 w-3.5" />
+                                          <span>حفظ التعديل</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    /* Standard + Expandable Inspection View */
+                                    <>
+                                      <div
+                                        dir="auto"
+                                        className="mt-2 font-bold text-slate-900 dark:text-white"
+                                      >
+                                        {item.question.prompt || '(بدون نص سؤال)'}
+                                      </div>
+
+                                      <div
+                                        dir="auto"
+                                        className="mt-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"
+                                      >
+                                        الإجابة: {formatCandidateAnswerPreview(item)}
+                                      </div>
+
+                                      {isExpanded && (
+                                        <div className="mt-2.5 space-y-2 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
+                                          {item.question.options && item.question.options.length > 0 && (
+                                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                              {item.question.options.map((opt, optIdx) => {
+                                                const isCorrect =
+                                                  Array.isArray(item.key.correctAnswer)
+                                                    ? item.key.correctAnswer.includes(opt.id)
+                                                    : item.key.correctAnswer === opt.id;
+                                                return (
+                                                  <div
+                                                    key={opt.id}
+                                                    dir="auto"
+                                                    className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold ${
+                                                      isCorrect
+                                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200'
+                                                        : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300'
+                                                    }`}
+                                                  >
+                                                    <span className="font-mono font-black uppercase">
+                                                      {OPTION_LETTERS[optIdx] ?? opt.id})
+                                                    </span>
+                                                    <span className="flex-1">{opt.text}</span>
+                                                    {isCorrect && (
+                                                      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                                                    )}
+                                                  </div>
+                                                );
+                                              })}
+                                            </div>
+                                          )}
+
+                                          {item.question.questionType === 'matching' &&
+                                            item.question.matchingLeft &&
+                                            item.question.matchingRight && (
+                                              <div className="space-y-1">
+                                                {item.question.matchingLeft.map((l) => {
+                                                  const cmap =
+                                                    item.key.correctAnswer &&
+                                                    typeof item.key.correctAnswer === 'object' &&
+                                                    !Array.isArray(item.key.correctAnswer)
+                                                      ? (item.key.correctAnswer as Record<string, string>)
+                                                      : {};
+                                                  const matchR = item.question.matchingRight?.find(
+                                                    (r) => r.id === cmap[l.id]
+                                                  );
+                                                  return (
+                                                    <div
+                                                      key={l.id}
+                                                      dir="auto"
+                                                      className="rounded-lg bg-slate-50 px-2.5 py-1 text-[11px] font-semibold dark:bg-slate-800/60"
+                                                    >
+                                                      {l.text} ← {matchR?.text ?? '؟'}
+                                                    </div>
+                                                  );
+                                                })}
+                                              </div>
+                                            )}
+
+                                          {item.question.questionType === 'essay' && (
+                                            <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-2.5 text-[11px] dark:border-sky-900/50 dark:bg-sky-950/30">
+                                              <div className="font-extrabold text-[#0080FF] dark:text-sky-300">
+                                                {item.question.aiGradingEnabled
+                                                  ? 'تصحيح تلقائي بالـ AI (مرن)'
+                                                  : 'تصحيح يدوي من الأدمن'}
+                                              </div>
+                                              {item.key.gradingInstructions && (
+                                                <div
+                                                  dir="auto"
+                                                  className="mt-1 whitespace-pre-wrap font-semibold text-slate-700 dark:text-slate-200"
+                                                >
+                                                  {item.key.gradingInstructions}
+                                                </div>
+                                              )}
+                                            </div>
+                                          )}
+
+                                          {item.key.explanation && (
+                                            <div
+                                              dir="auto"
+                                              className="rounded-xl bg-emerald-50/70 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-200"
+                                            >
+                                              <strong>الشرح:</strong> {item.key.explanation}
+                                            </div>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      {item.issues.length > 0 && (
+                                        <div className="mt-2 space-y-0.5 rounded-lg border border-amber-200/80 bg-amber-50/75 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
+                                          {item.issues.map((iss, j) => (
+                                            <div key={j}>• {iss.msg}</div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
                         </div>
                       </div>
                     )}
