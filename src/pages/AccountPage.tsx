@@ -4,7 +4,6 @@ import {
   AlertCircle,
   ArrowLeftRight,
   CheckCircle2,
-  Database,
   Edit3,
   GraduationCap,
   KeyRound,
@@ -292,24 +291,14 @@ export const AccountPage: React.FC = () => {
           </div>
         )}
 
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="mt-6">
           <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/60">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
               <Shield className="h-4 w-4 text-blue-600 dark:text-sky-400" />
-              الصلاحية (من جدول user_roles)
+              نوع الحساب
             </div>
             <div className="mt-1 font-heading text-base font-bold text-slate-900 dark:text-white">
               {isAdmin ? 'أدمن / مدرّس' : 'طالب'}
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/60">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-              <Database className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              وضع الاتصال بالبيانات
-            </div>
-            <div className="mt-1 font-heading text-base font-bold text-slate-900 dark:text-white">
-              {isSupabaseConfigured ? 'متصل بـ Supabase' : 'بانتظار ربط Supabase'}
             </div>
           </div>
         </div>

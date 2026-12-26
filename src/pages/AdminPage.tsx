@@ -239,7 +239,7 @@ export const AdminPage: React.FC = () => {
             غير مصرّح لك بالدخول
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            هذه الصفحة مخصصة لأدمن المنصة فقط (محمية بصلاحيات `user_roles`).
+            هذه الصفحة مخصصة لإدارة المنصة فقط.
           </p>
         </div>
       </div>
