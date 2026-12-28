@@ -3,9 +3,6 @@
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Resource-Policy: same-origin
 
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable
-
 /team/*
   Cache-Control: public, max-age=31536000, immutable
 

@@ -170,9 +170,10 @@ class AppErrorBoundary extends Component<
 
   componentDidCatch(error: Error) {
     if (CHUNK_ERROR_RE.test(error?.message ?? '')) {
-      const key = 'etqan_chunk_reload_v1';
-      if (!sessionStorage.getItem(key)) {
-        sessionStorage.setItem(key, '1');
+      const key = 'etqan_chunk_reload_ts';
+      const last = Number(sessionStorage.getItem(key) || '0');
+      if (!Number.isFinite(last) || Date.now() - last > 15_000) {
+        sessionStorage.setItem(key, String(Date.now()));
         window.location.reload();
       }
     }
@@ -198,7 +199,7 @@ class AppErrorBoundary extends Component<
             <button
               type="button"
               onClick={() => {
-                sessionStorage.removeItem('etqan_chunk_reload_v1');
+                sessionStorage.removeItem('etqan_chunk_reload_ts');
                 window.location.reload();
               }}
               className="touch-target w-full cursor-pointer rounded-xl bg-[#0080FF] px-5 py-3 font-heading text-sm font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"

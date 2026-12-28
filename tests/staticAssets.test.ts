@@ -7,7 +7,6 @@ const day = 'public, max-age=86400';
 const month = 'public, max-age=2592000';
 const year = 'public, max-age=31536000, immutable';
 const immutablePaths = [
-  '/assets/*',
   '/team/*',
   '/etqan-logo.png',
   '/etqan-logo.webp',
@@ -67,5 +66,24 @@ describe('Static asset caching', () => {
       expect(res.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
       expect(res.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
     }
+
+    // Regression guard: missing hashed JS chunk that hits SPA HTML fallback MUST return 404 + no-store
+    // so browsers and edge caches never poison-cache HTML under a .js URL as immutable!
+    const htmlFallbackEnv: WorkerEnv = {
+      ...env,
+      ASSETS: {
+        fetch: async () =>
+          new Response('<!doctype html><html></html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          }),
+      },
+    };
+    const missingChunk = await worker.fetch(
+      new Request(env.APP_ORIGIN + '/assets/StaleChunk-abc123.js'),
+      htmlFallbackEnv
+    );
+    expect(missingChunk.status).toBe(404);
+    expect(missingChunk.headers.get('Cache-Control')).toBe('no-store');
   });
 });

@@ -81,6 +81,27 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
       if (!pathname.startsWith('/api/')) {
         if (env.ASSETS) {
           const assetRes = await env.ASSETS.fetch(request);
+          const contentType = (assetRes.headers.get('Content-Type') ?? '').toLowerCase();
+          const isStaticAssetPath =
+            pathname.startsWith('/assets/') ||
+            /\.(js|mjs|css|map|png|jpe?g|webp|svg|ico|woff2?|ttf|eot)$/i.test(pathname);
+
+          // CRITICAL: Never serve SPA HTML fallback (text/html) for missing JS/CSS/font assets,
+          // and NEVER cache a missing asset as `immutable` (which poisons browser/edge caches for 1 year).
+          if (isStaticAssetPath && (assetRes.status === 404 || contentType.includes('text/html'))) {
+            return new Response('Asset Not Found', {
+              status: 404,
+              headers: {
+                'Content-Type': 'text/plain; charset=utf-8',
+                'Cache-Control': 'no-store',
+                'X-Content-Type-Options': 'nosniff',
+                'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+                'Cross-Origin-Opener-Policy': 'same-origin',
+                'Cross-Origin-Resource-Policy': 'same-origin',
+              },
+            });
+          }
+
           const headers = new Headers(assetRes.headers);
           headers.set('Content-Security-Policy', buildCspHeader(env));
           headers.set('X-Content-Type-Options', 'nosniff');

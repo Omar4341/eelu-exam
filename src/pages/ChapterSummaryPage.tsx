@@ -420,7 +420,7 @@ export const ChapterSummaryPage: React.FC = () => {
   const activeCard = deckDefinitions[cardIndex] ?? null;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 px-3.5 pt-4 pb-16 sm:space-y-5 sm:px-6 sm:pt-6">
+    <div data-summary-rev="2" className="mx-auto max-w-5xl space-y-4 px-3.5 pt-4 pb-16 sm:space-y-5 sm:px-6 sm:pt-6">
       {/* Compact Top Navigation Row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <nav

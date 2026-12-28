@@ -9,11 +9,12 @@ if (etqanFonts && etqanFonts.media !== 'all') {
   etqanFonts.media = 'all';
 }
 
-// Auto-recover once when a freshly deployed build invalidates an older lazy-loaded JS chunk hash
+// Auto-recover when a freshly deployed build invalidates an older lazy-loaded JS chunk hash (15s loop guard)
 window.addEventListener('vite:preloadError', (event) => {
-  const key = 'etqan_chunk_reload_v1';
-  if (!sessionStorage.getItem(key)) {
-    sessionStorage.setItem(key, '1');
+  const key = 'etqan_chunk_reload_ts';
+  const last = Number(sessionStorage.getItem(key) || '0');
+  if (!Number.isFinite(last) || Date.now() - last > 15_000) {
+    sessionStorage.setItem(key, String(Date.now()));
     event.preventDefault();
     window.location.reload();
   }
