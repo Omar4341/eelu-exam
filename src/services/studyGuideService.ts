@@ -68,8 +68,8 @@ export function normalizeKeyPoints(raw: unknown): StudyKeyPoint[] {
 
 export function mapStudyGuideRow(row: Record<string, unknown>): ChapterStudyGuide {
   return {
-    folderId: String(row.folder_id),
-    title: asString(row.title, 200) || 'ملخص الشابتر والتعريفات',
+    examId: String(row.exam_id ?? row.folder_id ?? ''),
+    title: asString(row.title, 200) || 'ملخص وتعريفات الامتحان',
     subtitle: asString(row.subtitle, 300),
     overview: asString(row.overview, 4000),
     definitions: normalizeDefinitions(row.definitions),
@@ -168,7 +168,7 @@ export const STUDY_GUIDE_EXTERNAL_LLM_PROMPT = `حول محتوى هذا الش�
     }
   ]
 }
-قواعد صارمة: استخرج كل التعريفات المهمة للامتحان بدون تكرار، ولا تخترع معلومات غير موجودة في الملف، ولا تترجم المصطلحات التقنية للعربي.`;
+قواعد صارمة: استخرج كل التعريفات المهمة للامتحان بدون تكرار، ولا تخترع معلومات غير موجودة في الملف، ولا تترجم المصطلحات التقنية للعربي. لو في أي رمز رياضي أو معادلة وسط الكلام اكتبه داخل $...$ مع ترك مسافة قبله وبعده (مثل $O(n \\log n)$)، وأي كود قصير داخل backticks مثل \`SELECT *\`.`;
 
 async function getAccessToken(): Promise<string | null> {
   if (!isSupabaseConfigured || !supabase) return null;
@@ -186,11 +186,11 @@ export const studyGuideService = {
     }
     const nowIso = new Date().toISOString();
     const { data, error } = await supabase
-      .from('folder_study_guides')
+      .from('exam_study_guides')
       .upsert(
         {
-          folder_id: guide.folderId,
-          title: guide.title.trim() || 'ملخص الشابتر والتعريفات',
+          exam_id: guide.examId,
+          title: guide.title.trim() || 'ملخص وتعريفات الامتحان',
           subtitle: guide.subtitle.trim(),
           overview: guide.overview.trim(),
           definitions: guide.definitions,
@@ -200,7 +200,7 @@ export const studyGuideService = {
           updated_by: adminUserId,
           updated_at: nowIso,
         },
-        { onConflict: 'folder_id' }
+        { onConflict: 'exam_id' }
       )
       .select('*')
       .single();
@@ -213,22 +213,22 @@ export const studyGuideService = {
           error: 'يتطلب الحفظ صلاحية أدمن مفعّل بالتحقق بخطوتين (MFA). تأكد من جلستك وحاول مجدداً.',
         };
       }
-      return { ok: false, error: 'تعذر حفظ ملخص الشابتر على الخادم. حاول مرة أخرى.' };
+      return { ok: false, error: 'تعذر حفظ ملخص الامتحان على الخادم. حاول مرة أخرى.' };
     }
 
     return { ok: true, guide: mapStudyGuideRow(data as Record<string, unknown>) };
   },
 
   async deleteStudyGuideRemote(
-    folderId: string
+    examId: string
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     if (!isSupabaseConfigured || !supabase) return { ok: true };
     const { error } = await supabase
-      .from('folder_study_guides')
+      .from('exam_study_guides')
       .delete()
-      .eq('folder_id', folderId);
+      .eq('exam_id', examId);
     if (error) {
-      return { ok: false, error: 'تعذر حذف ملخص الشابتر. تأكد من صلاحية الأدمن وMFA.' };
+      return { ok: false, error: 'تعذر حذف ملخص الامتحان. تأكد من صلاحية الأدمن وMFA.' };
     }
     return { ok: true };
   },

@@ -9,6 +9,42 @@
 
 import type { QuestionKey, QuestionOption, QuestionType, StudentQuestion } from '../types/domain';
 
+export const QUESTIONS_EXTERNAL_LLM_PROMPT = `حول جميع الأسئلة في الملف أو النص المرفق إلى JSON جاهز للاستيراد المباشر في منصة «إتقان (ETQAN)».
+ارجع ONLY كود JSON صالح بدون أي كلام قبله أو بعده، بالشكل ده بالظبط:
+{
+  "questions": [
+    {
+      "questionType": "single_choice",
+      "prompt": "نص السؤال كما هو في الملف",
+      "options": ["نص الاختيار الأول بدون حرف A)", "نص الاختيار الثاني", "نص الاختيار الثالث", "نص الاختيار الرابع"],
+      "correctAnswer": "نص الاختيار الصحيح بالظبط (أو حرف الاختيار مثل B)",
+      "explanation": "شرح مختصر لسبب صحة الإجابة بالعربي مع إبقاء كل المصطلحات العلمية والتقنية بالإنجليزي",
+      "rawPoints": 1,
+      "unitTag": "اسم القسم أو الكويز أو الشابتر (مثل: Chapter 1 أو Mid 2024 أو Quiz 1)"
+    }
+  ]
+}
+
+أنواع الأسئلة الستة المدعومة في حقل questionType:
+1. "single_choice": options (مصفوفة نصوص) + correctAnswer (نص الاختيار الصحيح).
+2. "multiple_choice": options (مصفوفة نصوص) + correctAnswer (مصفوفة نصوص الاختيارات الصحيحة).
+3. "true_false": بدون options، ويكون correctAnswer قيمة منطقية true أو false (أي سؤال اختياره True/False فقط يُصنّف true_false).
+4. "fill_blank": بدون options، ويكون correctAnswer الإجابة الأساسية + acceptedAnswers (مصفوفة الصيغ المقبولة اختيارياً).
+5. "matching": بدون options، ويحتوي على pairs بالشكل [{"left": "المصطلح", "right": "التعريف المقابل"}].
+6. "essay": بدون options، ويحتوي على gradingInstructions (الحل النموذجي الكامل) و "aiGradingEnabled": true لو عايز التصحيح الذكي بالـ AI.
+
+حقول اختيارية (اكتبها فقط لو موجودة في السؤال واحذفها لو فاضية):
+- "codeSnippet": كود البرمجة + "codeLanguage": "python" | "cpp" | "java" | "sql" | "javascript" | "typescript" | "csharp" | "html" | "pseudocode"
+- "mathLatex": المعادلة الرياضية المستقلة بصيغة LaTeX (بدون علامات $)
+
+قواعد صارمة:
+1. استخرج كل الأسئلة الموجودة في الملف بدون نقص أو اختصار، وطابق الإجابات من جدول الإجابات (Answer Key) لو موجود في آخر الملف.
+2. صنّف كل سؤال في "unitTag" حسب عنوان الامتحان أو الكويز أو الشابتر الموجود فوقه في الملف.
+3. اشرح كل سؤال في "explanation" بالعربي المبسط في 1-2 جملة، مع إبقاء كل المصطلحات التقنية بالإنجليزي كما هي (مثل: OOP, Polymorphism, TCP, UDP, Router, Switch, Subnet Mask, DNS, SQL, Big-O — ممنوع ترجمة المصطلحات التقنية للعربي).
+4. تنسيق الكود والرموز الرياضية: أي رمز رياضي أو معادلة وسط الكلام في السؤال أو الاختيارات أو الشرح اكتبه داخل $...$ مع ترك مسافة قبله وبعده (مثال: «حيث أن $O(n \\log n)$ أسرع من $O(n^2)$»)، وأي معادلة مستقلة حطها في "mathLatex"، وأي كود قصير داخل backticks مثل \`int x = 5;\` وأي كود متعدد الأسطر في "codeSnippet" و"codeLanguage".
+5. ممنوع الفتي أو التخمين: لو السؤال يعتمد على صورة ناقصة أو مش متأكد 100% من الشرح، سيب explanation فاضي أو اكتب "لا تتوفر تفاصيل كافية للشرح بدقة بدون تخمين."
+6. احذف رموز الترقيم من أول الاختيارات مثل "a) " أو "B. " أو "1- ".`;
+
 export type ImportIssueLevel = 'error' | 'review' | 'warn';
 
 export interface ImportIssue {

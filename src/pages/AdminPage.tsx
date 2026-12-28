@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowRight,
   BarChart3,
-  BookMarked,
   ClipboardList,
   Clock,
   Crown,
@@ -28,6 +27,7 @@ import {
   Shield,
   ShieldAlert,
   Sparkles,
+  Star,
   Trash2,
   Upload,
   User,
@@ -42,7 +42,6 @@ import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import { AdminSocTab } from '../components/admin/AdminSocTab';
 import { AdminTestsTab } from '../components/admin/AdminTestsTab';
 import { useAdminSave } from '../components/admin/useAdminSave';
-import { AdminStudyGuideModal } from '../components/admin/AdminStudyGuideModal';
 import { AdminUserProfileModal } from '../components/admin/AdminUserProfileModal';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/academicYears';
@@ -60,7 +59,6 @@ export const AdminPage: React.FC = () => {
     currentUser,
     folders,
     resources,
-    studyGuides,
     exams,
     attempts,
     users,
@@ -72,8 +70,6 @@ export const AdminPage: React.FC = () => {
     addFolderResource,
     updateFolderResourceThumbnail,
     archiveFolderResource,
-    saveStudyGuide,
-    deleteStudyGuide,
     createExam,
     updateExam,
     gradeEssayAnswer,
@@ -87,6 +83,7 @@ export const AdminPage: React.FC = () => {
   const initialTab = (searchParams.get('tab') as AdminTab) || 'overview';
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [pendingExamId, setPendingExamId] = useState<string | null>(null);
+  const [pendingExamSummaryId, setPendingExamSummaryId] = useState<string | null>(null);
 
   useEffect(() => {
     const paramTab = searchParams.get('tab') as AdminTab | null;
@@ -94,19 +91,19 @@ export const AdminPage: React.FC = () => {
     const paramFolderId = searchParams.get('folderId');
     if (paramFolderId) {
       setSelectedFolderId(paramFolderId);
+    }
+    const paramExamId = searchParams.get('examId');
+    if (paramExamId) {
+      setPendingExamId(paramExamId);
       if (searchParams.get('editSummary') === '1') {
-        setStudyGuideFolderId(paramFolderId);
+        setPendingExamSummaryId(paramExamId);
       }
     }
   }, [searchParams]);
 
   // Folders Tab State (Supports Nested Subfolders via parentId)
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
-  const [studyGuideFolderId, setStudyGuideFolderId] = useState<string | null>(null);
-  const studyGuidesByFolderId = useMemo(
-    () => new Map(studyGuides.map((g) => [g.folderId, g])),
-    [studyGuides]
-  );
+  const [folderYearFilter, setFolderYearFilter] = useState<number>(0);
   const [folderResFilter, setFolderResFilter] = useState<'all' | ResourceType>('all');
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [editingFolder, setEditingFolder] = useState<Folder | null>(null);
@@ -117,6 +114,7 @@ export const AdminPage: React.FC = () => {
   const [fldDesc, setFldDesc] = useState('');
   const [fldCoverFit, setFldCoverFit] = useState<'auto' | 'contain' | 'cover'>('auto');
   const [fldAllowGuest, setFldAllowGuest] = useState(false);
+  const [fldIsExamFolder, setFldIsExamFolder] = useState(false);
   const [resourceModalOpen, setResourceModalOpen] = useState(false);
   const [resFolderId, setResFolderId] = useState(folders[0]?.id ?? '');
   const [resType, setResType] = useState<ResourceType>('pdf');
@@ -286,10 +284,11 @@ export const AdminPage: React.FC = () => {
     setFldParentId(parentId);
     setFldTitle('');
     setFldCode('');
-    setFldYear(parent?.academicYearId ?? 2);
+    setFldYear(parent?.academicYearId ?? (folderYearFilter > 0 ? folderYearFilter : 2));
     setFldDesc('');
     setFldCoverFit('auto');
-    setFldAllowGuest(false);
+    setFldAllowGuest(Boolean(parent?.allowGuest));
+    setFldIsExamFolder(false);
     save.clearError();
     setFolderModalOpen(true);
   };
@@ -303,26 +302,42 @@ export const AdminPage: React.FC = () => {
     setFldDesc(f.description);
     setFldCoverFit(f.coverFit ?? 'auto');
     setFldAllowGuest(Boolean(f.allowGuest));
+    setFldIsExamFolder(Boolean(f.isExamFolder));
     save.clearError();
     setFolderModalOpen(true);
   };
 
   const openFolderExam = () => {
+    const curr = selectedFolderId ? folders.find((f) => f.id === selectedFolderId) : null;
+    setFeAllowGuest(Boolean(curr?.allowGuest));
     save.clearError();
     setFolderExamModalOpen(true);
+  };
+
+  const handleToggleFolderGuest = (folder: Folder) => {
+    const next = !folder.allowGuest;
+    updateFolder(folder.id, { allowGuest: next });
+    setCoverNotice(
+      next
+        ? `تم إتاحة «${folder.title}» وكل المجلدات الفرعية والاختبارات بداخله للزوار — يمكنك قفل أي عنصر محدد بشكل منفصل.`
+        : `تم قفل «${folder.title}» وكل ما بداخله عن الزوار (للمسجلين فقط).`
+    );
+    setTimeout(() => setCoverNotice(null), 5000);
   };
 
   const handleSaveFolder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fldTitle.trim()) return;
     if (editingFolder) {
+      const guestChanged = Boolean(editingFolder.allowGuest) !== fldAllowGuest;
       updateFolder(editingFolder.id, {
         title: fldTitle.trim(),
         code: fldCode.trim(),
         academicYearId: fldYear,
         description: fldDesc.trim(),
         coverFit: fldCoverFit,
-        allowGuest: fldAllowGuest,
+        isExamFolder: fldIsExamFolder,
+        ...(guestChanged ? { allowGuest: fldAllowGuest } : {}),
       });
     } else {
       const saved = await save.run(() => createFolder({
@@ -333,6 +348,7 @@ export const AdminPage: React.FC = () => {
         description: fldDesc.trim(),
         coverFit: fldCoverFit,
         allowGuest: fldAllowGuest,
+        isExamFolder: fldIsExamFolder,
         icon: fldParentId ? 'layers' : 'book',
       }));
       if (!saved) return;
@@ -883,18 +899,26 @@ export const AdminPage: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setStudyGuideFolderId(selectedFolder.id)}
+                      onClick={() =>
+                        updateFolder(selectedFolder.id, {
+                          isExamFolder: !selectedFolder.isExamFolder,
+                        })
+                      }
                       className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
-                        studyGuidesByFolderId.has(selectedFolder.id)
-                          ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/50 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-900/50'
-                          : 'border-indigo-200 bg-white text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-500/40 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-slate-800'
+                        selectedFolder.isExamFolder
+                          ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-600/60 dark:bg-amber-950/50 dark:text-amber-300'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-amber-300 hover:bg-amber-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
                       }`}
                     >
-                      <BookMarked className="h-3.5 w-3.5" />
+                      <Star
+                        className={`h-3.5 w-3.5 ${
+                          selectedFolder.isExamFolder
+                            ? 'fill-amber-400 text-amber-500'
+                            : 'text-slate-400'
+                        }`}
+                      />
                       <span>
-                        {studyGuidesByFolderId.has(selectedFolder.id)
-                          ? `ملخص الشابتر (${studyGuidesByFolderId.get(selectedFolder.id)?.definitions.length ?? 0} تعريف)`
-                          : 'إضافة ملخص وتعريفات'}
+                        {selectedFolder.isExamFolder ? 'مجلد امتحانات مميز ★' : 'تمييز كمجلد امتحانات'}
                       </span>
                     </button>
 
@@ -942,9 +966,7 @@ export const AdminPage: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() =>
-                        updateFolder(selectedFolder.id, { allowGuest: !selectedFolder.allowGuest })
-                      }
+                      onClick={() => handleToggleFolderGuest(selectedFolder)}
                       className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
                         selectedFolder.allowGuest
                           ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700/80 dark:bg-emerald-950/50 dark:text-emerald-300'
@@ -1015,7 +1037,6 @@ export const AdminPage: React.FC = () => {
                       const subRes = resources.filter(
                         (r) => r.folderId === sub.id && !r.isArchived
                       ).length;
-                      const subGuide = studyGuidesByFolderId.get(sub.id);
 
                       return (
                         <div
@@ -1077,43 +1098,29 @@ export const AdminPage: React.FC = () => {
                               <span className="rounded bg-slate-200/70 px-1.5 py-0.5 dark:bg-slate-800">
                                 {subRes} ملف
                               </span>
-                              {subGuide && (
-                                <span className="inline-flex items-center gap-1 rounded bg-indigo-100 px-1.5 py-0.5 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                                  <BookMarked className="h-2.5 w-2.5" />
-                                  ملخص ({subGuide.definitions.length})
+                              {sub.isExamFolder && (
+                                <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                  <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-500" />
+                                  مجلد امتحانات
                                 </span>
                               )}
                             </div>
 
                             <div
                               onClick={(e) => e.stopPropagation()}
-                              className="mt-3 flex items-center gap-1.5 border-t border-slate-200/70 pt-2.5 dark:border-slate-800"
+                              className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2.5 dark:border-slate-800"
                             >
                               <button
                                 type="button"
-                                onClick={() => setStudyGuideFolderId(sub.id)}
-                                title={subGuide ? 'تعديل ملخص الشابتر والتعريفات' : 'إضافة ملخص وتعريفات للشابتر'}
-                                className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border transition ${
-                                  subGuide
-                                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/50 dark:bg-indigo-950/60 dark:text-indigo-300'
-                                    : 'border-slate-200 bg-white text-indigo-600 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400 dark:hover:bg-slate-800'
-                                }`}
-                              >
-                                <BookMarked className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
                                 onClick={() => openFolderEdit(sub)}
-                                className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1.5 text-[11px] font-extrabold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-extrabold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                               >
                                 <Edit3 className="h-3 w-3" />
                                 تعديل
                               </button>
-                              <label
-                                title="تغيير الغلاف"
-                                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-[#0080FF] transition hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:bg-slate-800"
-                              >
-                                <ImageIcon className="h-3.5 w-3.5" />
+                              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#0080FF] transition hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:bg-slate-800">
+                                <ImageIcon className="h-3 w-3" />
+                                غلاف
                                 <input
                                   type="file"
                                   accept="image/png,image/jpeg,image/webp"
@@ -1127,43 +1134,65 @@ export const AdminPage: React.FC = () => {
                               </label>
                               <button
                                 type="button"
-                                onClick={() => updateFolder(sub.id, { allowGuest: !sub.allowGuest })}
-                                title={
+                                onClick={() => updateFolder(sub.id, { isExamFolder: !sub.isExamFolder })}
+                                className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                                  sub.isExamFolder
+                                    ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-600/60 dark:bg-amber-950/50 dark:text-amber-300'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                }`}
+                              >
+                                <Star
+                                  className={`h-3 w-3 ${
+                                    sub.isExamFolder ? 'fill-amber-400 text-amber-500' : 'text-slate-400'
+                                  }`}
+                                />
+                                امتحانات
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleFolderGuest(sub)}
+                                className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
                                   sub.allowGuest
-                                    ? 'متاح للزوار (اضغط لقفل المجلد عن الزوار)'
-                                    : 'مقفول عن الزوار (اضغط لإتاحته للزوار)'
-                                }
-                                className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border transition ${
-                                  sub.allowGuest
-                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                    : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800'
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
                                 }`}
                               >
                                 {sub.allowGuest ? (
-                                  <Globe className="h-3.5 w-3.5" />
+                                  <>
+                                    <Globe className="h-3 w-3" />
+                                    للزوار
+                                  </>
                                 ) : (
-                                  <Lock className="h-3.5 w-3.5" />
+                                  <>
+                                    <Lock className="h-3 w-3" />
+                                    مقفول
+                                  </>
                                 )}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => updateFolder(sub.id, { isArchived: !sub.isArchived })}
-                                title={sub.isArchived ? 'إظهار' : 'إخفاء'}
-                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-extrabold text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                               >
                                 {sub.isArchived ? (
-                                  <Eye className="h-3.5 w-3.5 text-emerald-500" />
+                                  <>
+                                    <Eye className="h-3 w-3 text-emerald-500" />
+                                    إظهار
+                                  </>
                                 ) : (
-                                  <EyeOff className="h-3.5 w-3.5" />
+                                  <>
+                                    <EyeOff className="h-3 w-3" />
+                                    إخفاء
+                                  </>
                                 )}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteFolder(sub)}
-                                title="حذف المجلد الفرعي"
-                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-400 dark:hover:bg-rose-600 dark:hover:text-white"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-400 dark:hover:bg-rose-600 dark:hover:text-white"
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
+                                <Trash2 className="h-3 w-3" />
+                                حذف
                               </button>
                             </div>
                           </div>
@@ -1458,36 +1487,260 @@ export const AdminPage: React.FC = () => {
         }
 
         const rootFolders = folders.filter((f) => !f.parentId);
+        const yearGroups = ACADEMIC_YEARS.map((y) => ({
+          year: y,
+          items: rootFolders.filter((f) => f.academicYearId === y.id),
+        })).filter((g) => g.items.length > 0 && (folderYearFilter === 0 || g.year.id === folderYearFilter));
+
+        const renderRootFolderCard = (folder: Folder) => {
+          const yr =
+            ACADEMIC_YEARS.find((y) => y.id === folder.academicYearId)?.nameAr ?? 'الفرقة 2';
+          const subCount = folders.filter((f) => f.parentId === folder.id).length;
+          const exCount = exams.filter((e) => e.folderId === folder.id).length;
+          const resCount = resources.filter(
+            (r) => r.folderId === folder.id && !r.isArchived
+          ).length;
+
+          return (
+            <div
+              key={folder.id}
+              onClick={() => {
+                setSelectedFolderId(folder.id);
+                setFolderResFilter('all');
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setSelectedFolderId(folder.id);
+                  setFolderResFilter('all');
+                }
+              }}
+              className={`app-card group cursor-pointer overflow-hidden rounded-3xl text-right transition hover:border-[#0080FF]/50 focus:outline-none focus:ring-2 focus:ring-[#0080FF] ${
+                folder.isArchived ? 'opacity-60' : ''
+              }`}
+            >
+              {/* Balanced Cover Preview Banner */}
+              <div className="relative flex h-40 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white">
+                {folder.coverImageUrl ? (
+                  <FolderCoverImage
+                    src={folder.coverImageUrl}
+                    alt={folder.title}
+                    fit={folder.coverFit ?? 'auto'}
+                  />
+                ) : (
+                  <FolderIcon className="h-9 w-9 text-white/85 transition duration-300 group-hover:scale-110" />
+                )}
+                {folder.code.trim() && (
+                  <span
+                    dir="ltr"
+                    className="absolute top-2.5 right-2.5 z-20 rounded-lg bg-slate-950/70 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-white"
+                  >
+                    {folder.code}
+                  </span>
+                )}
+                {folder.isExamFolder && (
+                  <span className="absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-0.5 text-[10px] font-black text-slate-950 shadow-xs">
+                    <Star className="h-3 w-3 fill-slate-950" />
+                    مجلد امتحانات
+                  </span>
+                )}
+                <span className="absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 rounded-lg bg-slate-950/70 px-2.5 py-1 text-[11px] font-bold text-white opacity-95 transition group-hover:bg-[#0080FF]">
+                  <span>عرض المحتوى</span>
+                  <ArrowLeft className="h-3 w-3" />
+                </span>
+              </div>
+
+              <div className="p-5">
+                <div className="min-w-0">
+                  <h3 className="truncate font-heading text-base font-black text-slate-900 transition-colors group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
+                    {folder.title}
+                  </h3>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                    <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      {yr}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 ${
+                        folder.allowGuest
+                          ? 'bg-sky-50 text-[#0080FF] dark:bg-sky-500/15 dark:text-sky-300'
+                          : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
+                      {folder.allowGuest ? (
+                        <>
+                          <Globe className="h-3 w-3" />
+                          متاح للزوار
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="h-3 w-3" />
+                          للمسجلين فقط
+                        </>
+                      )}
+                    </span>
+                    {subCount > 0 && (
+                      <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                        {subCount} مجلد فرعي
+                      </span>
+                    )}
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      {exCount} امتحان
+                    </span>
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      {resCount} ملف
+                    </span>
+                  </div>
+                </div>
+
+                {/* Clear Labeled Action Buttons (No Mystery Icons) */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3.5 dark:border-slate-800"
+                >
+                  <button
+                    type="button"
+                    onClick={() => openFolderEdit(folder)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    تعديل
+                  </button>
+
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#0080FF] transition hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:bg-slate-800">
+                    <ImageIcon className="h-3.5 w-3.5" />
+                    غلاف
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleFolderCoverUpload(folder.id, file);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFolderGuest(folder)}
+                    title="عند إتاحة المجلد الرئيسي للزوار، كل ما بداخله يُتاح تلقائياً ويمكنك قفل أي عنصر محدد"
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
+                      folder.allowGuest
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:bg-blue-50 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {folder.allowGuest ? (
+                      <>
+                        <Globe className="h-3.5 w-3.5" />
+                        متاح للزوار
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="h-3.5 w-3.5" />
+                        إتاحة للزوار
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => updateFolder(folder.id, { isArchived: !folder.isArchived })}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-extrabold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    {folder.isArchived ? (
+                      <>
+                        <Eye className="h-3.5 w-3.5 text-emerald-500" />
+                        إظهار
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="h-3.5 w-3.5" />
+                        إخفاء
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteFolder(folder)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-extrabold text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-400 dark:hover:bg-rose-600 dark:hover:text-white"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    حذف
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        };
 
         return (
         <div className="space-y-5">
-          <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-3xl p-5">
-            <div>
-              <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
-                إدارة المجلدات ({rootFolders.length})
-              </h2>
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                اضغط على أي مجلد لعرض المجلدات الفرعية والاختبارات والملفات بداخله والإضافة فيه مباشرة
-              </p>
+          <div className="app-card space-y-4 rounded-3xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                  إدارة المجلدات ({rootFolders.length})
+                </h2>
+                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  اضغط على أي مجلد لعرض المجلدات الفرعية والاختبارات والملفات بداخله — وعند إتاحة المجلد الرئيسي للزوار يُتاح كل ما بداخله تلقائياً
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openResourceModalForFolder()}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+                >
+                  <Upload className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
+                  رفع ملف / مورد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openFolderCreate(null)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0080FF] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
+                >
+                  <FolderPlus className="h-4 w-4" />
+                  إضافة مجلد
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Academic Year Filter Tabs */}
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3.5 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => openResourceModalForFolder()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+                onClick={() => setFolderYearFilter(0)}
+                className={`cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition ${
+                  folderYearFilter === 0
+                    ? 'bg-[#0E335D] text-white shadow-xs dark:bg-[#0080FF]'
+                    : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                }`}
               >
-                <Upload className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
-                رفع ملف / مورد
+                كل الفرق ({rootFolders.length})
               </button>
-              <button
-                type="button"
-                onClick={() => openFolderCreate(null)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0861C5]"
-              >
-                <FolderPlus className="h-4 w-4" />
-                إضافة مجلد
-              </button>
+              {ACADEMIC_YEARS.map((y) => {
+                const count = rootFolders.filter((f) => f.academicYearId === y.id).length;
+                return (
+                  <button
+                    key={y.id}
+                    type="button"
+                    onClick={() => setFolderYearFilter(y.id)}
+                    className={`cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition ${
+                      folderYearFilter === y.id
+                        ? 'bg-[#0080FF] text-white shadow-xs'
+                        : 'border border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {y.nameAr} ({count})
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1497,201 +1750,34 @@ export const AdminPage: React.FC = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {rootFolders.map((folder) => {
-              const yr =
-                ACADEMIC_YEARS.find((y) => y.id === folder.academicYearId)?.nameAr ?? 'الفرقة 2';
-              const subCount = folders.filter((f) => f.parentId === folder.id).length;
-              const exCount = exams.filter((e) => e.folderId === folder.id).length;
-              const resCount = resources.filter(
-                (r) => r.folderId === folder.id && !r.isArchived
-              ).length;
-              const folderGuide = studyGuidesByFolderId.get(folder.id);
-
-              return (
-                <div
-                  key={folder.id}
-                  onClick={() => {
-                    setSelectedFolderId(folder.id);
-                    setFolderResFilter('all');
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelectedFolderId(folder.id);
-                      setFolderResFilter('all');
-                    }
-                  }}
-                  className={`app-card group cursor-pointer overflow-hidden rounded-3xl text-right transition hover:border-[#0080FF]/50 focus:outline-none focus:ring-2 focus:ring-[#0080FF] ${
-                    folder.isArchived ? 'opacity-60' : ''
-                  }`}
-                >
-                  {/* Balanced Cover Preview Banner (Smart uncropped contain + ambient halo by default) */}
-                  <div className="relative flex h-40 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white">
-                    {folder.coverImageUrl ? (
-                      <FolderCoverImage
-                        src={folder.coverImageUrl}
-                        alt={folder.title}
-                        fit={folder.coverFit ?? 'auto'}
-                      />
-                    ) : (
-                      <FolderIcon className="h-9 w-9 text-white/85 transition duration-300 group-hover:scale-110" />
-                    )}
-                    {folder.code.trim() && (
-                      <span
-                        dir="ltr"
-                        className="absolute top-2.5 right-2.5 z-20 rounded-lg bg-slate-950/70 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-white"
-                      >
-                        {folder.code}
-                      </span>
-                    )}
-                    <span className="absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 rounded-lg bg-slate-950/70 px-2.5 py-1 text-[11px] font-bold text-white opacity-95 transition group-hover:bg-[#0080FF]">
-                      <span>عرض المحتوى</span>
-                      <ArrowLeft className="h-3 w-3" />
-                    </span>
-                  </div>
-
-                  <div className="p-5">
-                    <div className="min-w-0">
-                      <h3 className="truncate font-heading text-base font-black text-slate-900 transition-colors group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
-                        {folder.title}
+          {yearGroups.length === 0 ? (
+            <div className="app-card rounded-3xl p-10 text-center">
+              <p className="text-sm font-bold text-slate-500 dark:text-slate-400">
+                لا توجد مجلدات مضافة لهذه الفرقة بعد.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-7">
+              {yearGroups.map(({ year, items }) => (
+                <section key={year.id} className="space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#0080FF]" />
+                      <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                        {year.nameAr}
                       </h3>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                        <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                          {yr}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 ${
-                            folder.allowGuest
-                              ? 'bg-sky-50 text-[#0080FF] dark:bg-sky-500/15 dark:text-sky-300'
-                              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                          }`}
-                        >
-                          {folder.allowGuest ? (
-                            <>
-                              <Globe className="h-3 w-3" />
-                              متاح للزوار
-                            </>
-                          ) : (
-                            <>
-                              <Lock className="h-3 w-3" />
-                              للمسجلين فقط
-                            </>
-                          )}
-                        </span>
-                        {subCount > 0 && (
-                          <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-                            {subCount} مجلد فرعي
-                          </span>
-                        )}
-                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                          {exCount} امتحان
-                        </span>
-                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                          {resCount} ملف
-                        </span>
-                        {folderGuide && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                            <BookMarked className="h-3 w-3" />
-                            ملخص ({folderGuide.definitions.length})
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setStudyGuideFolderId(folder.id)}
-                        title={folderGuide ? 'تعديل ملخص الشابتر والتعريفات' : 'إضافة ملخص وتعريفات'}
-                        className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition ${
-                          folderGuide
-                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/50 dark:bg-indigo-950/60 dark:text-indigo-300'
-                            : 'border-slate-200 bg-white text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <BookMarked className="h-4 w-4" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => openFolderEdit(folder)}
-                        className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                        تعديل
-                      </button>
-
-                      <label
-                        title="تغيير صورة الغلاف"
-                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0080FF] transition hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:border-sky-500/50 dark:hover:bg-slate-800 dark:hover:text-sky-300"
-                      >
-                        <ImageIcon className="h-4 w-4" />
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) handleFolderCoverUpload(folder.id, file);
-                            e.target.value = '';
-                          }}
-                        />
-                      </label>
-
-                      <button
-                        type="button"
-                        onClick={() => updateFolder(folder.id, { allowGuest: !folder.allowGuest })}
-                        title={
-                          folder.allowGuest
-                            ? 'متاح للزوار (اضغط لقفله عن الزوار)'
-                            : 'مقفول عن الزوار (اضغط لإتاحته للزوار بدون تسجيل)'
-                        }
-                        className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition ${
-                          folder.allowGuest
-                            ? 'border-emerald-300 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                            : 'border-slate-200 bg-white text-slate-400 hover:border-blue-300 hover:bg-blue-50 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-sky-300'
-                        }`}
-                      >
-                        {folder.allowGuest ? (
-                          <Globe className="h-4 w-4" />
-                        ) : (
-                          <Lock className="h-4 w-4" />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => updateFolder(folder.id, { isArchived: !folder.isArchived })}
-                        title={folder.isArchived ? 'إظهار المجلد' : 'إخفاء المجلد'}
-                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
-                      >
-                        {folder.isArchived ? (
-                          <Eye className="h-4 w-4 text-emerald-500" />
-                        ) : (
-                          <EyeOff className="h-4 w-4" />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteFolder(folder)}
-                        title="حذف المجلد"
-                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-600 hover:text-white dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-400 dark:hover:bg-rose-600 dark:hover:text-white"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-black text-[#0080FF] dark:bg-sky-500/15 dark:text-sky-300">
+                        {items.length} مادة
+                      </span>
                     </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {items.map(renderRootFolderCard)}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
         </div>
         );
       })()}
@@ -1700,7 +1786,11 @@ export const AdminPage: React.FC = () => {
       {tab === 'tests' && (
         <AdminTestsTab
           initialExamId={pendingExamId}
-          onClearInitialExam={() => setPendingExamId(null)}
+          initialEditSummaryExamId={pendingExamSummaryId}
+          onClearInitialExam={() => {
+            setPendingExamId(null);
+            setPendingExamSummaryId(null);
+          }}
         />
       )}
 
@@ -2183,6 +2273,32 @@ export const AdminPage: React.FC = () => {
                     </div>
                   );
                 })()}
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/60 px-3.5 py-2.5 dark:border-amber-700/40 dark:bg-amber-950/20">
+                  <div className="flex items-center gap-2">
+                    <Star
+                      className={`h-4 w-4 shrink-0 ${
+                        fldIsExamFolder
+                          ? 'fill-amber-400 text-amber-500'
+                          : 'text-amber-500/70'
+                      }`}
+                    />
+                    <div>
+                      <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                        مجلد مميز للامتحانات ★
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        يظهر مباشرة في قائمة اختيار المجلد عند إضافة اختبار جديد
+                      </div>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={fldIsExamFolder}
+                    onChange={(e) => setFldIsExamFolder(e.target.checked)}
+                    className="h-4 w-4 accent-amber-500"
+                  />
+                </label>
+
                 <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-800/50">
                   <div className="flex items-center gap-2">
                     {fldAllowGuest ? (
@@ -2192,10 +2308,10 @@ export const AdminPage: React.FC = () => {
                     )}
                     <div>
                       <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                        إتاحة المجلد للزوار (بدون تسجيل)
+                        إتاحة المجلد وكل ما بداخله للزوار (بدون تسجيل)
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        لو مقفول هيظهر للزائر «سجّل دخولك لمشاهدة المادة»
+                        كل المجلدات الفرعية والامتحانات بداخله تتفتح تلقائياً، وتقدر تقفل أي عنصر محدد لاحقاً
                       </div>
                     </div>
                   </div>
@@ -2611,21 +2727,6 @@ export const AdminPage: React.FC = () => {
               </div>
             </form>
           </ModalLayer>
-        );
-      })()}
-
-      {/* MODAL: Chapter Study Guide / Definitions Editor */}
-      {studyGuideFolderId && (() => {
-        const targetFolder = folders.find((f) => f.id === studyGuideFolderId);
-        if (!targetFolder) return null;
-        return (
-          <AdminStudyGuideModal
-            folder={targetFolder}
-            existingGuide={studyGuidesByFolderId.get(targetFolder.id) ?? null}
-            onClose={() => setStudyGuideFolderId(null)}
-            onSave={saveStudyGuide}
-            onDelete={deleteStudyGuide}
-          />
         );
       })()}
 

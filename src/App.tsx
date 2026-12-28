@@ -105,7 +105,7 @@ const AppRoutes: React.FC = () => {
         {/* Accessible to BOTH Guests (ephemeral practice) and Logged-in Students */}
         <Route path="/subjects" element={<DashboardPage mode="subjects" />} />
         <Route path="/subjects/:folderId" element={<SubjectDetailPage />} />
-        <Route path="/subjects/:folderId/summary" element={<ChapterSummaryPage />} />
+        <Route path="/exam/:examId/summary" element={<ChapterSummaryPage />} />
         <Route path="/exam/:examId" element={<ExamSessionPage />} />
         <Route path="/results/:attemptId" element={<ResultsPage />} />
         <Route

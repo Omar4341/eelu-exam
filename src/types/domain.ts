@@ -57,6 +57,8 @@ export interface Folder {
   coverImageUrl?: string;
   coverFit?: 'auto' | 'contain' | 'cover';
   allowGuest?: boolean;
+  /** Marked by admin as a dedicated exams folder so it appears directly in the exam creation picker */
+  isExamFolder?: boolean;
   hasNewExams?: boolean;
   isArchived?: boolean;
 }
@@ -94,7 +96,7 @@ export interface StudyKeyPoint {
 }
 
 export interface ChapterStudyGuide {
-  folderId: string;
+  examId: string;
   title: string;
   subtitle: string;
   overview: string;
@@ -104,6 +106,8 @@ export interface ChapterStudyGuide {
   allowGuest: boolean;
   updatedAt: string;
 }
+
+export type ExamStudyGuide = ChapterStudyGuide;
 
 export interface QuestionOption {
   id: string;

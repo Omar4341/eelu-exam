@@ -24,7 +24,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { FolderCoverImage } from '../components/FolderCoverImage';
-import { MathBlock } from '../components/MathBlock';
+import { MathBlock, RichMathText } from '../components/MathBlock';
 import { ProtectedImage } from '../components/ProtectedImage';
 import { useApp } from '../context/AppContext';
 import { translateText } from '../lib/translate';
@@ -745,7 +745,7 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
 
                     <div className="min-w-0">
                       <div dir="auto" className="font-heading text-base font-extrabold text-slate-900 dark:text-white">
-                        {idx + 1}. {q.prompt}
+                        {idx + 1}. <RichMathText text={q.prompt} />
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-bold">
                         {isPending ? (
@@ -805,7 +805,15 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                     )}
                     {q.mathLatex && <MathBlock latex={q.mathLatex} />}
                     {q.codeSnippet && (
-                      <pre className="code-block overflow-x-auto rounded-2xl bg-slate-900 p-4 text-xs text-slate-100">
+                      <pre
+                        dir="ltr"
+                        className="code-block overflow-x-auto rounded-2xl bg-slate-900 p-4 text-left font-mono text-xs text-slate-100"
+                      >
+                        {q.codeLanguage && (
+                          <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                            {q.codeLanguage}
+                          </div>
+                        )}
                         <code>{q.codeSnippet}</code>
                       </pre>
                     )}
@@ -851,7 +859,7 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                                   >
                                     {letter}
                                   </span>
-                                  <span>{opt.text}</span>
+                                  <RichMathText text={opt.text} />
                                 </div>
                                 {isRightOption && (
                                   <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
@@ -1006,7 +1014,7 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                         <span className="font-extrabold">
                           {q.aiGradingEnabled && !ans.gradedBy ? 'ملاحظة التصحيح (AI): ' : 'ملاحظة المدرّس: '}
                         </span>
-                        {ans.graderFeedback}
+                        <RichMathText text={ans.graderFeedback} />
                       </div>
                     )}
 
@@ -1043,7 +1051,9 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                               )}
                             </div>
                             <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
-                              <p dir="auto">{translatedExp ?? activeExplanation}</p>
+                              <div dir="auto" className="whitespace-pre-line">
+                                <RichMathText text={translatedExp ?? activeExplanation} />
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => handleTranslateExplanation(q.id, activeExplanation)}

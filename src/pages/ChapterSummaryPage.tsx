@@ -21,6 +21,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { RichMathText } from '../components/MathBlock';
 
 type StudyViewMode = 'sheet' | 'flashcards';
 
@@ -30,9 +31,9 @@ function isMostlyLatin(text: string): boolean {
   return latin > arabic;
 }
 
-function loadMasteredIds(folderId: string): Set<string> {
+function loadMasteredIds(examId: string): Set<string> {
   try {
-    const raw = localStorage.getItem(`etqan_study_mastered_${folderId}`);
+    const raw = localStorage.getItem(`etqan_study_mastered_${examId}`);
     if (!raw) return new Set();
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
@@ -41,16 +42,16 @@ function loadMasteredIds(folderId: string): Set<string> {
   }
 }
 
-function saveMasteredIds(folderId: string, ids: Set<string>) {
+function saveMasteredIds(examId: string, ids: Set<string>) {
   try {
-    localStorage.setItem(`etqan_study_mastered_${folderId}`, JSON.stringify([...ids]));
+    localStorage.setItem(`etqan_study_mastered_${examId}`, JSON.stringify([...ids]));
   } catch {
     // ignore storage quota errors
   }
 }
 
 export const ChapterSummaryPage: React.FC = () => {
-  const { folderId } = useParams<{ folderId: string }>();
+  const { examId } = useParams<{ examId: string }>();
   const navigate = useNavigate();
   const { currentUser, isGuest, authLoading, catalogLoading, folders, studyGuides, exams } = useApp();
 
@@ -61,7 +62,7 @@ export const ChapterSummaryPage: React.FC = () => {
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   const [unmasteredOnly, setUnmasteredOnly] = useState(false);
   const [masteredIds, setMasteredIds] = useState<Set<string>>(() =>
-    folderId ? loadMasteredIds(folderId) : new Set()
+    examId ? loadMasteredIds(examId) : new Set()
   );
 
   // Flashcards state
@@ -70,18 +71,19 @@ export const ChapterSummaryPage: React.FC = () => {
   const [shuffledOrder, setShuffledOrder] = useState<string[] | null>(null);
 
   useEffect(() => {
-    if (folderId) {
-      setMasteredIds(loadMasteredIds(folderId));
+    if (examId) {
+      setMasteredIds(loadMasteredIds(examId));
       setRevealedIds(new Set());
       setCardIndex(0);
       setFlipped(false);
       setShuffledOrder(null);
     }
-  }, [folderId]);
+  }, [examId]);
 
-  const folder = folders.find((f) => f.id === folderId);
+  const exam = exams.find((e) => e.id === examId);
+  const folder = exam ? folders.find((f) => f.id === exam.folderId) : undefined;
   const guide = studyGuides.find(
-    (g) => g.folderId === folderId && (g.isPublished || currentUser?.role === 'admin')
+    (g) => g.examId === examId && (g.isPublished || currentUser?.role === 'admin')
   );
 
   const breadcrumbFolders = useMemo(() => {
@@ -96,17 +98,6 @@ export const ChapterSummaryPage: React.FC = () => {
     }
     return chain;
   }, [folder, folders]);
-
-  const chapterExams = useMemo(
-    () =>
-      exams.filter(
-        (e) =>
-          e.folderId === folderId &&
-          (e.isPublished || currentUser?.role === 'admin') &&
-          (!isGuest || e.allowGuest)
-      ),
-    [exams, folderId, currentUser?.role, isGuest]
-  );
 
   const allDefinitions = guide?.definitions ?? [];
 
@@ -156,13 +147,13 @@ export const ChapterSummaryPage: React.FC = () => {
   }, [cardIndex, deckDefinitions.length]);
 
   const toggleMastered = (id: string, explicit?: boolean) => {
-    if (!folderId) return;
+    if (!examId) return;
     setMasteredIds((prev) => {
       const next = new Set(prev);
       const shouldAdd = explicit !== undefined ? explicit : !next.has(id);
       if (shouldAdd) next.add(id);
       else next.delete(id);
-      saveMasteredIds(folderId, next);
+      saveMasteredIds(examId, next);
       return next;
     });
   };
@@ -187,7 +178,7 @@ export const ChapterSummaryPage: React.FC = () => {
     setFlipped(false);
   };
 
-  if ((!folder || !guide) && (authLoading || catalogLoading)) {
+  if ((!exam || !guide) && (authLoading || catalogLoading)) {
     return (
       <div role="status" aria-live="polite" className="mx-auto max-w-5xl space-y-6 px-4 pt-6 pb-12 sm:px-6">
         <div className="app-card space-y-4 rounded-3xl p-6 sm:p-8">
@@ -204,11 +195,11 @@ export const ChapterSummaryPage: React.FC = () => {
     );
   }
 
-  if (!folder) {
+  if (!exam) {
     return (
       <div className="mx-auto max-w-4xl px-4 pt-8">
         <div className="app-card rounded-3xl p-10 text-center">
-          <p className="text-slate-600 dark:text-slate-300">المجلد أو الشابتر غير موجود.</p>
+          <p className="text-slate-600 dark:text-slate-300">الاختبار غير موجود.</p>
           <Link to="/subjects" className="mt-4 inline-block text-sm font-extrabold text-[#0080FF] hover:underline">
             العودة إلى المواد
           </Link>
@@ -217,7 +208,7 @@ export const ChapterSummaryPage: React.FC = () => {
     );
   }
 
-  if (isGuest && (!folder.allowGuest || (guide && !guide.allowGuest))) {
+  if (isGuest && (!exam.allowGuest || (folder && !folder.allowGuest) || (guide && !guide.allowGuest))) {
     return (
       <div className="mx-auto max-w-xl px-4 pt-12 sm:px-6">
         <div className="app-card rounded-3xl p-8 text-center sm:p-10">
@@ -225,10 +216,10 @@ export const ChapterSummaryPage: React.FC = () => {
             <Lock className="h-8 w-8" />
           </div>
           <h1 className="mt-4 font-heading text-xl font-black text-slate-900 dark:text-white">
-            ملخص «{folder.title}» متاح للطلاب المسجلين فقط
+            ملخص «{exam.title}» متاح للطلاب المسجلين فقط
           </h1>
           <p className="mt-2 text-sm font-semibold text-slate-500 dark:text-slate-400">
-            سجّل دخولك للوصول إلى ملخصات الشابترز وبطاقات التعريفات والامتحانات.
+            سجّل دخولك للوصول إلى ملخصات الامتحانات وبطاقات التعريفات والاختبارات.
           </p>
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
             <Link
@@ -238,10 +229,10 @@ export const ChapterSummaryPage: React.FC = () => {
               تسجيل الدخول
             </Link>
             <Link
-              to={`/subjects/${folder.id}`}
+              to={folder ? `/subjects/${folder.id}` : '/subjects'}
               className="touch-target inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-6 py-3 font-heading text-sm font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
-              العودة للشابتر
+              العودة للمادة
             </Link>
           </div>
         </div>
@@ -255,26 +246,36 @@ export const ChapterSummaryPage: React.FC = () => {
         <div className="app-card space-y-4 rounded-3xl p-8 text-center">
           <BookMarked className="mx-auto h-12 w-12 text-slate-400" />
           <h1 className="font-heading text-xl font-black text-slate-900 dark:text-white">
-            لا يوجد ملخص تعريفي لهذا الشابتر بعد
+            لا يوجد ملخص تعريفي لهذا الاختبار بعد
           </h1>
           <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">
-            يمكنك العودة لصفحة «{folder.title}» للاطلاع على المحاضرات والامتحانات المتاحة.
+            يمكنك بدء الاختبار مباشرة أو العودة لصفحة المادة.
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
-            <Link
-              to={`/subjects/${folder.id}`}
-              className="touch-target inline-flex items-center gap-2 rounded-xl bg-[#0080FF] px-5 py-2.5 text-sm font-extrabold text-white transition hover:bg-[#0861C5]"
+            <button
+              type="button"
+              onClick={() => navigate(`/exam/${exam.id}`)}
+              className="touch-target inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0080FF] px-5 py-2.5 text-sm font-extrabold text-white transition hover:bg-[#0861C5]"
             >
-              <ArrowRight className="h-4 w-4" />
-              العودة إلى {folder.title}
-            </Link>
+              <ClipboardList className="h-4 w-4" />
+              ابدأ الاختبار الآن
+            </button>
+            {folder && (
+              <Link
+                to={`/subjects/${folder.id}`}
+                className="touch-target inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <ArrowRight className="h-4 w-4" />
+                العودة إلى {folder.title}
+              </Link>
+            )}
             {currentUser?.role === 'admin' && (
               <Link
-                to={`/admin?tab=folders&folderId=${folder.id}&editSummary=1`}
+                to={`/admin?tab=tests&examId=${exam.id}&editSummary=1`}
                 className="touch-target inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-5 py-2.5 text-sm font-extrabold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
               >
                 <Sparkles className="h-4 w-4" />
-                إنشاء ملخص لهذا الشابتر
+                إنشاء ملخص لهذا الاختبار
               </Link>
             )}
           </div>
@@ -306,13 +307,13 @@ export const ChapterSummaryPage: React.FC = () => {
             </React.Fragment>
           ))}
           <ChevronLeft className="h-3.5 w-3.5 text-slate-400" />
-          <span className="text-[#0080FF] dark:text-sky-400">ملخص الشابتر</span>
+          <span className="text-[#0080FF] dark:text-sky-400">ملخص: {exam.title}</span>
         </nav>
 
         <div className="flex items-center gap-2">
           {currentUser?.role === 'admin' && (
             <Link
-              to={`/admin?tab=folders&folderId=${folder.id}&editSummary=1`}
+              to={`/admin?tab=tests&examId=${exam.id}&editSummary=1`}
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-extrabold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
             >
               <Edit3 className="h-3.5 w-3.5" />
@@ -320,11 +321,11 @@ export const ChapterSummaryPage: React.FC = () => {
             </Link>
           )}
           <Link
-            to={`/subjects/${folder.id}`}
+            to={folder ? `/subjects/${folder.id}` : '/subjects'}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <ArrowRight className="h-3.5 w-3.5" />
-            رجوع للشابتر
+            رجوع للمادة
           </Link>
         </div>
       </div>
@@ -342,7 +343,7 @@ export const ChapterSummaryPage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3 py-1 text-xs font-extrabold backdrop-blur-xs">
               <BookMarked className="h-3.5 w-3.5" />
-              <span>ملخص تفاعلي قبل الامتحان — {folder.title}</span>
+              <span>ملخص وتعريفات قبل الحل — {exam.title}</span>
               {!guide.isPublished && (
                 <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950">
                   مسودة
@@ -350,17 +351,15 @@ export const ChapterSummaryPage: React.FC = () => {
               )}
             </div>
 
-            {chapterExams.length > 0 && (
-              <button
-                type="button"
-                onClick={() => navigate(`/exam/${chapterExams[0].id}`)}
-                className="touch-target inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-amber-400 px-4 py-2 font-heading text-xs font-black text-slate-950 shadow-md transition hover:bg-amber-300 sm:text-sm"
-              >
-                <ClipboardList className="h-4 w-4" />
-                <span>جاهز؟ ابدأ امتحان الشابتر</span>
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => navigate(`/exam/${exam.id}`)}
+              className="touch-target inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-amber-400 px-4 py-2 font-heading text-xs font-black text-slate-950 shadow-md transition hover:bg-amber-300 sm:text-sm"
+            >
+              <ClipboardList className="h-4 w-4" />
+              <span>جاهز؟ ابدأ الاختبار الآن</span>
+              <ArrowLeft className="h-4 w-4" />
+            </button>
           </div>
 
           <div>
@@ -374,7 +373,7 @@ export const ChapterSummaryPage: React.FC = () => {
 
           {guide.overview && (
             <p className="max-w-3xl rounded-2xl border border-white/15 bg-white/10 p-4 text-sm leading-relaxed font-medium text-white/95 backdrop-blur-xs">
-              {guide.overview}
+              <RichMathText text={guide.overview} />
             </p>
           )}
 
@@ -408,10 +407,10 @@ export const ChapterSummaryPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (!folderId) return;
+                      if (!examId) return;
                       const empty = new Set<string>();
                       setMasteredIds(empty);
-                      saveMasteredIds(folderId, empty);
+                      saveMasteredIds(examId, empty);
                     }}
                     title="إعادة تصفير تقدم الحفظ"
                     className="cursor-pointer rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
@@ -514,7 +513,7 @@ export const ChapterSummaryPage: React.FC = () => {
                   {kp.title}
                 </h3>
                 <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                  {kp.body}
+                  <RichMathText text={kp.body} />
                 </p>
               </div>
             ))}
@@ -642,7 +641,7 @@ export const ChapterSummaryPage: React.FC = () => {
                           defLtr ? 'text-left' : 'text-right'
                         } ${isBlurred ? 'select-none blur-md opacity-45' : ''}`}
                       >
-                        {item.definition}
+                        <RichMathText text={item.definition} />
                       </div>
 
                       {isBlurred && (
@@ -658,14 +657,16 @@ export const ChapterSummaryPage: React.FC = () => {
                     {!isBlurred && item.arabicNote && (
                       <div className="mt-3 flex items-start gap-2 rounded-2xl border border-sky-200/80 bg-sky-50/75 px-3.5 py-2.5 text-xs leading-relaxed font-bold text-sky-950 dark:border-sky-500/25 dark:bg-sky-950/35 dark:text-sky-100">
                         <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
-                        <span>{item.arabicNote}</span>
+                        <RichMathText text={item.arabicNote} />
                       </div>
                     )}
 
                     {!isBlurred && item.example && (
                       <div className="mt-2.5 rounded-xl border border-slate-200/70 bg-white/80 px-3 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700/70 dark:bg-slate-900/60 dark:text-slate-300">
                         <span className="font-extrabold text-slate-800 dark:text-slate-100">مثال: </span>
-                        <span dir="auto">{item.example}</span>
+                        <span dir="auto">
+                          <RichMathText text={item.example} />
+                        </span>
                       </div>
                     )}
                   </div>
@@ -739,18 +740,20 @@ export const ChapterSummaryPage: React.FC = () => {
                       isMostlyLatin(activeCard.definition) ? 'text-left' : 'text-right'
                     }`}
                   >
-                    {activeCard.definition}
+                    <RichMathText text={activeCard.definition} />
                   </div>
                   {activeCard.arabicNote && (
                     <div className="flex items-start gap-2 rounded-2xl border border-sky-200 bg-sky-50/80 p-3.5 text-sm font-bold text-sky-950 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-100">
                       <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
-                      <span>{activeCard.arabicNote}</span>
+                      <RichMathText text={activeCard.arabicNote} />
                     </div>
                   )}
                   {activeCard.example && (
                     <div className="rounded-xl bg-white/80 px-3.5 py-2.5 text-xs font-semibold text-slate-600 dark:bg-slate-800/70 dark:text-slate-300">
                       <span className="font-extrabold text-slate-900 dark:text-white">مثال: </span>
-                      <span dir="auto">{activeCard.example}</span>
+                      <span dir="auto">
+                        <RichMathText text={activeCard.example} />
+                      </span>
                     </div>
                   )}
                 </div>
@@ -814,37 +817,28 @@ export const ChapterSummaryPage: React.FC = () => {
         ) : null
       )}
 
-      {/* Bottom Chapter Exam CTA */}
-      {chapterExams.length > 0 && (
-        <div className="app-card flex flex-col items-start justify-between gap-4 rounded-3xl border-2 border-[#0080FF]/30 bg-gradient-to-l from-blue-50/90 to-white p-6 sm:flex-row sm:items-center dark:border-sky-500/30 dark:from-sky-950/35 dark:to-slate-900/90">
-          <div>
-            <p className="text-xs font-extrabold text-[#0080FF] dark:text-sky-400">
-              الخطوة التالية بعد مذاكرة الملخص
-            </p>
-            <h2 className="mt-1 font-heading text-xl font-black text-slate-900 dark:text-white">
-              اختبر حفظك في امتحان «{chapterExams[0].title}»
-            </h2>
-            <p className="mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-              {chapterExams.length > 1
-                ? `يوجد ${chapterExams.length} امتحانات داخل هذا الشابتر جاهزة للتدريب.`
-                : 'ابدأ الحل الآن مع الحفظ التلقائي والتصحيح الفوري.'}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2.5">
-            {chapterExams.slice(0, 2).map((exam) => (
-              <button
-                key={exam.id}
-                type="button"
-                onClick={() => navigate(`/exam/${exam.id}`)}
-                className="touch-target inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-[#0080FF] px-6 py-3 font-heading text-sm font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-[#0861C5]"
-              >
-                <span>ابدأ {chapterExams.length > 1 ? exam.title : 'امتحان الشابتر الآن'}</span>
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-            ))}
-          </div>
+      {/* Bottom Exam CTA */}
+      <div className="app-card flex flex-col items-start justify-between gap-4 rounded-3xl border-2 border-[#0080FF]/30 bg-gradient-to-l from-blue-50/90 to-white p-6 sm:flex-row sm:items-center dark:border-sky-500/30 dark:from-sky-950/35 dark:to-slate-900/90">
+        <div>
+          <p className="text-xs font-extrabold text-[#0080FF] dark:text-sky-400">
+            الخطوة التالية بعد مذاكرة الملخص
+          </p>
+          <h2 className="mt-1 font-heading text-xl font-black text-slate-900 dark:text-white">
+            اختبر حفظك في «{exam.title}»
+          </h2>
+          <p className="mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+            ابدأ الحل الآن مع الحفظ التلقائي والتصحيح الفوري.
+          </p>
         </div>
-      )}
+        <button
+          type="button"
+          onClick={() => navigate(`/exam/${exam.id}`)}
+          className="touch-target inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-[#0080FF] px-6 py-3 font-heading text-sm font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-[#0861C5]"
+        >
+          <span>ابدأ الاختبار الآن</span>
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+      </div>
     </div>
   );
 };

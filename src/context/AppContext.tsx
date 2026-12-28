@@ -159,7 +159,7 @@ interface AppContextValue extends AttemptEngine, AdminCatalogActions {
   saveStudyGuide: (
     guide: ChapterStudyGuide
   ) => Promise<{ ok: true; guide: ChapterStudyGuide } | { ok: false; error: string }>;
-  deleteStudyGuide: (folderId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  deleteStudyGuide: (examId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   updateExam: (examId: string, patch: Partial<Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>>) => void;
   deleteExam: (examId: string) => void;
   reorderExamUnitTag: (examId: string, unitTag: string, direction: 'up' | 'down') => void;
@@ -1053,13 +1053,81 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateFolder = useCallback(
     (folderId: string, patch: Partial<Omit<Folder, 'id'>>) => {
       if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
-      commitState((prev) => ({
-        ...prev,
-        folders: prev.folders.map((f) => (f.id === folderId ? { ...f, ...patch } : f)),
-        auditLogs: appendAudit(prev, 'FOLDER_UPDATED', 'folder', folderId, `تحديث بيانات المجلد`),
-      }));
+
+      // When toggling allowGuest on a folder, cascade it by default to all descendant
+      // subfolders, resources, exams, and exam study guides inside that subtree.
+      // Admins can still lock/unlock any specific child folder or exam individually afterwards.
+      const isCascadingGuest = patch.allowGuest !== undefined;
+      let subtreeFolderIds: string[] = [folderId];
+      let subtreeExamIds: string[] = [];
+
+      commitState((prev) => {
+        if (!isCascadingGuest) {
+          return {
+            ...prev,
+            folders: prev.folders.map((f) => (f.id === folderId ? { ...f, ...patch } : f)),
+            auditLogs: appendAudit(prev, 'FOLDER_UPDATED', 'folder', folderId, `تحديث بيانات المجلد`),
+          };
+        }
+
+        const allowGuest = Boolean(patch.allowGuest);
+        const subtreeSet = new Set<string>([folderId]);
+        let added = true;
+        while (added) {
+          added = false;
+          for (const f of prev.folders) {
+            if (f.parentId && subtreeSet.has(f.parentId) && !subtreeSet.has(f.id)) {
+              subtreeSet.add(f.id);
+              added = true;
+            }
+          }
+        }
+        subtreeFolderIds = Array.from(subtreeSet);
+        const examSet = new Set<string>(
+          prev.exams.filter((e) => subtreeSet.has(e.folderId)).map((e) => e.id)
+        );
+        subtreeExamIds = Array.from(examSet);
+
+        return {
+          ...prev,
+          folders: prev.folders.map((f) => {
+            if (f.id === folderId) return { ...f, ...patch, allowGuest };
+            if (subtreeSet.has(f.id)) return { ...f, allowGuest };
+            return f;
+          }),
+          resources: prev.resources.map((r) =>
+            subtreeSet.has(r.folderId) ? { ...r, allowGuest } : r
+          ),
+          exams: prev.exams.map((e) =>
+            examSet.has(e.id) ? { ...e, allowGuest } : e
+          ),
+          studyGuides: prev.studyGuides.map((g) =>
+            examSet.has(g.examId) ? { ...g, allowGuest } : g
+          ),
+          auditLogs: appendAudit(
+            prev,
+            'FOLDER_UPDATED',
+            'folder',
+            folderId,
+            allowGuest
+              ? `إتاحة المجلد وكل ما بداخله للزوار (${subtreeFolderIds.length} مجلد، ${subtreeExamIds.length} اختبار)`
+              : `قفل المجلد وكل ما بداخله عن الزوار`
+          ),
+        };
+      });
+
       if (isSupabaseConfigured) {
-        void examService.updateFolderRemote(folderId, patch);
+        const { allowGuest: _guest, ...otherPatch } = patch;
+        if (Object.keys(otherPatch).length > 0) {
+          void examService.updateFolderRemote(folderId, otherPatch);
+        }
+        if (isCascadingGuest) {
+          void examService.setFolderTreeGuestAccessRemote(
+            subtreeFolderIds,
+            subtreeExamIds,
+            Boolean(patch.allowGuest)
+          );
+        }
       }
     },
     [commitState]
@@ -1969,9 +2037,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await studyGuideService.upsertStudyGuideRemote(guide, actor.userId);
       if (!res.ok) return res;
       commitState((prev) => {
-        const exists = prev.studyGuides.some((g) => g.folderId === res.guide.folderId);
+        const exists = prev.studyGuides.some((g) => g.examId === res.guide.examId);
         const nextGuides = exists
-          ? prev.studyGuides.map((g) => (g.folderId === res.guide.folderId ? res.guide : g))
+          ? prev.studyGuides.map((g) => (g.examId === res.guide.examId ? res.guide : g))
           : [...prev.studyGuides, res.guide];
         return {
           ...prev,
@@ -1979,9 +2047,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLogs: appendAudit(
             prev,
             'STUDY_GUIDE_SAVED',
-            'folder',
-            res.guide.folderId,
-            `حفظ ملخص الشابتر «${res.guide.title}» (${res.guide.definitions.length} تعريف)`
+            'exam',
+            res.guide.examId,
+            `حفظ ملخص الامتحان «${res.guide.title}» (${res.guide.definitions.length} تعريف)`
           ),
         };
       });
@@ -1991,22 +2059,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const deleteStudyGuide = useCallback(
-    async (folderId: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+    async (examId: string): Promise<{ ok: true } | { ok: false; error: string }> => {
       const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
       if (!actor || actor.role !== 'admin') {
-        return { ok: false, error: 'صلاحية الأدمن مطلوبة لحذف ملخص الشابتر.' };
+        return { ok: false, error: 'صلاحية الأدمن مطلوبة لحذف ملخص الامتحان.' };
       }
-      const res = await studyGuideService.deleteStudyGuideRemote(folderId);
+      const res = await studyGuideService.deleteStudyGuideRemote(examId);
       if (!res.ok) return res;
       commitState((prev) => ({
         ...prev,
-        studyGuides: prev.studyGuides.filter((g) => g.folderId !== folderId),
+        studyGuides: prev.studyGuides.filter((g) => g.examId !== examId),
         auditLogs: appendAudit(
           prev,
           'STUDY_GUIDE_DELETED',
-          'folder',
-          folderId,
-          'حذف ملخص الشابتر والتعريفات'
+          'exam',
+          examId,
+          'حذف ملخص وتعريفات الامتحان'
         ),
       }));
       return res;

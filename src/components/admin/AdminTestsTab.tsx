@@ -6,11 +6,14 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  BookMarked,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Code2,
+  Copy,
   Download,
   Edit3,
   FileText,
@@ -32,6 +35,7 @@ import {
   Search,
   ShieldAlert,
   Shuffle,
+  Sigma,
   Sparkles,
   Tag,
   Trash2,
@@ -40,7 +44,9 @@ import {
   X,
 } from 'lucide-react';
 import { useAdminSave } from './useAdminSave';
+import { AdminStudyGuideModal } from './AdminStudyGuideModal';
 import { FolderCoverImage } from '../FolderCoverImage';
+import { MathBlock } from '../MathBlock';
 import { ProtectedImage } from '../ProtectedImage';
 import { useApp } from '../../context/AppContext';
 import { ACADEMIC_YEARS } from '../../data/academicYears';
@@ -49,6 +55,7 @@ import { fileService } from '../../services/fileService';
 import { isAllowedImageUpload } from '../../lib/grading';
 import {
   parseQuestionImport,
+  QUESTIONS_EXTERNAL_LLM_PROMPT,
   type ImportedQuestionCandidate,
   type ImportParseResult,
 } from '../../lib/questionImporter';
@@ -102,16 +109,19 @@ function matchesQuestionTypeFilter(
 
 interface AdminTestsTabProps {
   initialExamId?: string | null;
+  initialEditSummaryExamId?: string | null;
   onClearInitialExam?: () => void;
 }
 
 export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   initialExamId = null,
+  initialEditSummaryExamId = null,
   onClearInitialExam,
 }) => {
   const {
     exams,
     folders,
+    studyGuides,
     announcement,
     setAnnouncement,
     getQuestionsForExam,
@@ -120,6 +130,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     updateExam,
     updateFolder,
     deleteExam,
+    saveStudyGuide,
+    deleteStudyGuide,
     addQuestionWithKey,
     updateQuestionWithKey,
     archiveQuestion,
@@ -134,18 +146,30 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
   // Sub-view: null = Test Cards Grid, examId = Manage Questions View
   const [managingExamId, setManagingExamId] = useState<string | null>(initialExamId);
+  const [studyGuideExamId, setStudyGuideExamId] = useState<string | null>(
+    initialEditSummaryExamId
+  );
+  const studyGuidesByExamId = useMemo(
+    () => new Map(studyGuides.map((g) => [g.examId, g])),
+    [studyGuides]
+  );
   const [openMenuExamId, setOpenMenuExamId] = useState<string | null>(null);
   const [yearFilter, setYearFilter] = useState<number>(0); // 0 = all years
   const [folderFilter, setFolderFilter] = useState<string>('ALL');
   const [examSearch, setExamSearch] = useState('');
 
-  // Open a specific exam directly when navigated from inside a folder
+  // Open a specific exam or its study guide directly when navigated via deep link
   useEffect(() => {
     if (initialExamId) {
       setManagingExamId(initialExamId);
+    }
+    if (initialEditSummaryExamId) {
+      setStudyGuideExamId(initialEditSummaryExamId);
+    }
+    if (initialExamId || initialEditSummaryExamId) {
       onClearInitialExam?.();
     }
-  }, [initialExamId, onClearInitialExam]);
+  }, [initialExamId, initialEditSummaryExamId, onClearInitialExam]);
 
   const getFolderPathLabel = (folderId: string): string => {
     const chain: string[] = [];
@@ -174,6 +198,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [exCover, setExCover] = useState('');
   const [exCoverError, setExCoverError] = useState<string | null>(null);
   const [exFolderId, setExFolderId] = useState(folders[0]?.id ?? '');
+  const [exShowAllSubfolders, setExShowAllSubfolders] = useState(false);
 
   const handleExamCoverUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -259,11 +284,17 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [extractIncludeReview, setExtractIncludeReview] = useState(true);
   const [extractParsing, setExtractParsing] = useState(false);
   const [extractMsg, setExtractMsg] = useState<string | null>(null);
+  const [questionsPromptCopied, setQuestionsPromptCopied] = useState(false);
 
   // Add / Edit Single Question Form
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [qType, setQType] = useState<QuestionType>('single_choice');
   const [qPrompt, setQPrompt] = useState('');
+  const [qHasCode, setQHasCode] = useState(false);
+  const [qCodeSnippet, setQCodeSnippet] = useState('');
+  const [qCodeLanguage, setQCodeLanguage] = useState('python');
+  const [qHasMath, setQHasMath] = useState(false);
+  const [qMathLatex, setQMathLatex] = useState('');
   const [qUnitTag, setQUnitTag] = useState('الوحدة الأولى');
   const [qPoints, setQPoints] = useState(1);
   const [qImageUrl, setQImageUrl] = useState('');
@@ -325,16 +356,19 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [exFolderError, setExFolderError] = useState<string | null>(null);
 
   const openCreateModal = () => {
+    const primaryFolders = folders.filter((f) => !f.parentId || f.isExamFolder);
+    const defaultFolder = primaryFolders[0] ?? folders[0];
     setEditingExamId(null);
     setExTitle('');
     setExDesc('');
     setExCover('');
-    setExFolderId(folders[0]?.id ?? '');
+    setExFolderId(defaultFolder?.id ?? '');
+    setExShowAllSubfolders(false);
     setExFolderError(null);
     setExDuration(0);
     setExMaxAttempts(0);
     setExPublished(true);
-    setExAllowGuest(false);
+    setExAllowGuest(Boolean(defaultFolder?.allowGuest));
     setExExternalUrl('');
     setExExternalBtnText('');
     setExShuffle(false);
@@ -345,11 +379,13 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   };
 
   const openEditModal = (exam: Exam) => {
+    const currFolder = folders.find((f) => f.id === exam.folderId);
     setEditingExamId(exam.id);
     setExTitle(exam.title);
     setExDesc(exam.description);
     setExCover(exam.coverImageUrl ?? '');
     setExFolderId(exam.folderId);
+    setExShowAllSubfolders(Boolean(currFolder && currFolder.parentId && !currFolder.isExamFolder));
     setExFolderError(null);
     setExDuration(exam.durationMinutes ?? 0);
     setExMaxAttempts(exam.maxAttempts);
@@ -480,6 +516,11 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setEditingQuestionId(null);
     setQType('single_choice');
     setQPrompt('');
+    setQHasCode(false);
+    setQCodeSnippet('');
+    setQCodeLanguage('python');
+    setQHasMath(false);
+    setQMathLatex('');
     setQUnitTag(qUnitFilter !== 'ALL' ? qUnitFilter : (allUnitTags[0] ?? 'الوحدة الأولى'));
     setQPoints(1);
     setQImageUrl('');
@@ -512,6 +553,11 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setEditingQuestionId(q.id);
     setQType(q.questionType);
     setQPrompt(q.prompt);
+    setQHasCode(Boolean(q.codeSnippet?.trim()));
+    setQCodeSnippet(q.codeSnippet ?? '');
+    setQCodeLanguage(q.codeLanguage || 'python');
+    setQHasMath(Boolean(q.mathLatex?.trim()));
+    setQMathLatex(q.mathLatex ?? '');
     setQUnitTag(q.unitTag?.trim() || 'عام');
     setQPoints(Number.isFinite(q.rawPoints) && q.rawPoints > 0 ? q.rawPoints : 1);
     setQImageUrl(q.imageUrl ?? '');
@@ -663,6 +709,9 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     const questionPatch: Omit<StudentQuestion, 'id' | 'examId' | 'sortOrder'> = {
       questionType: qType,
       prompt: qPrompt.trim(),
+      codeSnippet: qHasCode && qCodeSnippet.trim() ? qCodeSnippet.trim() : undefined,
+      codeLanguage: qHasCode && qCodeSnippet.trim() ? qCodeLanguage : undefined,
+      mathLatex: qHasMath && qMathLatex.trim() ? qMathLatex.trim() : undefined,
       imageUrl: qImageUrl.trim() || undefined,
       rawPoints: safePoints,
       unitTag: qUnitTag.trim() || 'عام',
@@ -1295,31 +1344,74 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
                       المجلد (المادة) *
                     </label>
-                    <select
-                      required
-                      value={exFolderId}
-                      onChange={(e) => {
-                        setExFolderId(e.target.value);
-                        setExFolderError(null);
-                      }}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                    >
-                      {folders.length === 0 ? (
-                        <option value="">لا توجد مجلدات — أنشئ مجلداً أولاً</option>
-                      ) : (
-                        folders.map((f) => {
-                          const yrShort =
-                            ACADEMIC_YEARS.find((y) => y.id === f.academicYearId)?.shortLabel ?? '';
-                          return (
-                            <option key={f.id} value={f.id}>
-                              {yrShort ? `${yrShort} — ` : ''}
-                              {getFolderPathLabel(f.id)}
-                              {f.code.trim() ? ` (${f.code})` : ''}
-                            </option>
+                    {(() => {
+                      const pickerFolders = exShowAllSubfolders
+                        ? folders
+                        : folders.filter(
+                            (f) => !f.parentId || f.isExamFolder || f.id === exFolderId
                           );
-                        })
-                      )}
-                    </select>
+                      const groupedPicker = ACADEMIC_YEARS.map((y) => ({
+                        year: y,
+                        items: pickerFolders
+                          .filter((f) => f.academicYearId === y.id)
+                          .sort((a, b) => {
+                            const aRank = a.isExamFolder ? 0 : !a.parentId ? 1 : 2;
+                            const bRank = b.isExamFolder ? 0 : !b.parentId ? 1 : 2;
+                            if (aRank !== bRank) return aRank - bRank;
+                            return getFolderPathLabel(a.id).localeCompare(getFolderPathLabel(b.id));
+                          }),
+                      })).filter((g) => g.items.length > 0);
+                      const hiddenCount = Math.max(0, folders.length - pickerFolders.length);
+
+                      return (
+                        <div className="space-y-1.5">
+                          <select
+                            required
+                            value={exFolderId}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              setExFolderId(nextId);
+                              setExFolderError(null);
+                              if (!editingExamId) {
+                                const picked = folders.find((fl) => fl.id === nextId);
+                                if (picked) setExAllowGuest(Boolean(picked.allowGuest));
+                              }
+                            }}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                          >
+                            {folders.length === 0 ? (
+                              <option value="">لا توجد مجلدات — أنشئ مجلداً أولاً</option>
+                            ) : (
+                              groupedPicker.map(({ year, items }) => (
+                                <optgroup key={year.id} label={year.nameAr}>
+                                  {items.map((f) => (
+                                    <option key={f.id} value={f.id}>
+                                      {f.isExamFolder ? '★ ' : ''}
+                                      {getFolderPathLabel(f.id)}
+                                      {f.code.trim() ? ` (${f.code})` : ''}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              ))
+                            )}
+                          </select>
+                          {folders.length > 0 && (
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200">
+                              <input
+                                type="checkbox"
+                                checked={exShowAllSubfolders}
+                                onChange={(e) => setExShowAllSubfolders(e.target.checked)}
+                                className="h-3.5 w-3.5 rounded accent-[#0080FF]"
+                              />
+                              <span>
+                                إظهار كل المجلدات الفرعية (المحاضرات والسكاشن
+                                {hiddenCount > 0 ? ` — ${hiddenCount} مخفي` : ''})
+                              </span>
+                            </label>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {(folders.length === 0 || exFolderError) && (
                       <p className="mt-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
                         {exFolderError ?? 'يجب إنشاء مجلد (مادة) واحد على الأقل من تبويب «المجلدات والمواد» قبل إنشاء الامتحان.'}
@@ -1533,6 +1625,21 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
         )
       : null;
 
+  const studyGuideModalNode = (() => {
+    if (!studyGuideExamId) return null;
+    const targetExam = exams.find((e) => e.id === studyGuideExamId);
+    if (!targetExam) return null;
+    return (
+      <AdminStudyGuideModal
+        exam={targetExam}
+        existingGuide={studyGuidesByExamId.get(targetExam.id) ?? null}
+        onClose={() => setStudyGuideExamId(null)}
+        onSave={saveStudyGuide}
+        onDelete={deleteStudyGuide}
+      />
+    );
+  })();
+
   if (managingExam) {
     const selectedSet = new Set(selectedQIds);
     const selectedQuestions = examQuestions.filter((q) => selectedSet.has(q.id));
@@ -1635,6 +1742,23 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setStudyGuideExamId(managingExam.id)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
+                studyGuidesByExamId.has(managingExam.id)
+                  ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/50 dark:bg-indigo-950/50 dark:text-indigo-200'
+                  : 'border-indigo-200 bg-white text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-500/40 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <BookMarked className="h-3.5 w-3.5" />
+              <span>
+                {studyGuidesByExamId.has(managingExam.id)
+                  ? `ملخص الامتحان (${studyGuidesByExamId.get(managingExam.id)?.definitions.length ?? 0} تعريف)`
+                  : 'إضافة ملخص وتعريفات'}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => openEditModal(managingExam)}
@@ -2635,8 +2759,126 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                       rows={2}
                       value={qPrompt}
                       onChange={(e) => setQPrompt(e.target.value)}
+                      placeholder="اكتب نص السؤال (يمكنك وضع رموز رياضية وسط الكلام بين $...$ مثل $O(n \log n)$)"
                       className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-900"
                     />
+                  </div>
+
+                  {/* Content Type Toggles: Code Block & Math Equation */}
+                  <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-[#0E172A]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
+                        إضافات محتوى السؤال (كود برمجي / معادلة رياضية):
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setQHasCode((v) => !v)}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
+                            qHasCode
+                              ? 'border-sky-500 bg-[#0080FF] text-white shadow-2xs'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                          }`}
+                        >
+                          <Code2 className="h-3.5 w-3.5" />
+                          <span>{qHasCode ? 'يحتوي كود برمجي ✓' : '+ إضافة كود برمجي'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQHasMath((v) => !v)}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
+                            qHasMath
+                              ? 'border-indigo-500 bg-indigo-600 text-white shadow-2xs'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                          }`}
+                        >
+                          <Sigma className="h-3.5 w-3.5" />
+                          <span>{qHasMath ? 'يحتوي معادلة رياضية ✓' : '+ إضافة معادلة رياضية'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {qHasCode && (
+                      <div className="space-y-2 border-t border-slate-200/70 pt-3 dark:border-slate-800">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
+                            الكود البرمجي (LTR)
+                          </label>
+                          <select
+                            value={qCodeLanguage}
+                            onChange={(e) => setQCodeLanguage(e.target.value)}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono text-[11px] font-bold dark:border-slate-700 dark:bg-slate-900"
+                          >
+                            <option value="python">Python</option>
+                            <option value="cpp">C++</option>
+                            <option value="java">Java</option>
+                            <option value="javascript">JavaScript</option>
+                            <option value="typescript">TypeScript</option>
+                            <option value="csharp">C#</option>
+                            <option value="sql">SQL</option>
+                            <option value="html">HTML / CSS</option>
+                            <option value="pseudocode">Pseudo-code</option>
+                          </select>
+                        </div>
+                        <textarea
+                          dir="ltr"
+                          rows={4}
+                          value={qCodeSnippet}
+                          onChange={(e) => setQCodeSnippet(e.target.value)}
+                          placeholder="for (int i = 0; i < n; i++) { ... }"
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 p-3 font-mono text-xs text-slate-100 outline-none focus:border-sky-400"
+                        />
+                      </div>
+                    )}
+
+                    {qHasMath && (
+                      <div className="space-y-2 border-t border-slate-200/70 pt-3 dark:border-slate-800">
+                        <label className="block text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
+                          المعادلة الرياضية بصيغة LaTeX (بدون علامات $)
+                        </label>
+                        <input
+                          dir="ltr"
+                          type="text"
+                          value={qMathLatex}
+                          onChange={(e) => setQMathLatex(e.target.value)}
+                          placeholder="\frac{-b \pm \sqrt{b^2 - 4ac}}{2a}"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        <div className="flex flex-wrap gap-1">
+                          {[
+                            { label: 'كسر', tex: '\\frac{a}{b}' },
+                            { label: 'أس', tex: 'x^{2}' },
+                            { label: 'جذر', tex: '\\sqrt{x}' },
+                            { label: 'مجموع ∑', tex: '\\sum_{i=1}^{n}' },
+                            { label: 'تكامل ∫', tex: '\\int_{a}^{b}' },
+                            { label: '≤', tex: '\\le' },
+                            { label: '≥', tex: '\\ge' },
+                            { label: '≠', tex: '\\neq' },
+                            { label: '∞', tex: '\\infty' },
+                            { label: 'Big-O', tex: 'O(n \\log n)' },
+                          ].map((sym) => (
+                            <button
+                              key={sym.label}
+                              type="button"
+                              onClick={() =>
+                                setQMathLatex((prev) => (prev ? `${prev} ${sym.tex}` : sym.tex))
+                              }
+                              className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-extrabold text-slate-700 hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            >
+                              {sym.label}
+                            </button>
+                          ))}
+                        </div>
+                        {qMathLatex.trim() && (
+                          <div className="rounded-xl border border-indigo-200/80 bg-white px-3 py-1 dark:border-indigo-500/30 dark:bg-slate-900">
+                            <div className="pt-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-300">
+                              معاينة فورية:
+                            </div>
+                            <MathBlock latex={qMathLatex.trim()} />
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Optional Question Image Upload (Works for Essay & All Question Types) */}
@@ -3128,16 +3370,43 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                   <div data-scroll-lock-allow className="modal-scroll tickets-scroll min-w-0 p-5 sm:p-6">
                     <fieldset disabled={save.pending} className="m-0 min-w-0 space-y-4 border-0 p-0">
                     {/* Live AI Extractor & Lenient Importer Info */}
-                    <div className="flex items-start gap-2.5 rounded-2xl border border-blue-200/75 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700 dark:border-sky-500/25 dark:bg-sky-950/30 dark:text-slate-200">
-                      <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
-                      <span>
-                        <strong>استخراج ذكي بالـ AI + معاينة وتعديل كامل:</strong> ارفع ملف{' '}
-                        <code className="font-mono">.pdf</code> أو صورة{' '}
-                        <code className="font-mono">PNG / JPG</code> أو الصق نصاً أو{' '}
-                        <code className="font-mono">JSON</code>؛ زر <strong>استخراج ذكي بالـ AI</strong>{' '}
-                        بيضيف تلقائياً «شرح التصحيح» بالعربي مع المصطلحات الإنجليزي للأسئلة اللي مفيهاش
-                        شرح (بدون تخمين)، وتقدر تعاين وتعدّل أي سؤال وتتحكم في المكرر قبل الاعتماد.
-                      </span>
+                    <div className="flex flex-wrap items-start justify-between gap-2.5 rounded-2xl border border-blue-200/75 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700 dark:border-sky-500/25 dark:bg-sky-950/30 dark:text-slate-200">
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
+                        <span>
+                          <strong>استخراج ذكي بالـ AI + معاينة وتعديل كامل:</strong> ارفع ملف{' '}
+                          <code className="font-mono">.pdf</code> أو صورة{' '}
+                          <code className="font-mono">PNG / JPG</code> أو الصق نصاً أو{' '}
+                          <code className="font-mono">JSON</code>؛ زر <strong>استخراج ذكي بالـ AI</strong>{' '}
+                          بيضيف تلقائياً «شرح التصحيح» بالعربي مع المصطلحات الإنجليزي للأسئلة اللي مفيهاش
+                          شرح (بدون تخمين)، وتقدر تعاين وتعدّل أي سؤال وتتحكم في المكرر قبل الاعتماد.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(QUESTIONS_EXTERNAL_LLM_PROMPT);
+                            setQuestionsPromptCopied(true);
+                            setTimeout(() => setQuestionsPromptCopied(false), 2500);
+                          } catch {
+                            setExtractMsg('تعذر النسخ التلقائي للحافظة.');
+                          }
+                        }}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#0080FF] shadow-2xs transition hover:bg-[#0080FF] hover:text-white dark:border-sky-500/40 dark:bg-slate-900 dark:text-sky-300 dark:hover:bg-sky-500 dark:hover:text-white"
+                      >
+                        {questionsPromptCopied ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                            <span>تم نسخ البرومبت ✓</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            <span>نسخ برومبت JSON لأي AI</span>
+                          </>
+                        )}
+                      </button>
                     </div>
 
                     {/* Unit Tag + Direct File Upload */}
@@ -3955,6 +4224,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
             );
           })()}
         {examModalNode}
+        {studyGuideModalNode}
       </div>
     );
   }
@@ -4183,14 +4453,32 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setManagingExamId(exam.id)}
-                className="touch-target mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 py-2.5 text-xs font-extrabold text-slate-800 transition hover:border-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:hover:border-[#0080FF] dark:hover:bg-[#0080FF]"
-              >
-                <ListChecks className="h-4 w-4" />
-                إدارة الأسئلة
-              </button>
+              <div className="mt-5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setManagingExamId(exam.id)}
+                  className="touch-target flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 py-2.5 text-xs font-extrabold text-slate-800 transition hover:border-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:hover:border-[#0080FF] dark:hover:bg-[#0080FF]"
+                >
+                  <ListChecks className="h-4 w-4" />
+                  إدارة الأسئلة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStudyGuideExamId(exam.id)}
+                  className={`touch-target inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-extrabold transition ${
+                    studyGuidesByExamId.has(exam.id)
+                      ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white dark:border-indigo-500/50 dark:bg-indigo-950/50 dark:text-indigo-200'
+                      : 'border-slate-200 bg-white text-indigo-700 hover:border-indigo-400 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <BookMarked className="h-3.5 w-3.5" />
+                  <span>
+                    {studyGuidesByExamId.has(exam.id)
+                      ? `الملخص (${studyGuidesByExamId.get(exam.id)?.definitions.length ?? 0})`
+                      : 'ملخص وتعريفات'}
+                  </span>
+                </button>
+              </div>
             </div>
           );
         };
@@ -4320,6 +4608,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
       {/* Create / Edit Test Modal (Portaled with Direct Cover Upload) */}
       {examModalNode}
+      {studyGuideModalNode}
 
       {/* Platform Announcement / Alert Publisher Modal */}
       {announcementOpen && (

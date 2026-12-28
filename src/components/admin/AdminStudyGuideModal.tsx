@@ -26,19 +26,19 @@ import {
 } from '../../services/studyGuideService';
 import type {
   ChapterStudyGuide,
-  Folder,
+  Exam,
   StudyDefinitionItem,
   StudyKeyPoint,
 } from '../../types/domain';
 
 interface AdminStudyGuideModalProps {
-  folder: Folder;
+  exam: Exam;
   existingGuide: ChapterStudyGuide | null;
   onClose: () => void;
   onSave: (
     guide: ChapterStudyGuide
   ) => Promise<{ ok: true; guide: ChapterStudyGuide } | { ok: false; error: string }>;
-  onDelete: (folderId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  onDelete: (examId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
 function makeItemId(prefix: string): string {
@@ -49,13 +49,13 @@ function makeItemId(prefix: string): string {
 }
 
 export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
-  folder,
+  exam,
   existingGuide,
   onClose,
   onSave,
   onDelete,
 }) => {
-  const [title, setTitle] = useState(existingGuide?.title ?? `ملخص ${folder.title}`);
+  const [title, setTitle] = useState(existingGuide?.title ?? `ملخص وتعريفات: ${exam.title}`);
   const [subtitle, setSubtitle] = useState(existingGuide?.subtitle ?? '');
   const [overview, setOverview] = useState(existingGuide?.overview ?? '');
   const [definitions, setDefinitions] = useState<StudyDefinitionItem[]>(
@@ -66,7 +66,7 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
   );
   const [isPublished, setIsPublished] = useState(existingGuide?.isPublished ?? true);
   const [allowGuest, setAllowGuest] = useState(
-    existingGuide?.allowGuest ?? Boolean(folder.allowGuest)
+    existingGuide?.allowGuest ?? Boolean(exam.allowGuest)
   );
 
   // Assistant Panels
@@ -149,7 +149,7 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
     const res = await studyGuideService.extractStudyGuideWithAi({
       file: aiFile,
       text: aiText,
-      chapterTitle: folder.title,
+      chapterTitle: exam.title,
     });
     setAiLoading(false);
 
@@ -243,7 +243,7 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
       tag: item.tag,
       mode,
       instruction: mode === 'custom' ? refineCustomInstruction.trim() : undefined,
-      chapterTitle: folder.title,
+      chapterTitle: exam.title,
     });
     setRefiningId(null);
 
@@ -321,8 +321,8 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
 
     setSaving(true);
     const result = await onSave({
-      folderId: folder.id,
-      title: title.trim() || `ملخص ${folder.title}`,
+      examId: exam.id,
+      title: title.trim() || `ملخص وتعريفات: ${exam.title}`,
       subtitle: subtitle.trim(),
       overview: overview.trim(),
       definitions: cleanedDefs,
@@ -343,12 +343,12 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
 
   const handleDelete = async () => {
     if (!existingGuide) return;
-    if (!window.confirm(`هل أنت متأكد من حذف ملخص الشابتر «${folder.title}» بالكامل؟`)) {
+    if (!window.confirm(`هل أنت متأكد من حذف ملخص الامتحان «${exam.title}» بالكامل؟`)) {
       return;
     }
     setDeleting(true);
     setError(null);
-    const res = await onDelete(folder.id);
+    const res = await onDelete(exam.id);
     setDeleting(false);
     if (!res.ok) {
       setError(res.error);
@@ -371,7 +371,7 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="truncate font-heading text-base font-black text-slate-900 sm:text-lg dark:text-white">
-                ملخص الشابتر والتعريفات — {folder.title}
+                ملخص وتعريفات الامتحان — {exam.title}
               </h3>
               <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 صفحة داخلية خفيفة بدون PDF (صفر مساحة R2) مع Flashcards ووضع تسميع وتعديل بالـ AI
@@ -382,7 +382,7 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
           <div className="flex items-center gap-2">
             {existingGuide && (
               <Link
-                to={`/subjects/${folder.id}/summary`}
+                to={`/exam/${exam.id}/summary`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-extrabold text-[#0080FF] transition hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400 dark:hover:bg-slate-800"
@@ -642,7 +642,7 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder={`ملخص ${folder.title}`}
+                placeholder={`ملخص وتعريفات: ${exam.title}`}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold outline-none focus:border-[#0080FF] dark:border-slate-700 dark:bg-slate-900"
               />
             </div>

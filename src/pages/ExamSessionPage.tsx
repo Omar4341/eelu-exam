@@ -26,7 +26,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AcademicBackdrop } from '../components/AcademicBackdrop';
-import { MathBlock } from '../components/MathBlock';
+import { MathBlock, RichMathText } from '../components/MathBlock';
 import { ProtectedImage } from '../components/ProtectedImage';
 import { useApp } from '../context/AppContext';
 import { defaultEmptyPayload } from '../lib/grading';
@@ -544,7 +544,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
           {/* Soft Tinted Inner Prompt Box + "ترجمة السؤال" Button */}
           <div className="mt-6 rounded-2xl bg-slate-50/90 p-5 sm:p-6 dark:bg-slate-800/50">
             <h2 className="font-heading text-lg font-extrabold leading-relaxed text-slate-900 sm:text-xl dark:text-white">
-              {translatedPrompts[currentQuestion.id] ?? currentQuestion.prompt}
+              <RichMathText text={translatedPrompts[currentQuestion.id] ?? currentQuestion.prompt} />
             </h2>
 
             <button
@@ -573,7 +573,15 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             {currentQuestion.mathLatex && <MathBlock latex={currentQuestion.mathLatex} />}
 
             {currentQuestion.codeSnippet && (
-              <pre className="code-block mt-4 overflow-x-auto rounded-2xl bg-slate-900 p-4 text-xs leading-relaxed text-slate-100 sm:text-sm">
+              <pre
+                dir="ltr"
+                className="code-block mt-4 overflow-x-auto rounded-2xl bg-slate-900 p-4 text-left font-mono text-xs leading-relaxed text-slate-100 sm:text-sm"
+              >
+                {currentQuestion.codeLanguage && (
+                  <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                    {currentQuestion.codeLanguage}
+                  </div>
+                )}
                 <code>{currentQuestion.codeSnippet}</code>
               </pre>
             )}
@@ -625,7 +633,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                         >
                           {OPTION_LETTERS[idx] ?? idx + 1}
                         </span>
-                        <span>{opt.text}</span>
+                        <RichMathText text={opt.text} />
                       </div>
                       {isCorrectOpt && <Check className="h-5 w-5 shrink-0 text-emerald-600" />}
                       {isWrongSelected && <X className="h-5 w-5 shrink-0 text-rose-500" />}
@@ -678,7 +686,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                         >
                           {checked ? '✓' : OPTION_LETTERS[idx] ?? idx + 1}
                         </span>
-                        <span>{opt.text}</span>
+                        <RichMathText text={opt.text} />
                       </div>
                       {isCorrectOpt && <Check className="h-5 w-5 shrink-0 text-emerald-600" />}
                     </button>
@@ -1189,9 +1197,11 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                         )}
                       </div>
                       <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
-                        <p dir="auto">
-                          {translatedExplanations[currentQuestion.id] ?? activeExplanation}
-                        </p>
+                        <div dir="auto" className="whitespace-pre-line">
+                          <RichMathText
+                            text={translatedExplanations[currentQuestion.id] ?? activeExplanation}
+                          />
+                        </div>
                         <button
                           type="button"
                           onClick={() =>

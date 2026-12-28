@@ -42,6 +42,7 @@ function mapFolder(row: Record<string, unknown>): Folder {
     coverImageUrl: typeof row.cover_image_url === 'string' ? row.cover_image_url : undefined,
     coverFit: (row.cover_fit as Folder['coverFit']) ?? 'auto',
     allowGuest: Boolean(row.allow_guest),
+    isExamFolder: Boolean(row.is_exam_folder),
     isArchived: Boolean(row.is_archived),
   };
 }
@@ -192,7 +193,7 @@ export const examService = {
     ] = await Promise.all([
       client.from('folders').select('*').order('sort_order', { ascending: true }),
       client.from('folder_resources').select('*').order('sort_order', { ascending: true }),
-      client.from('folder_study_guides').select('*'),
+      client.from('exam_study_guides').select('*'),
       client.from('exams').select('*').order('created_at', { ascending: false }),
       client.from('exam_versions').select('*'),
       client.from('questions').select('*').order('sort_order', { ascending: true }),
@@ -421,6 +422,7 @@ export const examService = {
       cover_image_url: folder.coverImageUrl ?? null,
       cover_fit: folder.coverFit ?? 'auto',
       allow_guest: Boolean(folder.allowGuest),
+      is_exam_folder: Boolean(folder.isExamFolder),
       is_archived: Boolean(folder.isArchived),
       created_by: createdBy ?? null,
     });
@@ -442,11 +444,36 @@ export const examService = {
     if ('coverImageUrl' in patch) dbPatch.cover_image_url = patch.coverImageUrl ?? null;
     if (patch.coverFit !== undefined) dbPatch.cover_fit = patch.coverFit;
     if (patch.allowGuest !== undefined) dbPatch.allow_guest = Boolean(patch.allowGuest);
+    if (patch.isExamFolder !== undefined) dbPatch.is_exam_folder = Boolean(patch.isExamFolder);
     if (patch.isArchived !== undefined) dbPatch.is_archived = Boolean(patch.isArchived);
     if (Object.keys(dbPatch).length === 0) return { ok: true };
 
     const { error } = await supabase.from('folders').update(dbPatch).eq('id', folderId);
     return error ? { ok: false, error: error.message } : { ok: true };
+  },
+
+  async setFolderTreeGuestAccessRemote(
+    folderIds: string[],
+    examIds: string[],
+    allowGuest: boolean
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const tasks: Array<PromiseLike<{ error: { message: string } | null }>> = [];
+    if (folderIds.length > 0) {
+      tasks.push(
+        supabase.from('folders').update({ allow_guest: allowGuest }).in('id', folderIds),
+        supabase.from('folder_resources').update({ allow_guest: allowGuest }).in('folder_id', folderIds)
+      );
+    }
+    if (examIds.length > 0) {
+      tasks.push(
+        supabase.from('exams').update({ allow_guest: allowGuest }).in('id', examIds),
+        supabase.from('exam_study_guides').update({ allow_guest: allowGuest }).in('exam_id', examIds)
+      );
+    }
+    const results = await Promise.all(tasks);
+    const failed = results.find((r) => r.error);
+    return failed?.error ? { ok: false, error: failed.error.message } : { ok: true };
   },
 
   async deleteFolderRemote(
