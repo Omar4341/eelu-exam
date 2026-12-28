@@ -926,195 +926,181 @@ export const ChapterSummaryPage: React.FC = () => {
                   : 'لا توجد تعريفات مطابقة للبحث أو الفلتر الحالي.'}
               </p>
             </div>
-          ) : (() => {
-            const renderDefinitionCard = (item: (typeof pagedDefinitions)[number], idx: number) => {
-              const globalNum = (safePage - 1) * DEFS_PER_PAGE + idx + 1;
-              const isMastered = masteredIds.has(item.id);
-              const isOpen = expandedAll || expandedIds.has(item.id);
-              const isBlurred = hideDefinitions && !revealedIds.has(item.id);
-              const termDir = getParagraphDir(item.term);
-              const defDir = getParagraphDir(item.definition);
+          ) : (
+            <>
+              <div className="flex flex-col gap-2.5">
+                {pagedDefinitions.map((item, idx) => {
+                  const globalNum = (safePage - 1) * DEFS_PER_PAGE + idx + 1;
+                  const isMastered = masteredIds.has(item.id);
+                  const isOpen = expandedAll || expandedIds.has(item.id);
+                  const isBlurred = hideDefinitions && !revealedIds.has(item.id);
+                  const termDir = getParagraphDir(item.term);
+                  const defDir = getParagraphDir(item.definition);
 
-              return (
-                <article
-                  key={item.id}
-                  className={`overflow-hidden rounded-2xl border transition ${
-                    isMastered
-                      ? 'border-emerald-300/90 bg-gradient-to-bl from-emerald-50/80 to-white shadow-xs dark:border-emerald-500/40 dark:from-emerald-950/25 dark:to-[#111B2E]'
-                      : isOpen
-                        ? 'border-[#0080FF]/45 bg-white shadow-sm dark:border-sky-500/40 dark:bg-[#111B2E]'
-                        : 'border-slate-200/90 bg-white/95 hover:border-blue-300 dark:border-slate-800 dark:bg-[#111B2E]'
-                  }`}
-                >
-                  {/* Compact Tappable Header Bar (Saves Massive Scroll Space on Phone!) */}
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => toggleExpandCard(item.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        toggleExpandCard(item.id);
-                      }
-                    }}
-                    className="flex cursor-pointer items-center justify-between gap-2.5 px-3.5 py-3 select-none"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                      <span
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-black ${
-                          isMastered
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-gradient-to-br from-[#0B3C7D] to-[#0080FF] text-white'
-                        }`}
-                      >
-                        {globalNum}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <h3
-                          dir={termDir}
-                          className={`font-heading text-sm font-black leading-snug break-words text-slate-900 sm:text-base dark:text-white ${
-                            isPurelyLatin(item.term) ? 'text-left' : 'text-right'
-                          }`}
-                        >
-                          <RichMathText text={item.term} />
-                        </h3>
-                        {item.tag && (
-                          <span className="mt-0.5 inline-block rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
-                            {item.tag}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleMastered(item.id);
+                  return (
+                    <article
+                      key={item.id}
+                      className={`overflow-hidden rounded-2xl border transition ${
+                        isMastered
+                          ? 'border-emerald-300/90 bg-gradient-to-bl from-emerald-50/80 to-white shadow-xs dark:border-emerald-500/40 dark:from-emerald-950/25 dark:to-[#111B2E]'
+                          : isOpen
+                            ? 'border-[#0080FF]/45 bg-white shadow-sm dark:border-sky-500/40 dark:bg-[#111B2E]'
+                            : 'border-slate-200/90 bg-white/95 hover:border-blue-300 dark:border-slate-800 dark:bg-[#111B2E]'
+                      }`}
+                    >
+                      {/* Sleek Single-Row Tappable Header Bar (Zero Side Gaps!) */}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => toggleExpandCard(item.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            toggleExpandCard(item.id);
+                          }
                         }}
-                        title={isMastered ? 'تم الحفظ' : 'علّم كمحفوظ'}
-                        className={`inline-flex cursor-pointer items-center gap-1 rounded-xl px-2 py-1 text-[10px] font-extrabold transition ${
-                          isMastered
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 dark:bg-slate-800 dark:text-slate-300'
-                        }`}
+                        className="flex cursor-pointer items-center justify-between gap-2.5 px-3.5 py-2.5 select-none sm:px-4 sm:py-3"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">{isMastered ? 'حفظته' : 'احفظ'}</span>
-                      </button>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100/90 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                        {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Expandable Definition Body */}
-                  {isOpen && (
-                    <div className="space-y-2.5 border-t border-slate-100 px-3.5 pt-3 pb-3.5 dark:border-slate-800/80">
-                      {(() => {
-                        const activeDefText = translatedDefs[item.id] ?? item.definition;
-                        const activeDefDir = getParagraphDir(activeDefText);
-                        return (
-                          <div className="space-y-2">
-                            <div
-                              className={`relative ${isBlurred ? 'cursor-pointer' : ''}`}
-                              onClick={isBlurred ? () => toggleReveal(item.id) : undefined}
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-black ${
+                              isMastered
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-gradient-to-br from-[#0B3C7D] to-[#0080FF] text-white'
+                            }`}
+                          >
+                            {globalNum}
+                          </span>
+                          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
+                            <h3
+                              dir={termDir}
+                              className={`font-heading text-sm font-black leading-snug break-words text-slate-900 sm:text-base dark:text-white ${
+                                isPurelyLatin(item.term) ? 'text-left' : 'text-right'
+                              }`}
                             >
-                              <div
-                                dir={activeDefDir}
-                                className={`rounded-xl bg-slate-50/90 p-3 text-xs leading-relaxed font-semibold text-slate-700 transition sm:text-sm dark:bg-slate-900/75 dark:text-slate-200 ${
-                                  activeDefDir === 'ltr' ? 'text-left' : 'text-right'
-                                } ${isBlurred ? 'select-none blur-md opacity-45' : ''}`}
-                              >
-                                <RichMathText text={activeDefText} />
+                              <RichMathText text={item.term} />
+                            </h3>
+                            {item.tag && (
+                              <span className="inline-block shrink-0 rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                                {item.tag}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleMastered(item.id);
+                            }}
+                            title={isMastered ? 'تم الحفظ' : 'علّم كمحفوظ'}
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-extrabold transition ${
+                              isMastered
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">{isMastered ? 'حفظته' : 'احفظ'}</span>
+                          </button>
+                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100/90 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                            {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Expandable Full-Width Definition Body */}
+                      {isOpen && (
+                        <div className="space-y-2.5 border-t border-slate-100 px-3.5 pt-3 pb-3.5 sm:px-4 dark:border-slate-800/80">
+                          {(() => {
+                            const activeDefText = translatedDefs[item.id] ?? item.definition;
+                            const activeDefDir = getParagraphDir(activeDefText);
+                            return (
+                              <div className="space-y-2">
+                                <div
+                                  className={`relative ${isBlurred ? 'cursor-pointer' : ''}`}
+                                  onClick={isBlurred ? () => toggleReveal(item.id) : undefined}
+                                >
+                                  <div
+                                    dir={activeDefDir}
+                                    className={`rounded-xl bg-slate-50/90 p-3 text-xs leading-relaxed font-semibold text-slate-700 transition sm:px-4 sm:py-3 sm:text-sm dark:bg-slate-900/75 dark:text-slate-200 ${
+                                      activeDefDir === 'ltr' ? 'text-left' : 'text-right'
+                                    } ${isBlurred ? 'select-none blur-md opacity-45' : ''}`}
+                                  >
+                                    <RichMathText text={activeDefText} />
+                                  </div>
+                                  {isBlurred && (
+                                    <div className="absolute inset-0 flex items-center justify-center">
+                                      <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E335D] px-3 py-1.5 text-xs font-extrabold text-white shadow-md dark:bg-[#0080FF]">
+                                        <Eye className="h-3.5 w-3.5" />
+                                        اضغط لكشف التعريف
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {!isBlurred && defDir === 'ltr' && (
+                                  <div className="flex items-center justify-end">
+                                    <button
+                                      type="button"
+                                      disabled={translatingId === item.id}
+                                      onClick={() => void handleTranslateDefinition(item.id, item.definition)}
+                                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-60 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                                    >
+                                      <Languages className="h-3.5 w-3.5" />
+                                      <span>
+                                        {translatingId === item.id
+                                          ? 'جاري الترجمة...'
+                                          : translatedDefs[item.id]
+                                            ? 'عرض التعريف الأصلي'
+                                            : 'ترجمة التعريف بالعربي'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                )}
                               </div>
-                              {isBlurred && (
-                                <div className="absolute inset-0 flex items-center justify-center">
-                                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E335D] px-3 py-1.5 text-xs font-extrabold text-white shadow-md dark:bg-[#0080FF]">
-                                    <Eye className="h-3.5 w-3.5" />
-                                    اضغط لكشف التعريف
-                                  </span>
+                            );
+                          })()}
+
+                          {!isBlurred && (item.arabicNote || item.example) && (
+                            <div
+                              className={`grid grid-cols-1 gap-2.5 ${
+                                item.arabicNote && item.example ? 'md:grid-cols-2' : ''
+                              }`}
+                            >
+                              {item.arabicNote && (
+                                <div
+                                  dir="rtl"
+                                  className="flex items-start gap-2 rounded-xl border border-sky-200/80 bg-gradient-to-l from-sky-50 to-indigo-50/60 px-3 py-2.5 text-xs leading-relaxed font-bold text-sky-950 dark:border-sky-500/25 dark:from-sky-950/40 dark:to-indigo-950/30 dark:text-sky-100"
+                                >
+                                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
+                                  <div className="min-w-0 flex-1 text-right">
+                                    <RichMathText text={item.arabicNote} />
+                                  </div>
+                                </div>
+                              )}
+
+                              {item.example && (
+                                <div
+                                  dir={getParagraphDir(item.example)}
+                                  className="flex items-center rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 dark:border-slate-700/70 dark:bg-slate-900/60 dark:text-slate-300"
+                                >
+                                  <div className="min-w-0 flex-1 overflow-x-auto">
+                                    <span className="font-extrabold text-slate-900 dark:text-white">مثال: </span>
+                                    <RichMathText text={item.example} />
+                                  </div>
                                 </div>
                               )}
                             </div>
-
-                            {!isBlurred && defDir === 'ltr' && (
-                              <div className="flex items-center justify-end">
-                                <button
-                                  type="button"
-                                  disabled={translatingId === item.id}
-                                  onClick={() => void handleTranslateDefinition(item.id, item.definition)}
-                                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-60 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
-                                >
-                                  <Languages className="h-3.5 w-3.5" />
-                                  <span>
-                                    {translatingId === item.id
-                                      ? 'جاري الترجمة...'
-                                      : translatedDefs[item.id]
-                                        ? 'عرض التعريف الأصلي'
-                                        : 'ترجمة التعريف بالعربي'}
-                                  </span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                      {!isBlurred && item.arabicNote && (
-                        <div
-                          dir="rtl"
-                          className="flex items-start gap-2 rounded-xl border border-sky-200/80 bg-gradient-to-l from-sky-50 to-indigo-50/60 px-3 py-2.5 text-xs leading-relaxed font-bold text-sky-950 dark:border-sky-500/25 dark:from-sky-950/40 dark:to-indigo-950/30 dark:text-sky-100"
-                        >
-                          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
-                          <div className="min-w-0 flex-1 text-right">
-                            <RichMathText text={item.arabicNote} />
-                          </div>
+                          )}
                         </div>
                       )}
-
-                      {!isBlurred && item.example && (
-                        <div
-                          dir={getParagraphDir(item.example)}
-                          className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700/70 dark:bg-slate-900/60 dark:text-slate-300"
-                        >
-                          <span className="font-extrabold text-slate-900 dark:text-white">مثال: </span>
-                          <RichMathText text={item.example} />
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </article>
-              );
-            };
-
-            const useTwoCols = isDesktopMd && pagedDefinitions.length > 1;
-            const rightDefs: Array<{ item: (typeof pagedDefinitions)[number]; idx: number }> = [];
-            const leftDefs: Array<{ item: (typeof pagedDefinitions)[number]; idx: number }> = [];
-            if (useTwoCols) {
-              pagedDefinitions.forEach((item, idx) => {
-                if (idx % 2 === 0) rightDefs.push({ item, idx });
-                else leftDefs.push({ item, idx });
-              });
-            }
-
-            return (
-            <>
-              {useTwoCols ? (
-                <div className="grid grid-cols-2 items-start gap-2.5">
-                  <div className="flex min-w-0 flex-col gap-2.5">
-                    {rightDefs.map(({ item, idx }) => renderDefinitionCard(item, idx))}
-                  </div>
-                  <div className="flex min-w-0 flex-col gap-2.5">
-                    {leftDefs.map(({ item, idx }) => renderDefinitionCard(item, idx))}
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-2.5">
-                  {pagedDefinitions.map((item, idx) => renderDefinitionCard(item, idx))}
-                </div>
-              )}
+                    </article>
+                  );
+                })}
+              </div>
 
               {/* Clean Pagination Controls (Zero Endless Scrolling!) */}
               {totalDefPages > 1 && (
@@ -1158,13 +1144,12 @@ export const ChapterSummaryPage: React.FC = () => {
                 </div>
               )}
             </>
-            );
-          })()}
+          )}
         </section>
       )}
 
       {/* =================================================================== */}
-      {/* TAB 2: KEY POINTS & COMPARISONS — Balanced 2-Column Masonry         */}
+      {/* TAB 2: KEY POINTS & COMPARISONS — Side-by-Side Comparisons + Masonry */}
       {/* =================================================================== */}
       {activeTab === 'keypoints' && totalKeyPoints > 0 && (() => {
         const prepared = guide.keyPoints.map((kp, idx) => {
@@ -1172,13 +1157,16 @@ export const ChapterSummaryPage: React.FC = () => {
           return { kp, idx, structured, weight: estimateKeyPointWeight(kp.body, structured) };
         });
 
-        const renderKeyPointCard = ({ kp, idx, structured }: (typeof prepared)[number]) => {
-          const isVs = /\bvs\.?\b|مقارنة|الفرق/i.test(kp.title);
+        const renderKeyPointCard = (
+          { kp, idx, structured }: (typeof prepared)[number],
+          extraClass = ''
+        ) => {
+          const isVs = /\bvs\.?\b|مقارنة|الفرق/i.test(kp.title) || Boolean(structured);
 
           return (
             <article
               key={kp.id}
-              className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-[#111B2E]"
+              className={`flex flex-col overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-[#111B2E] ${extraClass}`}
             >
               {/* Colorful Top Header Strip */}
               <div
@@ -1211,18 +1199,22 @@ export const ChapterSummaryPage: React.FC = () => {
                 </span>
               </div>
 
-              {/* Body: Auto-split Comparison Sub-Cards OR Clean Isolated BiDi Paragraph */}
-              <div className="p-4">
+              {/* Body: Side-by-Side Comparison Sub-Cards OR Clean Isolated BiDi Paragraph */}
+              <div className="flex-1 p-4">
                 {structured ? (
-                  <div className="grid grid-cols-1 gap-2.5">
+                  <div
+                    className={`grid grid-cols-1 gap-3 ${
+                      structured.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'
+                    }`}
+                  >
                     {structured.map((part, pIdx) => {
                       const accent = COMPARE_ACCENTS[pIdx % COMPARE_ACCENTS.length];
                       return (
                         <div
                           key={pIdx}
-                          className={`rounded-2xl border p-3 ${accent.border} ${accent.bg}`}
+                          className={`flex flex-col rounded-2xl border p-3.5 ${accent.border} ${accent.bg}`}
                         >
-                          <div className="mb-1.5 flex items-center gap-2">
+                          <div className="mb-2 flex items-center gap-2">
                             <span
                               dir={isPurelyLatin(part.label) ? 'ltr' : 'rtl'}
                               className={`inline-flex items-center rounded-lg px-2.5 py-0.5 font-heading text-xs font-black shadow-2xs ${accent.pill}`}
@@ -1261,35 +1253,71 @@ export const ChapterSummaryPage: React.FC = () => {
           );
         }
 
-        const rightCol: typeof prepared = [];
-        const leftCol: typeof prepared = [];
-        let rightWeight = 0;
-        let leftWeight = 0;
-
-        prepared.forEach((entry, i) => {
-          if (i === 0) {
-            rightCol.push(entry);
-            rightWeight += entry.weight;
-          } else if (i === 1) {
-            leftCol.push(entry);
-            leftWeight += entry.weight;
-          } else if (rightWeight <= leftWeight) {
-            rightCol.push(entry);
-            rightWeight += entry.weight;
+        // Group sequential runs: structured comparisons span full width side-by-side,
+        // while consecutive regular points balance cleanly across 2 columns without gaps.
+        type KpBlock =
+          | { kind: 'full'; entry: (typeof prepared)[number] }
+          | { kind: 'regular'; entries: typeof prepared };
+        const blocks: KpBlock[] = [];
+        for (const entry of prepared) {
+          if (entry.structured) {
+            blocks.push({ kind: 'full', entry });
           } else {
-            leftCol.push(entry);
-            leftWeight += entry.weight;
+            const last = blocks[blocks.length - 1];
+            if (last && last.kind === 'regular') {
+              last.entries.push(entry);
+            } else {
+              blocks.push({ kind: 'regular', entries: [entry] });
+            }
           }
-        });
+        }
 
         return (
-          <section className="grid grid-cols-2 items-start gap-4">
-            <div className="flex min-w-0 flex-col gap-4">
-              {rightCol.map((entry) => renderKeyPointCard(entry))}
-            </div>
-            <div className="flex min-w-0 flex-col gap-4">
-              {leftCol.map((entry) => renderKeyPointCard(entry))}
-            </div>
+          <section className="flex flex-col gap-4">
+            {blocks.map((block, bIdx) => {
+              if (block.kind === 'full') {
+                return renderKeyPointCard(block.entry);
+              }
+              if (block.entries.length === 1) {
+                return renderKeyPointCard(block.entries[0]);
+              }
+              if (block.entries.length === 2) {
+                return (
+                  <div key={`pair-${bIdx}`} className="grid grid-cols-2 items-stretch gap-4">
+                    {block.entries.map((entry) => renderKeyPointCard(entry, 'h-full'))}
+                  </div>
+                );
+              }
+              const rightCol: typeof prepared = [];
+              const leftCol: typeof prepared = [];
+              let rightWeight = 0;
+              let leftWeight = 0;
+              block.entries.forEach((entry, i) => {
+                if (i === 0) {
+                  rightCol.push(entry);
+                  rightWeight += entry.weight;
+                } else if (i === 1) {
+                  leftCol.push(entry);
+                  leftWeight += entry.weight;
+                } else if (rightWeight <= leftWeight) {
+                  rightCol.push(entry);
+                  rightWeight += entry.weight;
+                } else {
+                  leftCol.push(entry);
+                  leftWeight += entry.weight;
+                }
+              });
+              return (
+                <div key={`masonry-${bIdx}`} className="grid grid-cols-2 items-start gap-4">
+                  <div className="flex min-w-0 flex-col gap-4">
+                    {rightCol.map((entry) => renderKeyPointCard(entry))}
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-4">
+                    {leftCol.map((entry) => renderKeyPointCard(entry))}
+                  </div>
+                </div>
+              );
+            })}
           </section>
         );
       })()}
