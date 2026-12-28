@@ -1,9 +1,11 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { extractServerFileId } from './fileService';
+import { mapStudyGuideRow } from './studyGuideService';
 import type {
   AnswerPayload,
   Attempt,
   AttemptAnswer,
+  ChapterStudyGuide,
   Exam,
   ExamVersion,
   Folder,
@@ -20,6 +22,7 @@ import type {
 export interface RemoteCatalogSnapshot {
   folders: Folder[];
   resources: FolderResource[];
+  studyGuides: ChapterStudyGuide[];
   exams: Exam[];
   versions: ExamVersion[];
   questions: StudentQuestion[];
@@ -179,6 +182,7 @@ export const examService = {
     const [
       foldersRes,
       resourcesRes,
+      studyGuidesRes,
       examsRes,
       versionsRes,
       questionsRes,
@@ -188,6 +192,7 @@ export const examService = {
     ] = await Promise.all([
       client.from('folders').select('*').order('sort_order', { ascending: true }),
       client.from('folder_resources').select('*').order('sort_order', { ascending: true }),
+      client.from('folder_study_guides').select('*'),
       client.from('exams').select('*').order('created_at', { ascending: false }),
       client.from('exam_versions').select('*'),
       client.from('questions').select('*').order('sort_order', { ascending: true }),
@@ -205,6 +210,7 @@ export const examService = {
 
     const folders = ((foldersRes.data ?? []) as Record<string, unknown>[]).map(mapFolder);
     const resources = ((resourcesRes.data ?? []) as Record<string, unknown>[]).map(mapResource);
+    const studyGuides = ((studyGuidesRes.data ?? []) as Record<string, unknown>[]).map(mapStudyGuideRow);
     const exams = ((examsRes.data ?? []) as Record<string, unknown>[]).map(mapExam);
     const versions = ((versionsRes.data ?? []) as Record<string, unknown>[]).map(mapVersion);
     const questions = ((questionsRes.data ?? []) as Record<string, unknown>[]).map(mapQuestion);
@@ -239,6 +245,7 @@ export const examService = {
     return {
       folders,
       resources,
+      studyGuides,
       exams,
       versions,
       questions,

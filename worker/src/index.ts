@@ -1,7 +1,9 @@
 import {
   handleAiExplainQuestion,
   handleAiExtractQuestions,
+  handleAiExtractStudyGuide,
   handleAiGradeEssays,
+  handleAiRefineDefinition,
   handleAiSupportChat,
   handleAiTranslateQuestion,
 } from './ai';
@@ -787,6 +789,12 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
       }
       if (pathname === '/api/ai/extract-questions' && request.method === 'POST') {
         return handleAiExtractQuestions(request, env, rateLimiter, fetchFn);
+      }
+      if (pathname === '/api/ai/extract-study-guide' && request.method === 'POST') {
+        return handleAiExtractStudyGuide(request, env, rateLimiter, fetchFn);
+      }
+      if (pathname === '/api/ai/refine-definition' && request.method === 'POST') {
+        return handleAiRefineDefinition(request, env, rateLimiter, fetchFn);
       }
 
       const aiGradeMatch = /^\/api\/attempts\/([^/]+)\/grade-ai-essays$/.exec(pathname);

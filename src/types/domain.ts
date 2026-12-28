@@ -78,6 +78,33 @@ export interface FolderResource {
   isArchived?: boolean;
 }
 
+export interface StudyDefinitionItem {
+  id: string;
+  term: string;
+  definition: string;
+  arabicNote?: string;
+  tag?: string;
+  example?: string;
+}
+
+export interface StudyKeyPoint {
+  id: string;
+  title: string;
+  body: string;
+}
+
+export interface ChapterStudyGuide {
+  folderId: string;
+  title: string;
+  subtitle: string;
+  overview: string;
+  definitions: StudyDefinitionItem[];
+  keyPoints: StudyKeyPoint[];
+  isPublished: boolean;
+  allowGuest: boolean;
+  updatedAt: string;
+}
+
 export interface QuestionOption {
   id: string;
   text: string;

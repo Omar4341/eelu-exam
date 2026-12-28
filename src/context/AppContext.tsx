@@ -17,11 +17,13 @@ import { createAdminCatalogActions, type AdminCatalog, type AdminCatalogActions 
 import { fileService } from '../services/fileService';
 import { platformService } from '../services/platformService';
 import { socService } from '../services/socService';
+import { studyGuideService } from '../services/studyGuideService';
 import type { SocEventAction } from '../types/soc';
 import type {
   AppNotification,
   Attempt,
   AuditLogEntry,
+  ChapterStudyGuide,
   Exam,
   ExamVersion,
   Folder,
@@ -42,6 +44,7 @@ interface PersistedState extends AdminCatalog {
   announcement: PlatformAnnouncement | null;
   users: UserProfile[];
   resources: FolderResource[];
+  studyGuides: ChapterStudyGuide[];
   attempts: Attempt[];
   tickets: Ticket[];
   notifications: AppNotification[];
@@ -75,6 +78,7 @@ function createEmptyState(): PersistedState {
     users: [],
     folders: [],
     resources: [],
+    studyGuides: [],
     exams: [],
     versions: [],
     questions: [],
@@ -97,6 +101,7 @@ interface AppContextValue extends AttemptEngine, AdminCatalogActions {
   users: UserProfile[];
   folders: Folder[];
   resources: FolderResource[];
+  studyGuides: ChapterStudyGuide[];
   exams: Exam[];
   versions: ExamVersion[];
   attempts: Attempt[];
@@ -151,6 +156,10 @@ interface AppContextValue extends AttemptEngine, AdminCatalogActions {
   addFolderResource: (res: Omit<FolderResource, 'id'>) => void;
   updateFolderResourceThumbnail: (resourceId: string, thumbnailUrl: string | undefined) => void;
   archiveFolderResource: (resourceId: string) => void;
+  saveStudyGuide: (
+    guide: ChapterStudyGuide
+  ) => Promise<{ ok: true; guide: ChapterStudyGuide } | { ok: false; error: string }>;
+  deleteStudyGuide: (folderId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   updateExam: (examId: string, patch: Partial<Omit<Exam, 'id' | 'currentVersionId' | 'createdAt'>>) => void;
   deleteExam: (examId: string) => void;
   reorderExamUnitTag: (examId: string, unitTag: string, direction: 'up' | 'down') => void;
@@ -357,6 +366,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           announcement: activeAnnouncement,
           folders: guestCatalog?.folders ?? prev.folders,
           resources: guestCatalog?.resources ?? prev.resources,
+          studyGuides: guestCatalog?.studyGuides ?? prev.studyGuides,
           exams: guestCatalog?.exams ?? prev.exams,
           versions: guestCatalog?.versions ?? prev.versions,
           questions: guestCatalog?.questions ?? prev.questions,
@@ -466,6 +476,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? {
                   folders: remoteCatalog.folders,
                   resources: remoteCatalog.resources,
+                  studyGuides: remoteCatalog.studyGuides,
                   exams: remoteCatalog.exams,
                   versions: remoteCatalog.versions,
                   questions: remoteCatalog.questions,
@@ -1947,6 +1958,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [commitState]);
 
+  const saveStudyGuide = useCallback(
+    async (
+      guide: ChapterStudyGuide
+    ): Promise<{ ok: true; guide: ChapterStudyGuide } | { ok: false; error: string }> => {
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (!actor || actor.role !== 'admin') {
+        return { ok: false, error: 'صلاحية الأدمن مطلوبة لحفظ ملخص الشابتر.' };
+      }
+      const res = await studyGuideService.upsertStudyGuideRemote(guide, actor.userId);
+      if (!res.ok) return res;
+      commitState((prev) => {
+        const exists = prev.studyGuides.some((g) => g.folderId === res.guide.folderId);
+        const nextGuides = exists
+          ? prev.studyGuides.map((g) => (g.folderId === res.guide.folderId ? res.guide : g))
+          : [...prev.studyGuides, res.guide];
+        return {
+          ...prev,
+          studyGuides: nextGuides,
+          auditLogs: appendAudit(
+            prev,
+            'STUDY_GUIDE_SAVED',
+            'folder',
+            res.guide.folderId,
+            `حفظ ملخص الشابتر «${res.guide.title}» (${res.guide.definitions.length} تعريف)`
+          ),
+        };
+      });
+      return res;
+    },
+    [commitState]
+  );
+
+  const deleteStudyGuide = useCallback(
+    async (folderId: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+      const actor = stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId);
+      if (!actor || actor.role !== 'admin') {
+        return { ok: false, error: 'صلاحية الأدمن مطلوبة لحذف ملخص الشابتر.' };
+      }
+      const res = await studyGuideService.deleteStudyGuideRemote(folderId);
+      if (!res.ok) return res;
+      commitState((prev) => ({
+        ...prev,
+        studyGuides: prev.studyGuides.filter((g) => g.folderId !== folderId),
+        auditLogs: appendAudit(
+          prev,
+          'STUDY_GUIDE_DELETED',
+          'folder',
+          folderId,
+          'حذف ملخص الشابتر والتعريفات'
+        ),
+      }));
+      return res;
+    },
+    [commitState]
+  );
+
   const userNotifications = useMemo(
     () => state.notifications.filter((n) => n.userId === currentUser?.userId),
     [state.notifications, currentUser?.userId]
@@ -1964,6 +2031,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       users: state.users,
       folders: state.folders,
       resources: state.resources,
+      studyGuides: state.studyGuides,
       exams: state.exams,
       versions: state.versions,
       attempts: state.attempts,
@@ -1996,6 +2064,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addFolderResource,
       updateFolderResourceThumbnail,
       archiveFolderResource,
+      saveStudyGuide,
+      deleteStudyGuide,
       createExam,
       updateExam,
       deleteExam,
@@ -2028,6 +2098,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       state.users,
       state.folders,
       state.resources,
+      state.studyGuides,
       state.exams,
       state.versions,
       state.attempts,
@@ -2059,6 +2130,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addFolderResource,
       updateFolderResourceThumbnail,
       archiveFolderResource,
+      saveStudyGuide,
+      deleteStudyGuide,
       createExam,
       updateExam,
       deleteExam,

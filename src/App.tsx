@@ -10,6 +10,9 @@ import { LandingPage } from './pages/LandingPage';
 const AboutPage = lazy(() => import('./pages/AboutPage').then((mod) => ({ default: mod.AboutPage })));
 const AccountPage = lazy(() => import('./pages/AccountPage').then((mod) => ({ default: mod.AccountPage })));
 const AdminPage = lazy(() => import('./pages/AdminPage').then((mod) => ({ default: mod.AdminPage })));
+const ChapterSummaryPage = lazy(() =>
+  import('./pages/ChapterSummaryPage').then((mod) => ({ default: mod.ChapterSummaryPage }))
+);
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((mod) => ({ default: mod.DashboardPage })));
 const ExamSessionPage = lazy(() => import('./pages/ExamSessionPage').then((mod) => ({ default: mod.ExamSessionPage })));
 const LoginPage = lazy(() => import('./pages/LoginPage').then((mod) => ({ default: mod.LoginPage })));
@@ -102,6 +105,7 @@ const AppRoutes: React.FC = () => {
         {/* Accessible to BOTH Guests (ephemeral practice) and Logged-in Students */}
         <Route path="/subjects" element={<DashboardPage mode="subjects" />} />
         <Route path="/subjects/:folderId" element={<SubjectDetailPage />} />
+        <Route path="/subjects/:folderId/summary" element={<ChapterSummaryPage />} />
         <Route path="/exam/:examId" element={<ExamSessionPage />} />
         <Route path="/results/:attemptId" element={<ResultsPage />} />
         <Route

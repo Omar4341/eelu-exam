@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BarChart3,
+  BookMarked,
   ClipboardList,
   Clock,
   Crown,
@@ -41,6 +42,7 @@ import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import { AdminSocTab } from '../components/admin/AdminSocTab';
 import { AdminTestsTab } from '../components/admin/AdminTestsTab';
 import { useAdminSave } from '../components/admin/useAdminSave';
+import { AdminStudyGuideModal } from '../components/admin/AdminStudyGuideModal';
 import { AdminUserProfileModal } from '../components/admin/AdminUserProfileModal';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/academicYears';
@@ -58,6 +60,7 @@ export const AdminPage: React.FC = () => {
     currentUser,
     folders,
     resources,
+    studyGuides,
     exams,
     attempts,
     users,
@@ -69,6 +72,8 @@ export const AdminPage: React.FC = () => {
     addFolderResource,
     updateFolderResourceThumbnail,
     archiveFolderResource,
+    saveStudyGuide,
+    deleteStudyGuide,
     createExam,
     updateExam,
     gradeEssayAnswer,
@@ -86,10 +91,22 @@ export const AdminPage: React.FC = () => {
   useEffect(() => {
     const paramTab = searchParams.get('tab') as AdminTab | null;
     if (paramTab) setTab(paramTab);
+    const paramFolderId = searchParams.get('folderId');
+    if (paramFolderId) {
+      setSelectedFolderId(paramFolderId);
+      if (searchParams.get('editSummary') === '1') {
+        setStudyGuideFolderId(paramFolderId);
+      }
+    }
   }, [searchParams]);
 
   // Folders Tab State (Supports Nested Subfolders via parentId)
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [studyGuideFolderId, setStudyGuideFolderId] = useState<string | null>(null);
+  const studyGuidesByFolderId = useMemo(
+    () => new Map(studyGuides.map((g) => [g.folderId, g])),
+    [studyGuides]
+  );
   const [folderResFilter, setFolderResFilter] = useState<'all' | ResourceType>('all');
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [editingFolder, setEditingFolder] = useState<Folder | null>(null);
@@ -866,6 +883,23 @@ export const AdminPage: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => setStudyGuideFolderId(selectedFolder.id)}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
+                        studyGuidesByFolderId.has(selectedFolder.id)
+                          ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/50 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-900/50'
+                          : 'border-indigo-200 bg-white text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-500/40 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <BookMarked className="h-3.5 w-3.5" />
+                      <span>
+                        {studyGuidesByFolderId.has(selectedFolder.id)
+                          ? `ملخص الشابتر (${studyGuidesByFolderId.get(selectedFolder.id)?.definitions.length ?? 0} تعريف)`
+                          : 'إضافة ملخص وتعريفات'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => openFolderEdit(selectedFolder)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
                     >
@@ -981,6 +1015,7 @@ export const AdminPage: React.FC = () => {
                       const subRes = resources.filter(
                         (r) => r.folderId === sub.id && !r.isArchived
                       ).length;
+                      const subGuide = studyGuidesByFolderId.get(sub.id);
 
                       return (
                         <div
@@ -1042,12 +1077,30 @@ export const AdminPage: React.FC = () => {
                               <span className="rounded bg-slate-200/70 px-1.5 py-0.5 dark:bg-slate-800">
                                 {subRes} ملف
                               </span>
+                              {subGuide && (
+                                <span className="inline-flex items-center gap-1 rounded bg-indigo-100 px-1.5 py-0.5 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                  <BookMarked className="h-2.5 w-2.5" />
+                                  ملخص ({subGuide.definitions.length})
+                                </span>
+                              )}
                             </div>
 
                             <div
                               onClick={(e) => e.stopPropagation()}
                               className="mt-3 flex items-center gap-1.5 border-t border-slate-200/70 pt-2.5 dark:border-slate-800"
                             >
+                              <button
+                                type="button"
+                                onClick={() => setStudyGuideFolderId(sub.id)}
+                                title={subGuide ? 'تعديل ملخص الشابتر والتعريفات' : 'إضافة ملخص وتعريفات للشابتر'}
+                                className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border transition ${
+                                  subGuide
+                                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/50 dark:bg-indigo-950/60 dark:text-indigo-300'
+                                    : 'border-slate-200 bg-white text-indigo-600 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                <BookMarked className="h-3.5 w-3.5" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => openFolderEdit(sub)}
@@ -1453,6 +1506,7 @@ export const AdminPage: React.FC = () => {
               const resCount = resources.filter(
                 (r) => r.folderId === folder.id && !r.isArchived
               ).length;
+              const folderGuide = studyGuidesByFolderId.get(folder.id);
 
               return (
                 <div
@@ -1538,6 +1592,12 @@ export const AdminPage: React.FC = () => {
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                           {resCount} ملف
                         </span>
+                        {folderGuide && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                            <BookMarked className="h-3 w-3" />
+                            ملخص ({folderGuide.definitions.length})
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1545,6 +1605,19 @@ export const AdminPage: React.FC = () => {
                       onClick={(e) => e.stopPropagation()}
                       className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800"
                     >
+                      <button
+                        type="button"
+                        onClick={() => setStudyGuideFolderId(folder.id)}
+                        title={folderGuide ? 'تعديل ملخص الشابتر والتعريفات' : 'إضافة ملخص وتعريفات'}
+                        className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition ${
+                          folderGuide
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/50 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : 'border-slate-200 bg-white text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <BookMarked className="h-4 w-4" />
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => openFolderEdit(folder)}
@@ -2538,6 +2611,21 @@ export const AdminPage: React.FC = () => {
               </div>
             </form>
           </ModalLayer>
+        );
+      })()}
+
+      {/* MODAL: Chapter Study Guide / Definitions Editor */}
+      {studyGuideFolderId && (() => {
+        const targetFolder = folders.find((f) => f.id === studyGuideFolderId);
+        if (!targetFolder) return null;
+        return (
+          <AdminStudyGuideModal
+            folder={targetFolder}
+            existingGuide={studyGuidesByFolderId.get(targetFolder.id) ?? null}
+            onClose={() => setStudyGuideFolderId(null)}
+            onSave={saveStudyGuide}
+            onDelete={deleteStudyGuide}
+          />
         );
       })()}
 

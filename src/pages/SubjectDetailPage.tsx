@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Award,
+  BookMarked,
   BookOpen,
   ChevronLeft,
   ClipboardList,
@@ -63,6 +64,7 @@ export const SubjectDetailPage: React.FC = () => {
     catalogLoading,
     folders,
     resources,
+    studyGuides,
     exams,
     versions,
     attempts,
@@ -170,6 +172,17 @@ export const SubjectDetailPage: React.FC = () => {
   const folderResources = useMemo(
     () => resources.filter((r) => r.folderId === folderId && !r.isArchived),
     [resources, folderId]
+  );
+
+  const folderStudyGuide = useMemo(
+    () =>
+      studyGuides.find(
+        (g) =>
+          g.folderId === folderId &&
+          (g.isPublished || currentUser?.role === 'admin') &&
+          (!isGuest || g.allowGuest)
+      ) ?? null,
+    [studyGuides, folderId, currentUser?.role, isGuest]
   );
 
   if (!folder && (authLoading || catalogLoading)) {
@@ -289,7 +302,15 @@ export const SubjectDetailPage: React.FC = () => {
     count?: number;
     icon?: React.FC<{ className?: string }>;
   }> = [
-    { id: 'all', label: 'الكل', count: childFolders.length + folderExams.length + folderResources.length },
+    {
+      id: 'all',
+      label: 'الكل',
+      count:
+        childFolders.length +
+        folderExams.length +
+        folderResources.length +
+        (folderStudyGuide ? 1 : 0),
+    },
     { id: 'exam', label: 'امتحانات', count: folderExams.length, icon: ClipboardList },
     { id: 'pdf', label: 'PDF', count: countByType.pdf, icon: FileText },
     { id: 'video', label: 'فيديوهات', count: countByType.video, icon: Video },
@@ -298,7 +319,11 @@ export const SubjectDetailPage: React.FC = () => {
   ];
 
   const isEmptyForFilter =
-    (tab === 'all' && childFolders.length === 0 && folderExams.length === 0 && folderResources.length === 0) ||
+    (tab === 'all' &&
+      !folderStudyGuide &&
+      childFolders.length === 0 &&
+      folderExams.length === 0 &&
+      folderResources.length === 0) ||
     (tab !== 'all' && tab !== 'exam' && filteredResources.length === 0);
 
   return (
@@ -458,6 +483,57 @@ export const SubjectDetailPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Chapter Interactive Study Guide / Definitions Banner (Before Exams) */}
+      {folderStudyGuide && (tab === 'all' || tab === 'exam') && (
+        <section className="relative overflow-hidden rounded-3xl border border-indigo-200/90 bg-gradient-to-l from-[#0B2D64] via-[#134696] to-[#0073E6] p-5 text-white shadow-lg sm:p-6 dark:border-sky-500/35">
+          <div
+            className="pointer-events-none absolute inset-0 opacity-[0.12]"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.9) 1px, transparent 0)',
+              backgroundSize: '20px 20px',
+            }}
+          />
+          <div className="relative z-10 flex flex-col justify-between gap-4 md:flex-row md:items-center">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-extrabold backdrop-blur-xs">
+                  <BookMarked className="h-3.5 w-3.5 text-amber-300" />
+                  ملخص الشابتر — ذاكر قبل ما تمتحن
+                </span>
+                {folderStudyGuide.definitions.length > 0 && (
+                  <span className="rounded-full bg-emerald-400/20 px-2.5 py-1 text-[11px] font-extrabold text-emerald-100 ring-1 ring-emerald-300/30">
+                    {folderStudyGuide.definitions.length} تعريف ومصطلح + Flashcards
+                  </span>
+                )}
+                {!folderStudyGuide.isPublished && (
+                  <span className="rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-black text-slate-950">
+                    مسودة (للأدمن فقط)
+                  </span>
+                )}
+              </div>
+              <h2 className="font-heading text-xl font-black sm:text-2xl">
+                {folderStudyGuide.title}
+              </h2>
+              {(folderStudyGuide.subtitle || folderStudyGuide.overview) && (
+                <p className="line-clamp-2 max-w-2xl text-xs leading-relaxed font-semibold text-sky-100/95 sm:text-sm">
+                  {folderStudyGuide.subtitle || folderStudyGuide.overview}
+                </p>
+              )}
+            </div>
+
+            <Link
+              to={`/subjects/${folder.id}/summary`}
+              className="touch-target inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-amber-400 px-6 py-3.5 font-heading text-sm font-black text-slate-950 shadow-md transition hover:bg-amber-300"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>افتح الملخص وذاكر الآن</span>
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+          </div>
+        </section>
+      )}
+
       {/* 0. Nested Subfolders — Prestige Layered Academic Folder Showcase */}
       {tab === 'all' && childFolders.length > 0 && (
         <section className="space-y-4">
@@ -497,6 +573,13 @@ export const SubjectDetailPage: React.FC = () => {
               const subNestedCount = folders.filter(
                 (f) => f.parentId === sub.id && !f.isArchived
               ).length;
+              const subGuideRaw = studyGuides.find((g) => g.folderId === sub.id) ?? null;
+              const subGuide =
+                subGuideRaw &&
+                (currentUser?.role === 'admin' ||
+                  (subGuideRaw.isPublished && (!isGuest || subGuideRaw.allowGuest)))
+                  ? subGuideRaw
+                  : null;
               const isSubLockedForGuest = isGuest && !sub.allowGuest;
 
               if (viewMode === 'list') {
@@ -540,6 +623,12 @@ export const SubjectDetailPage: React.FC = () => {
                           )}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400">
+                          {subGuide && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-extrabold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                              <BookMarked className="h-3 w-3" />
+                              ملخص ({subGuide.definitions.length} تعريف)
+                            </span>
+                          )}
                           {subNestedCount > 0 && <span>{subNestedCount} مجلد فرعي</span>}
                           <span>{subExamsCount} اختبار</span>
                           <span>•</span>
@@ -640,6 +729,12 @@ export const SubjectDetailPage: React.FC = () => {
 
                       <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800">
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                          {subGuide && (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-0.5 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                              <BookMarked className="h-3 w-3" />
+                              ملخص ({subGuide.definitions.length})
+                            </span>
+                          )}
                           {subNestedCount > 0 && (
                             <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
                               {subNestedCount} فرعي

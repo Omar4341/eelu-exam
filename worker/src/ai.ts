@@ -1611,3 +1611,402 @@ export async function handleAiExplainQuestion(
 
   return jsonResponse({ ok: true, explanation: aiRes.text.slice(0, 1500), source: 'ai' }, 200, request, env);
 }
+
+const EXTRACT_STUDY_GUIDE_SYSTEM_PROMPT = `You are an expert university study-guide & key-definitions builder for the Etqan (إتقان) platform.
+Given lecture slides (PDF/image), lecture notes, or existing JSON for a university chapter, extract a crisp, exam-ready Chapter Study Guide (ملخص الشابتر والتعريفات) and return ONLY a valid JSON object matching this exact schema:
+{
+  "title": "Short chapter summary title (optional)",
+  "overview": "2-4 sentence concise Arabic overview summarizing the chapter goals while keeping ALL technical/scientific terms in English",
+  "definitions": [
+    {
+      "term": "Exact technical term or concept name (e.g., OSI Model, Router, Encapsulation, Primary Key)",
+      "definition": "Clear, concise, exam-ready definition in the source's primary language (usually English for CS/IT/Networks/SE courses, or Arabic for Arabic courses)",
+      "arabicNote": "شرح مبسط / بصمجة قصيرة بالعربي (جملة أو جملتين) تساعد الطالب يفهم ويحفظ المصطلح بسرعة مع الإبقاء على كل المصطلحات العلمية بالإنجليزي",
+      "tag": "Short topic/section tag (e.g., Layer 3, Protocols, Topology) — omit if none",
+      "example": "Optional short concrete example or formula — omit if none"
+    }
+  ],
+  "keyPoints": [
+    {
+      "title": "Short takeaway heading (e.g., TCP vs UDP, OSI 7 Layers)",
+      "body": "Concise exam takeaway or comparison in Arabic keeping all technical terms in English"
+    }
+  ]
+}
+
+STRICT RULES:
+1. FOCUS ON MEMORIZABLE DEFINITIONS & EXAM CONCEPTS: Extract every important definition, acronym, protocol, layer, comparison, or core rule that typically appears in MCQs, True/False, Fill-in-the-blank, or Matching exams.
+2. MANDATORY BILINGUAL TERMINOLOGY RULE: Write "overview", "arabicNote", and "keyPoints.body" in clear, student-friendly Arabic, while ALWAYS keeping ALL technical, computer science, networking, engineering, and scientific terms in English (e.g. OOP, TCP, UDP, Switch, Router, Subnet Mask, Normalization, Agile, Waterfall — NEVER translate technical terms into awkward Arabic).
+3. ZERO HALLUCINATION: Base every definition strictly on the provided source or verified textbook facts present in the source. Do NOT invent chapter topics not supported by the source.
+4. COMPACT & DEDUPLICATED: Avoid duplicate terms, keep definitions concise (1-3 crisp sentences), and omit empty optional fields.
+5. Output ONLY valid JSON — no markdown fences or extra prose outside the JSON object.`;
+
+const REFINE_DEFINITION_SYSTEM_PROMPT = `You are a concise university study-card editor for the Etqan (إتقان) platform.
+You will receive a single chapter definition card (term, definition, optional arabicNote, optional example, optional tag) and an admin refinement instruction.
+Return ONLY a valid JSON object with this exact shape:
+{
+  "term": "refined term",
+  "definition": "refined crisp exam-ready definition",
+  "arabicNote": "clear, easy-to-memorize Arabic explanation/hook keeping ALL technical terms in English",
+  "example": "optional short concrete example (or empty string if unnecessary)",
+  "tag": "optional short topic tag (or empty string)"
+}
+
+RULES:
+1. Keep ALL technical/scientific terms in English inside "arabicNote" (e.g. TCP, Switch, OOP, DNS, Big-O).
+2. Keep the definition accurate, concise, and easy to memorize for university exams.
+3. Follow the admin's instruction faithfully without hallucinating unrelated topics.
+4. Output ONLY valid JSON — no markdown fences or commentary.`;
+
+/**
+ * POST /api/ai/extract-study-guide
+ * Verified Admin (`role='admin'` + MFA `aal2`) ONLY!
+ * Accepts multipart/form-data (PDF <= 10MB / image <= 5MB + optional text & chapterTitle)
+ * or application/json (`{ text, chapterTitle }`).
+ */
+export async function handleAiExtractStudyGuide(
+  request: Request,
+  env: WorkerEnv,
+  rateLimiter: RateLimiterStore,
+  fetchFn: typeof fetch
+): Promise<Response> {
+  const verified = await verifySupabaseActor(request, env, fetchFn);
+  if (!verified.ok) {
+    return jsonResponse(
+      { ok: false, code: verified.code, error: verified.error },
+      verified.status,
+      request,
+      env
+    );
+  }
+
+  if (verified.actor.role !== 'admin') {
+    void ingestServerSocEvent(
+      {
+        action: 'permission_denied',
+        result: 'blocked',
+        severity: 'high',
+        summary: 'محاولة غير مصرح بها لاستخدام أداة استخراج ملخص الشابتر من حساب طالب',
+        userId: verified.actor.userId,
+        actorEmail: verified.actor.email,
+        ipAddress: getTrustedCloudflareIp(request),
+        deviceInfo: deriveDeviceLabel(request),
+        metadata: { endpoint: '/api/ai/extract-study-guide' },
+      },
+      env,
+      fetchFn
+    );
+    return jsonResponse(
+      { ok: false, code: 'FORBIDDEN', error: 'أداة استخراج ملخصات الشابترز متاحة للأدمن فقط.' },
+      403,
+      request,
+      env
+    );
+  }
+
+  if (verified.actor.aal !== 'aal2') {
+    return jsonResponse(
+      {
+        ok: false,
+        code: 'MFA_REQUIRED',
+        error: 'يتطلب التحقق بخطوتين (MFA) لحساب الأدمن قبل استخدام استخراج الملخص.',
+      },
+      403,
+      request,
+      env
+    );
+  }
+
+  const pepper = env.RATE_LIMIT_PEPPER ?? '';
+  const rlHash = await hashRateLimitKey('ai:user', verified.actor.userId, pepper);
+  const rl = await rateLimiter.consume(rlHash, 10, 60);
+  if (rl.storageError) {
+    return jsonResponse({ ok: false, code: 'SERVICE_UNAVAILABLE', error: 'الخدمة غير متاحة مؤقتاً.' }, 503, request, env);
+  }
+  if (!rl.allowed) {
+    return jsonResponse(
+      { ok: false, code: 'RATE_LIMITED', error: 'تم تجاوز الحد المسموح لطلبات الذكاء الاصطناعي في الدقيقة.' },
+      429,
+      request,
+      env,
+      { 'Retry-After': String(rl.retryAfterSec) }
+    );
+  }
+
+  const contentType = request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+  const parts: GeminiPart[] = [];
+  let chapterTitle = '';
+  let sourceKind: 'text' | 'pdf' | 'image' = 'text';
+
+  if (contentType === 'multipart/form-data') {
+    let form: FormData;
+    try {
+      form = await request.formData();
+    } catch {
+      return jsonResponse({ ok: false, error: 'صيغة رفع الملف غير صالحة.' }, 400, request, env);
+    }
+
+    chapterTitle = String(form.get('chapterTitle') ?? '').trim().slice(0, 120);
+    const extraText = String(form.get('text') ?? '').trim().slice(0, MAX_EXTRACT_TEXT_CHARS);
+    const fileEntry = form.get('file');
+
+    if (fileEntry && typeof fileEntry !== 'string') {
+      const file = fileEntry as File;
+      if (file.size <= 0) {
+        return jsonResponse({ ok: false, error: 'الملف فارغ.' }, 400, request, env);
+      }
+      if (file.size > MAX_EXTRACT_PDF_BYTES) {
+        return jsonResponse(
+          { ok: false, code: 'FILE_TOO_LARGE', error: 'حجم الملف يتجاوز 10 ميجابايت.' },
+          413,
+          request,
+          env
+        );
+      }
+
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const detected = detectValidatedFileType(bytes, [
+        'application/pdf',
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+      ]);
+      if (!detected.ok) {
+        return jsonResponse({ ok: false, code: detected.code, error: detected.error }, 415, request, env);
+      }
+      if (detected.mime !== 'application/pdf' && bytes.byteLength > MAX_EXTRACT_IMAGE_BYTES) {
+        return jsonResponse(
+          { ok: false, code: 'FILE_TOO_LARGE', error: 'الحد الأقصى لحجم الصورة 5 ميجابايت.' },
+          413,
+          request,
+          env
+        );
+      }
+
+      sourceKind = detected.mime === 'application/pdf' ? 'pdf' : 'image';
+      parts.push({
+        inlineData: {
+          mimeType: detected.mime,
+          data: bytesToBase64(bytes),
+        },
+      });
+    }
+
+    if (extraText) {
+      parts.push({ text: extraText });
+    }
+  } else {
+    const body = await readJsonObject(request, MAX_EXTRACTION_JSON_BYTES);
+    chapterTitle = typeof body.chapterTitle === 'string' ? body.chapterTitle.trim().slice(0, 120) : '';
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (text.length > MAX_EXTRACT_TEXT_CHARS) {
+      return jsonResponse(
+        { ok: false, error: 'النص طويل جداً (الحد الأقصى 60,000 حرف في المرة الواحدة).' },
+        400,
+        request,
+        env
+      );
+    }
+    if (text) {
+      parts.push({ text });
+    }
+  }
+
+  if (parts.length === 0) {
+    return jsonResponse(
+      { ok: false, error: 'يرجى إدخال نص الشابتر أو رفع ملف PDF أو صورة.' },
+      400,
+      request,
+      env
+    );
+  }
+
+  parts.unshift({
+    text: chapterTitle
+      ? `Extract a clean, memorizable chapter study guide (overview, definitions, keyPoints) for "${chapterTitle}" in the required JSON schema.`
+      : 'Extract a clean, memorizable chapter study guide (overview, definitions, keyPoints) in the required JSON schema.',
+  });
+
+  const aiRes = await callGemini(
+    {
+      model: EXTRACT_MODEL,
+      fallbackModel: FAST_MODEL,
+      systemPrompt: EXTRACT_STUDY_GUIDE_SYSTEM_PROMPT,
+      contents: [{ role: 'user', parts }],
+      thinkingLevel: 'LOW',
+      maxOutputTokens: 32768,
+      jsonMode: true,
+    },
+    env,
+    fetchFn
+  );
+
+  if (!aiRes.ok) {
+    return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, request, env);
+  }
+
+  void ingestServerSocEvent(
+    {
+      action: 'admin_action',
+      result: 'success',
+      severity: 'low',
+      summary: `استخدام أداة استخراج ملخص الشابتر بالذكاء الاصطناعي (المصدر: ${sourceKind})`,
+      userId: verified.actor.userId,
+      actorEmail: verified.actor.email,
+      ipAddress: getTrustedCloudflareIp(request),
+      deviceInfo: deriveDeviceLabel(request),
+      metadata: { source_kind: sourceKind, chapter_title: chapterTitle || null },
+    },
+    env,
+    fetchFn
+  );
+
+  return jsonResponse({ ok: true, rawJson: aiRes.text }, 200, request, env);
+}
+
+/**
+ * POST /api/ai/refine-definition
+ * Verified Admin (`role='admin'` + MFA `aal2`) ONLY!
+ * Refines or explains a single chapter definition card using Gemini.
+ */
+export async function handleAiRefineDefinition(
+  request: Request,
+  env: WorkerEnv,
+  rateLimiter: RateLimiterStore,
+  fetchFn: typeof fetch
+): Promise<Response> {
+  const verified = await verifySupabaseActor(request, env, fetchFn);
+  if (!verified.ok) {
+    return jsonResponse(
+      { ok: false, code: verified.code, error: verified.error },
+      verified.status,
+      request,
+      env
+    );
+  }
+
+  if (verified.actor.role !== 'admin') {
+    return jsonResponse(
+      { ok: false, code: 'FORBIDDEN', error: 'أداة تعديل التعريفات بالذكاء الاصطناعي متاحة للأدمن فقط.' },
+      403,
+      request,
+      env
+    );
+  }
+
+  if (verified.actor.aal !== 'aal2') {
+    return jsonResponse(
+      {
+        ok: false,
+        code: 'MFA_REQUIRED',
+        error: 'يتطلب التحقق بخطوتين (MFA) لحساب الأدمن قبل استخدام تحسين التعريفات.',
+      },
+      403,
+      request,
+      env
+    );
+  }
+
+  const pepper = env.RATE_LIMIT_PEPPER ?? '';
+  const rlHash = await hashRateLimitKey('ai:user', verified.actor.userId, pepper);
+  const rl = await rateLimiter.consume(rlHash, 10, 60);
+  if (rl.storageError) {
+    return jsonResponse({ ok: false, code: 'SERVICE_UNAVAILABLE', error: 'الخدمة غير متاحة مؤقتاً.' }, 503, request, env);
+  }
+  if (!rl.allowed) {
+    return jsonResponse(
+      { ok: false, code: 'RATE_LIMITED', error: 'تم تجاوز حد طلبات الذكاء الاصطناعي في الدقيقة.' },
+      429,
+      request,
+      env,
+      { 'Retry-After': String(rl.retryAfterSec) }
+    );
+  }
+
+  const body = await readJsonObject(request, MAX_TRANSLATION_JSON_BYTES);
+  const term = typeof body.term === 'string' ? body.term.trim().slice(0, 200) : '';
+  const definition = typeof body.definition === 'string' ? body.definition.trim().slice(0, 2000) : '';
+  const arabicNote = typeof body.arabicNote === 'string' ? body.arabicNote.trim().slice(0, 1000) : '';
+  const example = typeof body.example === 'string' ? body.example.trim().slice(0, 600) : '';
+  const tag = typeof body.tag === 'string' ? body.tag.trim().slice(0, 80) : '';
+  const chapterTitle = typeof body.chapterTitle === 'string' ? body.chapterTitle.trim().slice(0, 120) : '';
+  const mode = typeof body.mode === 'string' ? body.mode.trim() : 'simplify';
+  const customInstruction =
+    typeof body.instruction === 'string' ? body.instruction.trim().slice(0, 500) : '';
+
+  if (!term && !definition) {
+    return jsonResponse(
+      { ok: false, error: 'يرجى كتابة المصطلح أو التعريف أولاً قبل تحسينه.' },
+      400,
+      request,
+      env
+    );
+  }
+
+  const modePrompt =
+    mode === 'arabic_hook'
+      ? 'Keep the English/original definition accurate, and write an ultra-clear, catchy Arabic memorization note (بصمجة / شرح مبسط) keeping all technical terms in English, plus a short concrete example.'
+      : mode === 'academic'
+        ? 'Rewrite the definition into a crisp, formal, exam-accurate textbook definition, and polish the Arabic note keeping all technical terms in English.'
+        : mode === 'custom' && customInstruction
+          ? `Follow this exact admin instruction: ${customInstruction}`
+          : 'Simplify the definition so it is short, super clear, and easy to memorize for exams, and write a helpful Arabic note keeping all technical terms in English.';
+
+  const userPrompt = [
+    chapterTitle ? `Chapter Context: ${chapterTitle}` : '',
+    `Term: ${term || '(infer from definition)'}`,
+    `Current Definition: ${definition || '(write a clear accurate definition for this term)'}`,
+    arabicNote ? `Current Arabic Note: ${arabicNote}` : '',
+    example ? `Current Example: ${example}` : '',
+    tag ? `Current Tag: ${tag}` : '',
+    `Task: ${modePrompt}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const aiRes = await callGemini(
+    {
+      model: FAST_MODEL,
+      fallbackModel: EXTRACT_MODEL,
+      systemPrompt: REFINE_DEFINITION_SYSTEM_PROMPT,
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      thinkingLevel: 'MINIMAL',
+      maxOutputTokens: 1024,
+      jsonMode: true,
+    },
+    env,
+    fetchFn
+  );
+
+  if (!aiRes.ok) {
+    return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, request, env);
+  }
+
+  try {
+    const cleaned = aiRes.text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const parsed = JSON.parse(cleaned);
+    if (!isRecord(parsed)) {
+      return jsonResponse({ ok: false, error: 'تعذر قراءة صيغة الرد الذكي. حاول مرة أخرى.' }, 502, request, env);
+    }
+    return jsonResponse(
+      {
+        ok: true,
+        item: {
+          term: typeof parsed.term === 'string' && parsed.term.trim() ? parsed.term.trim().slice(0, 200) : term,
+          definition:
+            typeof parsed.definition === 'string' && parsed.definition.trim()
+              ? parsed.definition.trim().slice(0, 2500)
+              : definition,
+          arabicNote: typeof parsed.arabicNote === 'string' ? parsed.arabicNote.trim().slice(0, 1200) : arabicNote,
+          example: typeof parsed.example === 'string' ? parsed.example.trim().slice(0, 600) : example,
+          tag: typeof parsed.tag === 'string' ? parsed.tag.trim().slice(0, 80) : tag,
+        },
+      },
+      200,
+      request,
+      env
+    );
+  } catch {
+    return jsonResponse({ ok: false, error: 'تعذر تحليل الرد الذكي. حاول مرة أخرى.' }, 502, request, env);
+  }
+}
