@@ -1004,7 +1004,142 @@ export const AdminPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Section 0: Nested Subfolders inside this folder */}
+              {/* Section 1: Exams inside this folder (First Priority) */}
+              <div className="app-card space-y-4 rounded-3xl p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ClipboardList className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
+                    <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                      الاختبارات داخل المجلد ({folderExams.length})
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openFolderExam}
+                    className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-sky-300 dark:hover:bg-[#0080FF] dark:hover:text-white"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    اختبار جديد
+                  </button>
+                </div>
+
+                {folderExams.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-8 text-center dark:border-slate-800">
+                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                      لا توجد اختبارات داخل هذا المجلد حتى الآن.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={openFolderExam}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      إنشاء أول اختبار هنا
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                    {folderExams.map((ex) => {
+                      const qCount = getQuestionsForExam(ex.id).length;
+                      return (
+                        <div
+                          key={ex.id}
+                          className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/85 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-[#111B2E]"
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <h4 className="font-heading text-sm font-black text-slate-900 dark:text-white">
+                                {ex.title}
+                              </h4>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {ex.allowGuest && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-extrabold text-[#0080FF] dark:bg-sky-500/15 dark:text-sky-300">
+                                    <Globe className="h-3 w-3" />
+                                    للزوار
+                                  </span>
+                                )}
+                                <span
+                                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                                    ex.isPublished
+                                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                      : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                  }`}
+                                >
+                                  {ex.isPublished ? 'منشور' : 'مسودة'}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                              <span>{qCount} سؤال</span>
+                              <span>•</span>
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3 w-3" />
+                                {ex.durationMinutes ? `${ex.durationMinutes} دقيقة` : 'مفتوح الوقت'}
+                              </span>
+                              <span>•</span>
+                              <span>من {ex.totalPoints} درجات</span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800">
+                            <button
+                              type="button"
+                              onClick={() => updateExam(ex.id, { allowGuest: !ex.allowGuest })}
+                              className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                                ex.allowGuest
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {ex.allowGuest ? (
+                                <>
+                                  <Globe className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                  متاح للزوار
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="h-3.5 w-3.5 text-slate-400" />
+                                  إتاحة للزوار
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateExam(ex.id, { isPublished: !ex.isPublished })}
+                              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+                            >
+                              {ex.isPublished ? (
+                                <>
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                  إخفاء
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="h-3.5 w-3.5 text-emerald-500" />
+                                  نشر
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPendingExamId(ex.id);
+                                setTab('tests');
+                              }}
+                              className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-sky-300 dark:hover:bg-[#0080FF] dark:hover:text-white"
+                            >
+                              <span>إدارة الأسئلة والإعدادات</span>
+                              <ArrowLeft className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Section 2: Nested Subfolders inside this folder */}
               <div className="app-card space-y-4 rounded-3xl p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -1195,141 +1330,6 @@ export const AdminPage: React.FC = () => {
                                 حذف
                               </button>
                             </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Section A: Exams inside this folder */}
-              <div className="app-card space-y-4 rounded-3xl p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <ClipboardList className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
-                    <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
-                      الاختبارات داخل المجلد ({folderExams.length})
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={openFolderExam}
-                    className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-sky-300 dark:hover:bg-[#0080FF] dark:hover:text-white"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    اختبار جديد
-                  </button>
-                </div>
-
-                {folderExams.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-8 text-center dark:border-slate-800">
-                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                      لا توجد اختبارات داخل هذا المجلد حتى الآن.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={openFolderExam}
-                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#0861C5]"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      إنشاء أول اختبار هنا
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                    {folderExams.map((ex) => {
-                      const qCount = getQuestionsForExam(ex.id).length;
-                      return (
-                        <div
-                          key={ex.id}
-                          className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/85 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-[#111B2E]"
-                        >
-                          <div>
-                            <div className="flex items-start justify-between gap-2">
-                              <h4 className="font-heading text-sm font-black text-slate-900 dark:text-white">
-                                {ex.title}
-                              </h4>
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                {ex.allowGuest && (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-extrabold text-[#0080FF] dark:bg-sky-500/15 dark:text-sky-300">
-                                    <Globe className="h-3 w-3" />
-                                    للزوار
-                                  </span>
-                                )}
-                                <span
-                                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                                    ex.isPublished
-                                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                      : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                                  }`}
-                                >
-                                  {ex.isPublished ? 'منشور' : 'مسودة'}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                              <span>{qCount} سؤال</span>
-                              <span>•</span>
-                              <span className="inline-flex items-center gap-1">
-                                <Clock className="h-3 w-3" />
-                                {ex.durationMinutes ? `${ex.durationMinutes} دقيقة` : 'مفتوح الوقت'}
-                              </span>
-                              <span>•</span>
-                              <span>من {ex.totalPoints} درجات</span>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800">
-                            <button
-                              type="button"
-                              onClick={() => updateExam(ex.id, { allowGuest: !ex.allowGuest })}
-                              className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
-                                ex.allowGuest
-                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-                              }`}
-                            >
-                              {ex.allowGuest ? (
-                                <>
-                                  <Globe className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                                  متاح للزوار
-                                </>
-                              ) : (
-                                <>
-                                  <Lock className="h-3.5 w-3.5 text-slate-400" />
-                                  إتاحة للزوار
-                                </>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => updateExam(ex.id, { isPublished: !ex.isPublished })}
-                              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
-                            >
-                              {ex.isPublished ? (
-                                <>
-                                  <EyeOff className="h-3.5 w-3.5" />
-                                  إخفاء
-                                </>
-                              ) : (
-                                <>
-                                  <Eye className="h-3.5 w-3.5 text-emerald-500" />
-                                  نشر
-                                </>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPendingExamId(ex.id);
-                                setTab('tests');
-                              }}
-                              className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-sky-300 dark:hover:bg-[#0080FF] dark:hover:text-white"
-                            >
-                              <span>إدارة الأسئلة والإعدادات</span>
-                              <ArrowLeft className="h-3.5 w-3.5" />
-                            </button>
                           </div>
                         </div>
                       );

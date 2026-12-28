@@ -153,9 +153,11 @@ export const SubjectDetailPage: React.FC = () => {
 
   const childFolders = useMemo(
     () =>
-      folders.filter(
-        (f) => f.parentId === folderId && (!f.isArchived || currentUser?.role === 'admin')
-      ),
+      folders
+        .filter(
+          (f) => f.parentId === folderId && (!f.isArchived || currentUser?.role === 'admin')
+        )
+        .sort((a, b) => Number(Boolean(b.isExamFolder)) - Number(Boolean(a.isExamFolder))),
     [folders, folderId, currentUser?.role]
   );
 
@@ -467,220 +469,8 @@ export const SubjectDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 0. Nested Subfolders — Prestige Layered Academic Folder Showcase */}
-      {tab === 'all' && childFolders.length > 0 && (
-        <section className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0B3C7D] to-[#0080FF] text-white shadow-sm">
-                <FolderOpen className="h-4.5 w-4.5" />
-              </div>
-              <div>
-                <h2 className="font-heading text-lg font-black text-slate-900 sm:text-xl dark:text-white">
-                  المجلدات الفرعية
-                </h2>
-                <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  أقسام ووحدات منظّمة داخل {folder.title}
-                </p>
-              </div>
-            </div>
-            <span className="rounded-full border border-blue-200/80 bg-white/80 px-3 py-1 font-mono text-xs font-black text-[#0066CC] dark:border-sky-500/30 dark:bg-slate-900/80 dark:text-sky-300">
-              {childFolders.length} مجلد
-            </span>
-          </div>
-
-          <div
-            className={
-              viewMode === 'grid'
-                ? 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
-                : 'flex flex-col gap-3.5'
-            }
-          >
-            {childFolders.map((sub) => {
-              const subExamsCount = exams.filter(
-                (e) => e.folderId === sub.id && (e.isPublished || currentUser?.role === 'admin')
-              ).length;
-              const subResCount = resources.filter(
-                (r) => r.folderId === sub.id && !r.isArchived
-              ).length;
-              const subNestedCount = folders.filter(
-                (f) => f.parentId === sub.id && !f.isArchived
-              ).length;
-              const isSubLockedForGuest = isGuest && !sub.allowGuest;
-
-              if (viewMode === 'list') {
-                return (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => navigate(isSubLockedForGuest ? '/login' : `/subjects/${sub.id}`)}
-                    className={`app-card app-card-hover group flex w-full cursor-pointer items-center justify-between gap-4 rounded-2xl p-4 text-right ${
-                      isSubLockedForGuest ? 'opacity-85' : ''
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-4">
-                      <div className="relative flex h-14 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white shadow-sm">
-                        {sub.coverImageUrl ? (
-                          <FolderCoverImage
-                            src={sub.coverImageUrl}
-                            alt={sub.title}
-                            fit={sub.coverFit ?? 'auto'}
-                            compact
-                            zoomOnHover={false}
-                          />
-                        ) : isSubLockedForGuest ? (
-                          <Lock className="h-5 w-5" />
-                        ) : (
-                          <FolderIcon className="h-6 w-6" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="truncate font-heading text-base font-black text-slate-900 transition group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
-                            {sub.title}
-                          </h3>
-                          {sub.code.trim() && (
-                            <span
-                              dir="ltr"
-                              className="rounded-md bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#0066CC] dark:bg-sky-500/15 dark:text-sky-300"
-                            >
-                              {sub.code}
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400">
-                          {subNestedCount > 0 && <span>{subNestedCount} مجلد فرعي</span>}
-                          <span>{subExamsCount} اختبار</span>
-                          <span>•</span>
-                          <span>{subResCount} مورد تعليمي</span>
-                        </div>
-                      </div>
-                    </div>
-                    <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-1 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-sky-500/15 dark:text-sky-400">
-                      {isSubLockedForGuest ? <Lock className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
-                    </span>
-                  </button>
-                );
-              }
-
-              return (
-                <button
-                  key={sub.id}
-                  type="button"
-                  onClick={() => navigate(isSubLockedForGuest ? '/login' : `/subjects/${sub.id}`)}
-                  className={`group relative flex cursor-pointer flex-col text-right ${
-                    isSubLockedForGuest ? 'opacity-85' : ''
-                  }`}
-                >
-                  {/* Signature Layered Folder Tab */}
-                  <div className="mr-5 h-2.5 w-24 rounded-t-xl bg-gradient-to-l from-[#0B3C7D] to-[#0080FF] opacity-90 transition-all group-hover:w-28" />
-
-                  <div className="app-card etqan-folder-card flex w-full flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl">
-                    <div className="relative flex h-36 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white">
-                      {sub.coverImageUrl ? (
-                        <FolderCoverImage
-                          src={sub.coverImageUrl}
-                          alt={sub.title}
-                          fit={sub.coverFit ?? 'auto'}
-                        />
-                      ) : (
-                        <>
-                          <div
-                            className="pointer-events-none absolute inset-0 opacity-[0.12]"
-                            style={{
-                              backgroundImage:
-                                'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.85) 1px, transparent 0)',
-                              backgroundSize: '18px 18px',
-                            }}
-                          />
-                          <div className="relative z-10 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/25 bg-white/15 shadow-lg transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-105">
-                            {isSubLockedForGuest ? (
-                              <Lock className="h-7 w-7 text-white" />
-                            ) : (
-                              <FolderOpen className="h-7 w-7 text-white" />
-                            )}
-                          </div>
-                        </>
-                      )}
-
-                      {sub.code.trim() && (
-                        <span
-                          dir="ltr"
-                          className="absolute top-3 right-3 z-20 rounded-lg border border-white/20 bg-slate-950/65 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-white"
-                        >
-                          {sub.code}
-                        </span>
-                      )}
-
-                      {isGuest && (
-                        <span
-                          className={`absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-[10px] font-extrabold ${
-                            isSubLockedForGuest
-                              ? 'bg-slate-950/75 text-amber-200'
-                              : 'bg-emerald-600/95 text-white'
-                          }`}
-                        >
-                          {isSubLockedForGuest ? (
-                            <>
-                              <Lock className="h-3 w-3" />
-                              للمسجلين فقط
-                            </>
-                          ) : (
-                            <>
-                              <Globe className="h-3 w-3" />
-                              متاح للزوار
-                            </>
-                          )}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-1 flex-col justify-between gap-3 p-4.5">
-                      <div>
-                        <h3 className="line-clamp-1 font-heading text-base font-black text-slate-900 transition group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
-                          {sub.title}
-                        </h3>
-                        {sub.description && (
-                          <p className="mt-1 line-clamp-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                            {sub.description}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                          {subNestedCount > 0 && (
-                            <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                              {subNestedCount} فرعي
-                            </span>
-                          )}
-                          <span className="rounded-lg bg-blue-50 px-2 py-0.5 text-[#0066CC] dark:bg-sky-500/15 dark:text-sky-300">
-                            {subExamsCount} اختبار
-                          </span>
-                          <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            {subResCount} مورد
-                          </span>
-                        </div>
-
-                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-0.5 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-sky-500/15 dark:text-sky-400">
-                          {isSubLockedForGuest ? (
-                            <Lock className="h-3.5 w-3.5" />
-                          ) : (
-                            <ArrowLeft className="h-3.5 w-3.5" />
-                          )}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* 1. Exams & Quizzes Section */}
-      {showExams && (
+      {/* 1. Exams & Quizzes Section (Always First Priority Inside Folder) */}
+      {showExams && (tab === 'exam' || folderExams.length > 0) && (
         <section className="space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -972,7 +762,219 @@ export const SubjectDetailPage: React.FC = () => {
         </section>
       )}
 
-      {/* 2. Educational Resources Section — Premium Showcase Cards */}
+      {/* 2. Nested Subfolders — Second Priority After Exams */}
+      {tab === 'all' && childFolders.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0B3C7D] to-[#0080FF] text-white shadow-sm">
+                <FolderOpen className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <h2 className="font-heading text-lg font-black text-slate-900 sm:text-xl dark:text-white">
+                  المجلدات الفرعية
+                </h2>
+                <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  أقسام ووحدات منظّمة داخل {folder.title}
+                </p>
+              </div>
+            </div>
+            <span className="rounded-full border border-blue-200/80 bg-white/80 px-3 py-1 font-mono text-xs font-black text-[#0066CC] dark:border-sky-500/30 dark:bg-slate-900/80 dark:text-sky-300">
+              {childFolders.length} مجلد
+            </span>
+          </div>
+
+          <div
+            className={
+              viewMode === 'grid'
+                ? 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
+                : 'flex flex-col gap-3.5'
+            }
+          >
+            {childFolders.map((sub) => {
+              const subExamsCount = exams.filter(
+                (e) => e.folderId === sub.id && (e.isPublished || currentUser?.role === 'admin')
+              ).length;
+              const subResCount = resources.filter(
+                (r) => r.folderId === sub.id && !r.isArchived
+              ).length;
+              const subNestedCount = folders.filter(
+                (f) => f.parentId === sub.id && !f.isArchived
+              ).length;
+              const isSubLockedForGuest = isGuest && !sub.allowGuest;
+
+              if (viewMode === 'list') {
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => navigate(isSubLockedForGuest ? '/login' : `/subjects/${sub.id}`)}
+                    className={`app-card app-card-hover group flex w-full cursor-pointer items-center justify-between gap-4 rounded-2xl p-4 text-right ${
+                      isSubLockedForGuest ? 'opacity-85' : ''
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-4">
+                      <div className="relative flex h-14 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white shadow-sm">
+                        {sub.coverImageUrl ? (
+                          <FolderCoverImage
+                            src={sub.coverImageUrl}
+                            alt={sub.title}
+                            fit={sub.coverFit ?? 'auto'}
+                            compact
+                            zoomOnHover={false}
+                          />
+                        ) : isSubLockedForGuest ? (
+                          <Lock className="h-5 w-5" />
+                        ) : (
+                          <FolderIcon className="h-6 w-6" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="truncate font-heading text-base font-black text-slate-900 transition group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
+                            {sub.title}
+                          </h3>
+                          {sub.code.trim() && (
+                            <span
+                              dir="ltr"
+                              className="rounded-md bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#0066CC] dark:bg-sky-500/15 dark:text-sky-300"
+                            >
+                              {sub.code}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400">
+                          {subNestedCount > 0 && <span>{subNestedCount} مجلد فرعي</span>}
+                          <span>{subExamsCount} اختبار</span>
+                          <span>•</span>
+                          <span>{subResCount} مورد تعليمي</span>
+                        </div>
+                      </div>
+                    </div>
+                    <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-1 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-sky-500/15 dark:text-sky-400">
+                      {isSubLockedForGuest ? <Lock className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
+                    </span>
+                  </button>
+                );
+              }
+
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => navigate(isSubLockedForGuest ? '/login' : `/subjects/${sub.id}`)}
+                  className={`group relative flex cursor-pointer flex-col text-right ${
+                    isSubLockedForGuest ? 'opacity-85' : ''
+                  }`}
+                >
+                  {/* Signature Layered Folder Tab */}
+                  <div className="mr-5 h-2.5 w-24 rounded-t-xl bg-gradient-to-l from-[#0B3C7D] to-[#0080FF] opacity-90 transition-all group-hover:w-28" />
+
+                  <div className="app-card etqan-folder-card flex w-full flex-1 flex-col overflow-hidden rounded-3xl rounded-tr-xl">
+                    <div className="relative flex h-36 w-full items-center justify-center overflow-hidden bg-gradient-to-bl from-[#062554] via-[#0B4B9E] to-[#0080FF] text-white">
+                      {sub.coverImageUrl ? (
+                        <FolderCoverImage
+                          src={sub.coverImageUrl}
+                          alt={sub.title}
+                          fit={sub.coverFit ?? 'auto'}
+                        />
+                      ) : (
+                        <>
+                          <div
+                            className="pointer-events-none absolute inset-0 opacity-[0.12]"
+                            style={{
+                              backgroundImage:
+                                'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.85) 1px, transparent 0)',
+                              backgroundSize: '18px 18px',
+                            }}
+                          />
+                          <div className="relative z-10 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/25 bg-white/15 shadow-lg transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-105">
+                            {isSubLockedForGuest ? (
+                              <Lock className="h-7 w-7 text-white" />
+                            ) : (
+                              <FolderOpen className="h-7 w-7 text-white" />
+                            )}
+                          </div>
+                        </>
+                      )}
+
+                      {sub.code.trim() && (
+                        <span
+                          dir="ltr"
+                          className="absolute top-3 right-3 z-20 rounded-lg border border-white/20 bg-slate-950/65 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-white"
+                        >
+                          {sub.code}
+                        </span>
+                      )}
+
+                      {isGuest && (
+                        <span
+                          className={`absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-[10px] font-extrabold ${
+                            isSubLockedForGuest
+                              ? 'bg-slate-950/75 text-amber-200'
+                              : 'bg-emerald-600/95 text-white'
+                          }`}
+                        >
+                          {isSubLockedForGuest ? (
+                            <>
+                              <Lock className="h-3 w-3" />
+                              للمسجلين فقط
+                            </>
+                          ) : (
+                            <>
+                              <Globe className="h-3 w-3" />
+                              متاح للزوار
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-1 flex-col justify-between gap-3 p-4.5">
+                      <div>
+                        <h3 className="line-clamp-1 font-heading text-base font-black text-slate-900 transition group-hover:text-[#0080FF] dark:text-white dark:group-hover:text-sky-400">
+                          {sub.title}
+                        </h3>
+                        {sub.description && (
+                          <p className="mt-1 line-clamp-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                            {sub.description}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                          {subNestedCount > 0 && (
+                            <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                              {subNestedCount} فرعي
+                            </span>
+                          )}
+                          <span className="rounded-lg bg-blue-50 px-2 py-0.5 text-[#0066CC] dark:bg-sky-500/15 dark:text-sky-300">
+                            {subExamsCount} اختبار
+                          </span>
+                          <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {subResCount} مورد
+                          </span>
+                        </div>
+
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0080FF] transition group-hover:-translate-x-0.5 group-hover:bg-[#0080FF] group-hover:text-white dark:bg-sky-500/15 dark:text-sky-400">
+                          {isSubLockedForGuest ? (
+                            <Lock className="h-3.5 w-3.5" />
+                          ) : (
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 3. Educational Resources Section — Third Priority After Subfolders */}
       {filteredResources.length > 0 && (
         <section className="space-y-4">
           <div className="flex items-center justify-between gap-3">

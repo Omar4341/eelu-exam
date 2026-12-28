@@ -576,16 +576,27 @@ export const ChapterSummaryPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('definitions')}
-              className={`touch-target flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+              className={`touch-target flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-2 text-[11px] font-extrabold transition sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm ${
                 activeTab === 'definitions'
                   ? 'bg-[#0080FF] text-white shadow-sm shadow-blue-600/25'
                   : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
               }`}
             >
-              <BookOpen className="h-4 w-4 shrink-0" />
-              <span className="truncate">التعريفات</span>
+              <span className="inline-flex items-center gap-1">
+                <BookOpen className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black leading-none sm:hidden ${
+                    activeTab === 'definitions'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  {totalDefs}
+                </span>
+              </span>
+              <span className="whitespace-nowrap">التعريفات</span>
               <span
-                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black ${
+                className={`hidden rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black sm:inline-block ${
                   activeTab === 'definitions'
                     ? 'bg-white/20 text-white'
                     : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
@@ -600,16 +611,27 @@ export const ChapterSummaryPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('keypoints')}
-              className={`touch-target flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+              className={`touch-target flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-2 text-[11px] font-extrabold transition sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm ${
                 activeTab === 'keypoints'
                   ? 'bg-gradient-to-l from-amber-500 to-orange-500 text-white shadow-sm shadow-amber-500/25'
                   : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
               }`}
             >
-              <Scale className="h-4 w-4 shrink-0" />
-              <span className="truncate">مقارنات ونقاط</span>
+              <span className="inline-flex items-center gap-1">
+                <Scale className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black leading-none sm:hidden ${
+                    activeTab === 'keypoints'
+                      ? 'bg-white/25 text-white'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
+                  }`}
+                >
+                  {totalKeyPoints}
+                </span>
+              </span>
+              <span className="whitespace-nowrap">مقارنات ونقاط</span>
               <span
-                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black ${
+                className={`hidden rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black sm:inline-block ${
                   activeTab === 'keypoints'
                     ? 'bg-white/25 text-white'
                     : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
@@ -627,14 +649,14 @@ export const ChapterSummaryPage: React.FC = () => {
                 setActiveTab('flashcards');
                 setFlipped(false);
               }}
-              className={`touch-target flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+              className={`touch-target flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-2 text-[11px] font-extrabold transition sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm ${
                 activeTab === 'flashcards'
                   ? 'bg-gradient-to-l from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-600/25'
                   : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
               }`}
             >
-              <Layers className="h-4 w-4 shrink-0" />
-              <span className="truncate">بصمجة</span>
+              <Layers className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+              <span className="whitespace-nowrap">بصمجة</span>
             </button>
           )}
         </div>
@@ -709,11 +731,11 @@ export const ChapterSummaryPage: React.FC = () => {
             </div>
 
             {availableTags.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2 dark:border-slate-800">
+              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-slate-200/70 pt-2 pb-0.5 sm:flex-wrap dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setSelectedTag('ALL')}
-                  className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
                     selectedTag === 'ALL'
                       ? 'bg-[#0080FF] text-white'
                       : 'bg-slate-100 text-slate-600 hover:bg-blue-50 dark:bg-slate-800 dark:text-slate-300'
@@ -726,7 +748,7 @@ export const ChapterSummaryPage: React.FC = () => {
                     key={t}
                     type="button"
                     onClick={() => setSelectedTag(t)}
-                    className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                    className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
                       selectedTag === t
                         ? 'bg-[#0080FF] text-white'
                         : 'bg-slate-100 text-slate-600 hover:bg-blue-50 dark:bg-slate-800 dark:text-slate-300'
@@ -749,7 +771,7 @@ export const ChapterSummaryPage: React.FC = () => {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              <div className="grid grid-cols-1 items-start gap-2.5 md:grid-cols-2">
                 {pagedDefinitions.map((item, idx) => {
                   const globalNum = (safePage - 1) * DEFS_PER_PAGE + idx + 1;
                   const isMastered = masteredIds.has(item.id);
@@ -795,7 +817,7 @@ export const ChapterSummaryPage: React.FC = () => {
                           <div className="min-w-0 flex-1">
                             <h3
                               dir={termDir}
-                              className={`truncate font-heading text-sm font-black text-slate-900 sm:text-base dark:text-white ${
+                              className={`font-heading text-sm font-black leading-snug break-words text-slate-900 sm:text-base dark:text-white ${
                                 isPurelyLatin(item.term) ? 'text-left' : 'text-right'
                               }`}
                             >
@@ -935,7 +957,7 @@ export const ChapterSummaryPage: React.FC = () => {
       {/* TAB 2: KEY POINTS & COMPARISONS — Rich Split Visual Cards           */}
       {/* =================================================================== */}
       {activeTab === 'keypoints' && totalKeyPoints > 0 && (
-        <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <section className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
           {guide.keyPoints.map((kp, idx) => {
             const structured = parseStructuredKeyPoint(kp.body);
             const isVs = /\bvs\.?\b|مقارنة|الفرق/i.test(kp.title);
