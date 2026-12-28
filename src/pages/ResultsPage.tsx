@@ -24,7 +24,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { FolderCoverImage } from '../components/FolderCoverImage';
-import { MathBlock, RichMathText } from '../components/MathBlock';
+import { getTextDirection, MathBlock, RichMathText } from '../components/MathBlock';
 import { ProtectedImage } from '../components/ProtectedImage';
 import { useApp } from '../context/AppContext';
 import { translateText } from '../lib/translate';
@@ -744,7 +744,10 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                     </span>
 
                     <div className="min-w-0">
-                      <div dir="auto" className="font-heading text-base font-extrabold text-slate-900 dark:text-white">
+                      <div
+                        dir={getTextDirection(q.prompt)}
+                        className="font-heading text-base font-extrabold text-slate-900 dark:text-white"
+                      >
                         {idx + 1}. <RichMathText text={q.prompt} />
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-bold">
@@ -1051,7 +1054,10 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                               )}
                             </div>
                             <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
-                              <div dir="auto" className="whitespace-pre-line">
+                              <div
+                                dir={getTextDirection(translatedExp ?? activeExplanation)}
+                                className="whitespace-pre-line"
+                              >
                                 <RichMathText text={translatedExp ?? activeExplanation} />
                               </div>
                               <button

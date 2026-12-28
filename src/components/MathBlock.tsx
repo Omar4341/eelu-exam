@@ -139,28 +139,80 @@ function parseRichSegments(input: string): RichSegment[] {
   return segments;
 }
 
+const ARABIC_CHAR_RE = /[\u0600-\u06FF]/;
+
+/**
+ * Smart BiDi direction detector:
+ * HTML `dir="auto"` fails whenever an Arabic sentence starts with an English term
+ * (like "TCP: ..." or "OOP هي..."), flipping the whole sentence backwards.
+ * Any text containing Arabic flows cleanly RTL while `<bdi dir="ltr">` isolates English phrases.
+ */
+export function getTextDirection(text: string): 'rtl' | 'ltr' {
+  if (!text) return 'rtl';
+  if (ARABIC_CHAR_RE.test(text)) return 'rtl';
+  return /[A-Za-z]/.test(text) ? 'ltr' : 'rtl';
+}
+// Matches contiguous English/Latin technical phrases (e.g. "TCP", "in-order delivery", "best-effort IP",
+// "HTTP/2", "C++", "Layer 3") while keeping trailing punctuation (.,:;!?) OUTSIDE <bdi>
+// so Arabic RTL sentence flow and punctuation never flip or scramble.
+const LATIN_PHRASE_RE =
+  /[A-Za-z][A-Za-z0-9_+#]*(?:[./-][A-Za-z0-9_+#]+)*(?:\s+[A-Za-z0-9][A-Za-z0-9_+#]*(?:[./-][A-Za-z0-9_+#]+)*)*/g;
+
+function renderBidiText(value: string, keyPrefix: string): React.ReactNode {
+  if (!ARABIC_CHAR_RE.test(value) || !/[A-Za-z]/.test(value)) {
+    return value;
+  }
+
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  let match: RegExpExecArray | null;
+  LATIN_PHRASE_RE.lastIndex = 0;
+
+  while ((match = LATIN_PHRASE_RE.exec(value)) !== null) {
+    const phrase = match[0];
+    if (!phrase) continue;
+    if (match.index > last) {
+      parts.push(value.slice(last, match.index));
+    }
+    parts.push(
+      <bdi key={`${keyPrefix}-en-${match.index}`} dir="ltr" className="etqan-en-term">
+        {phrase}
+      </bdi>
+    );
+    last = match.index + phrase.length;
+  }
+
+  if (last === 0) return value;
+  if (last < value.length) {
+    parts.push(value.slice(last));
+  }
+  return parts;
+}
+
 interface RichMathTextProps {
   text: string;
   className?: string;
 }
 
 /**
- * Renders mixed Arabic/English text with properly isolated, spaced inline/display KaTeX math
- * and inline/fenced code blocks so math symbols never collide with Arabic RTL text.
+ * Renders mixed Arabic/English text with:
+ * - Automatic `<bdi dir="ltr">` isolation for English terms inside Arabic RTL sentences
+ *   so colons, punctuation, and multi-word English phrases NEVER flip or scramble.
+ * - Properly isolated, spaced inline/display KaTeX math and inline/fenced code blocks.
  */
 export const RichMathText: React.FC<RichMathTextProps> = ({ text, className }) => {
   const segments = useMemo(() => parseRichSegments(text), [text]);
 
   if (segments.length === 0) return null;
   if (segments.length === 1 && segments[0].kind === 'text') {
-    return <span className={className}>{text}</span>;
+    return <span className={className}>{renderBidiText(text, 't0')}</span>;
   }
 
   return (
     <span className={className}>
       {segments.map((seg, i) => {
         if (seg.kind === 'text') {
-          return <React.Fragment key={i}>{seg.value}</React.Fragment>;
+          return <React.Fragment key={i}>{renderBidiText(seg.value, `s${i}`)}</React.Fragment>;
         }
         if (seg.kind === 'inline_math') {
           return <InlineMath key={i} latex={seg.value} />;

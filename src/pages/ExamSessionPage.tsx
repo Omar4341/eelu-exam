@@ -26,7 +26,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AcademicBackdrop } from '../components/AcademicBackdrop';
-import { MathBlock, RichMathText } from '../components/MathBlock';
+import { getTextDirection, MathBlock, RichMathText } from '../components/MathBlock';
 import { ProtectedImage } from '../components/ProtectedImage';
 import { useApp } from '../context/AppContext';
 import { defaultEmptyPayload } from '../lib/grading';
@@ -543,7 +543,10 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
 
           {/* Soft Tinted Inner Prompt Box + "ترجمة السؤال" Button */}
           <div className="mt-6 rounded-2xl bg-slate-50/90 p-5 sm:p-6 dark:bg-slate-800/50">
-            <h2 className="font-heading text-lg font-extrabold leading-relaxed text-slate-900 sm:text-xl dark:text-white">
+            <h2
+              dir={getTextDirection(translatedPrompts[currentQuestion.id] ?? currentQuestion.prompt)}
+              className="font-heading text-lg font-extrabold leading-relaxed text-slate-900 sm:text-xl dark:text-white"
+            >
               <RichMathText text={translatedPrompts[currentQuestion.id] ?? currentQuestion.prompt} />
             </h2>
 
@@ -1197,7 +1200,10 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                         )}
                       </div>
                       <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
-                        <div dir="auto" className="whitespace-pre-line">
+                        <div
+                          dir={getTextDirection(translatedExplanations[currentQuestion.id] ?? activeExplanation)}
+                          className="whitespace-pre-line"
+                        >
                           <RichMathText
                             text={translatedExplanations[currentQuestion.id] ?? activeExplanation}
                           />

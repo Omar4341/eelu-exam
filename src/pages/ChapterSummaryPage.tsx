@@ -6,16 +6,20 @@ import {
   BookMarked,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
+  ChevronUp,
   ClipboardList,
   Edit3,
   Eye,
   EyeOff,
+  Flame,
   Home,
   Layers,
   Lightbulb,
   Lock,
   RotateCcw,
+  Scale,
   Search,
   Shuffle,
   Sparkles,
@@ -23,12 +27,63 @@ import {
 import { useApp } from '../context/AppContext';
 import { RichMathText } from '../components/MathBlock';
 
-type StudyViewMode = 'sheet' | 'flashcards';
+type StudyTab = 'definitions' | 'keypoints' | 'flashcards';
 
-function isMostlyLatin(text: string): boolean {
-  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+const DEFS_PER_PAGE = 8;
+
+function isPurelyLatin(text: string): boolean {
   const arabic = (text.match(/[\u0600-\u06FF]/g) ?? []).length;
-  return latin > arabic;
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  return latin > 0 && arabic === 0;
+}
+
+function getParagraphDir(text: string): 'ltr' | 'rtl' {
+  const arabic = (text.match(/[\u0600-\u06FF]/g) ?? []).length;
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  // Mixed Arabic + English always flows RTL with <bdi dir="ltr"> isolating English phrases.
+  if (arabic > 0) return 'rtl';
+  return latin > 0 ? 'ltr' : 'rtl';
+}
+
+interface ParsedComparisonItem {
+  label: string;
+  body: string;
+}
+
+/**
+ * Splits structured comparison paragraphs like:
+ * "TCP: reliable و in-order... . UDP: unreliable و unordered..."
+ * or multi-line "Label: details" into clean side-by-side comparison cards.
+ */
+function parseStructuredKeyPoint(body: string): ParsedComparisonItem[] | null {
+  const trimmed = body.trim();
+  if (!trimmed) return null;
+
+  // 1. Try splitting by lines or sentence-boundary before a short "Label:" prefix
+  const normalized = trimmed.replace(
+    /([.،؛\n])\s+([A-Za-z\u0600-\u06FF][A-Za-z0-9\u0600-\u06FF /+-]{0,28}):\s+/g,
+    '$1\n$2: '
+  );
+  const rawLines = normalized
+    .split(/\r?\n+/)
+    .map((l) => l.replace(/^[-•*▪]\s*/, '').trim())
+    .filter(Boolean);
+
+  if (rawLines.length < 2) return null;
+
+  const parsed: ParsedComparisonItem[] = [];
+  for (const line of rawLines) {
+    const m = /^([A-Za-z\u0600-\u06FF][A-Za-z0-9\u0600-\u06FF /+-]{0,30})\s*:\s*(.+)$/.exec(line);
+    if (m) {
+      parsed.push({ label: m[1].trim(), body: m[2].trim() });
+    } else if (parsed.length > 0) {
+      parsed[parsed.length - 1].body += ` ${line}`;
+    } else {
+      return null;
+    }
+  }
+
+  return parsed.length >= 2 ? parsed : null;
 }
 
 function loadMasteredIds(examId: string): Set<string> {
@@ -50,17 +105,50 @@ function saveMasteredIds(examId: string, ids: Set<string>) {
   }
 }
 
+const COMPARE_ACCENTS = [
+  {
+    border: 'border-sky-200/90 dark:border-sky-500/30',
+    bg: 'bg-sky-50/70 dark:bg-sky-950/30',
+    pill: 'bg-[#0080FF] text-white',
+  },
+  {
+    border: 'border-violet-200/90 dark:border-violet-500/30',
+    bg: 'bg-violet-50/70 dark:bg-violet-950/30',
+    pill: 'bg-violet-600 text-white',
+  },
+  {
+    border: 'border-emerald-200/90 dark:border-emerald-500/30',
+    bg: 'bg-emerald-50/70 dark:bg-emerald-950/30',
+    pill: 'bg-emerald-600 text-white',
+  },
+  {
+    border: 'border-amber-200/90 dark:border-amber-500/30',
+    bg: 'bg-amber-50/70 dark:bg-amber-950/30',
+    pill: 'bg-amber-500 text-slate-950',
+  },
+];
+
 export const ChapterSummaryPage: React.FC = () => {
   const { examId } = useParams<{ examId: string }>();
   const navigate = useNavigate();
   const { currentUser, isGuest, authLoading, catalogLoading, folders, studyGuides, exams } = useApp();
 
-  const [mode, setMode] = useState<StudyViewMode>('sheet');
+  const exam = exams.find((e) => e.id === examId);
+  const folder = exam ? folders.find((f) => f.id === exam.folderId) : undefined;
+  const guide = studyGuides.find(
+    (g) => g.examId === examId && (g.isPublished || currentUser?.role === 'admin')
+  );
+
+  const [activeTab, setActiveTab] = useState<StudyTab>('definitions');
   const [search, setSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState<string>('ALL');
   const [hideDefinitions, setHideDefinitions] = useState(false);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   const [unmasteredOnly, setUnmasteredOnly] = useState(false);
+  const [expandedAll, setExpandedAll] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [defPage, setDefPage] = useState(1);
+  const [overviewOpen, setOverviewOpen] = useState(false);
   const [masteredIds, setMasteredIds] = useState<Set<string>>(() =>
     examId ? loadMasteredIds(examId) : new Set()
   );
@@ -69,22 +157,33 @@ export const ChapterSummaryPage: React.FC = () => {
   const [cardIndex, setCardIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [shuffledOrder, setShuffledOrder] = useState<string[] | null>(null);
+  const [streak, setStreak] = useState(0);
 
   useEffect(() => {
     if (examId) {
       setMasteredIds(loadMasteredIds(examId));
       setRevealedIds(new Set());
+      setExpandedIds(new Set());
+      setExpandedAll(false);
+      setDefPage(1);
       setCardIndex(0);
       setFlipped(false);
       setShuffledOrder(null);
+      setStreak(0);
     }
   }, [examId]);
 
-  const exam = exams.find((e) => e.id === examId);
-  const folder = exam ? folders.find((f) => f.id === exam.folderId) : undefined;
-  const guide = studyGuides.find(
-    (g) => g.examId === examId && (g.isPublished || currentUser?.role === 'admin')
-  );
+  // If a guide has no definitions yet but has key points, start directly on keypoints tab
+  useEffect(() => {
+    if (guide && guide.definitions.length === 0 && guide.keyPoints.length > 0) {
+      setActiveTab('keypoints');
+    }
+  }, [guide]);
+
+  // Reset pagination when filters change
+  useEffect(() => {
+    setDefPage(1);
+  }, [search, selectedTag, unmasteredOnly]);
 
   const breadcrumbFolders = useMemo(() => {
     if (!folder) return [];
@@ -100,6 +199,14 @@ export const ChapterSummaryPage: React.FC = () => {
   }, [folder, folders]);
 
   const allDefinitions = guide?.definitions ?? [];
+
+  // Auto-open the very first definition so new students immediately see how cards look
+  useEffect(() => {
+    if (allDefinitions.length > 0 && expandedIds.size === 0 && !expandedAll) {
+      setExpandedIds(new Set([allDefinitions[0].id]));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allDefinitions.length, examId]);
 
   const availableTags = useMemo(() => {
     const tags = new Set<string>();
@@ -123,6 +230,13 @@ export const ChapterSummaryPage: React.FC = () => {
       );
     });
   }, [allDefinitions, search, selectedTag, unmasteredOnly, masteredIds]);
+
+  const totalDefPages = Math.max(1, Math.ceil(filteredDefinitions.length / DEFS_PER_PAGE));
+  const safePage = Math.min(defPage, totalDefPages);
+  const pagedDefinitions = useMemo(() => {
+    const start = (safePage - 1) * DEFS_PER_PAGE;
+    return filteredDefinitions.slice(start, start + DEFS_PER_PAGE);
+  }, [filteredDefinitions, safePage]);
 
   const deckDefinitions = useMemo(() => {
     if (!shuffledOrder) return filteredDefinitions;
@@ -167,6 +281,21 @@ export const ChapterSummaryPage: React.FC = () => {
     });
   };
 
+  const toggleExpandCard = (id: string) => {
+    if (expandedAll) {
+      setExpandedAll(false);
+      const allExceptThis = new Set(pagedDefinitions.map((d) => d.id).filter((x) => x !== id));
+      setExpandedIds(allExceptThis);
+      return;
+    }
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   const handleShuffleDeck = () => {
     const ids = filteredDefinitions.map((d) => d.id);
     for (let i = ids.length - 1; i > 0; i--) {
@@ -180,15 +309,15 @@ export const ChapterSummaryPage: React.FC = () => {
 
   if ((!exam || !guide) && (authLoading || catalogLoading)) {
     return (
-      <div role="status" aria-live="polite" className="mx-auto max-w-5xl space-y-6 px-4 pt-6 pb-12 sm:px-6">
-        <div className="app-card space-y-4 rounded-3xl p-6 sm:p-8">
-          <div className="h-4 w-48 animate-pulse rounded-full bg-slate-200/80 dark:bg-slate-800" />
-          <div className="h-8 w-72 animate-pulse rounded-2xl bg-slate-200/80 dark:bg-slate-800" />
-          <div className="h-4 w-full max-w-xl animate-pulse rounded-full bg-slate-200/70 dark:bg-slate-800/80" />
+      <div role="status" aria-live="polite" className="mx-auto max-w-5xl space-y-4 px-4 pt-5 pb-12 sm:px-6">
+        <div className="app-card space-y-3 rounded-3xl p-5 sm:p-6">
+          <div className="h-4 w-40 animate-pulse rounded-full bg-slate-200/80 dark:bg-slate-800" />
+          <div className="h-7 w-64 animate-pulse rounded-2xl bg-slate-200/80 dark:bg-slate-800" />
+          <div className="h-3.5 w-full max-w-md animate-pulse rounded-full bg-slate-200/70 dark:bg-slate-800/80" />
         </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="app-card h-36 animate-pulse rounded-3xl bg-slate-200/50 dark:bg-slate-800/40" />
+            <div key={i} className="app-card h-24 animate-pulse rounded-2xl bg-slate-200/50 dark:bg-slate-800/40" />
           ))}
         </div>
       </div>
@@ -285,482 +414,747 @@ export const ChapterSummaryPage: React.FC = () => {
   }
 
   const totalDefs = allDefinitions.length;
+  const totalKeyPoints = guide.keyPoints.length;
   const masteredCount = allDefinitions.filter((d) => masteredIds.has(d.id)).length;
   const progressPct = totalDefs > 0 ? Math.round((masteredCount / totalDefs) * 100) : 0;
   const activeCard = deckDefinitions[cardIndex] ?? null;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 pt-6 pb-14 sm:px-6">
-      {/* Breadcrumb + Top Back Button */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400">
+    <div className="mx-auto max-w-5xl space-y-4 px-3.5 pt-4 pb-16 sm:space-y-5 sm:px-6 sm:pt-6">
+      {/* Compact Top Navigation Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] font-bold text-slate-500 sm:text-xs dark:text-slate-400"
+        >
           <Link to="/subjects" className="inline-flex items-center gap-1 hover:text-[#0080FF]">
             <Home className="h-3.5 w-3.5" />
             <span>المواد</span>
           </Link>
-          {breadcrumbFolders.map((crumb) => (
+          {breadcrumbFolders.slice(-2).map((crumb) => (
             <React.Fragment key={crumb.id}>
-              <ChevronLeft className="h-3.5 w-3.5 text-slate-400" />
-              <Link to={`/subjects/${crumb.id}`} className="hover:text-[#0080FF]">
+              <ChevronLeft className="h-3 w-3 shrink-0 text-slate-400" />
+              <Link to={`/subjects/${crumb.id}`} className="truncate hover:text-[#0080FF]">
                 {crumb.title}
               </Link>
             </React.Fragment>
           ))}
-          <ChevronLeft className="h-3.5 w-3.5 text-slate-400" />
-          <span className="text-[#0080FF] dark:text-sky-400">ملخص: {exam.title}</span>
+          <ChevronLeft className="h-3 w-3 shrink-0 text-slate-400" />
+          <span className="truncate text-[#0080FF] dark:text-sky-400">{exam.title}</span>
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {currentUser?.role === 'admin' && (
             <Link
               to={`/admin?tab=tests&examId=${exam.id}&editSummary=1`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-extrabold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
+              className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-extrabold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
             >
               <Edit3 className="h-3.5 w-3.5" />
-              تعديل الملخص
+              <span>تعديل</span>
             </Link>
           )}
           <Link
             to={folder ? `/subjects/${folder.id}` : '/subjects'}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <ArrowRight className="h-3.5 w-3.5" />
-            رجوع للمادة
+            <span>رجوع</span>
           </Link>
         </div>
       </div>
 
-      {/* Hero Header Card */}
-      <div className="relative overflow-hidden rounded-3xl border border-blue-200/80 bg-gradient-to-bl from-[#082247] via-[#0B3C7D] to-[#0073E6] p-6 text-white shadow-lg sm:p-8 dark:border-sky-500/30">
-        <div
-          className="pointer-events-none absolute inset-0 opacity-[0.12]"
-          style={{
-            backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.9) 1px, transparent 0)',
-            backgroundSize: '22px 22px',
-          }}
-        />
-        <div className="relative z-10 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3 py-1 text-xs font-extrabold backdrop-blur-xs">
-              <BookMarked className="h-3.5 w-3.5" />
-              <span>ملخص وتعريفات قبل الحل — {exam.title}</span>
-              {!guide.isPublished && (
-                <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950">
-                  مسودة
+      {/* Sleek Compact Gradient Hero Card (Zero Mobile Bloat) */}
+      <div className="relative overflow-hidden rounded-3xl border border-blue-300/40 bg-gradient-to-bl from-[#071D3E] via-[#0B3C7D] to-[#0073E6] p-4 text-white shadow-lg sm:p-6 dark:border-sky-500/30">
+        <div className="pointer-events-none absolute -top-16 -left-16 h-48 w-48 rounded-full bg-sky-300/20 blur-3xl" />
+        <div className="pointer-events-none absolute -right-12 -bottom-16 h-44 w-44 rounded-full bg-indigo-400/20 blur-3xl" />
+
+        <div className="relative z-10 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-2.5 py-0.5 text-[11px] font-extrabold backdrop-blur-xs">
+                  <BookMarked className="h-3 w-3 text-amber-300" />
+                  <span>ملخص قبل الامتحان</span>
                 </span>
+                {!guide.isPublished && (
+                  <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                    مسودة للأدمن
+                  </span>
+                )}
+              </div>
+              <h1 className="mt-1.5 font-heading text-xl font-black leading-snug tracking-tight sm:text-2xl">
+                {guide.title}
+              </h1>
+              {guide.subtitle && (
+                <p className="mt-0.5 text-xs font-semibold text-sky-100/90 sm:text-sm">
+                  <RichMathText text={guide.subtitle} />
+                </p>
               )}
             </div>
 
             <button
               type="button"
               onClick={() => navigate(`/exam/${exam.id}`)}
-              className="touch-target inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-amber-400 px-4 py-2 font-heading text-xs font-black text-slate-950 shadow-md transition hover:bg-amber-300 sm:text-sm"
+              className="touch-target inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-2xl bg-amber-400 px-4 py-2.5 font-heading text-xs font-black text-slate-950 shadow-md transition hover:bg-amber-300 sm:text-sm"
             >
               <ClipboardList className="h-4 w-4" />
-              <span>جاهز؟ ابدأ الاختبار الآن</span>
+              <span>ابدأ الاختبار</span>
               <ArrowLeft className="h-4 w-4" />
             </button>
           </div>
 
-          <div>
-            <h1 className="font-heading text-2xl font-black tracking-tight sm:text-3xl">
-              {guide.title}
-            </h1>
-            {guide.subtitle && (
-              <p className="mt-1 text-sm font-semibold text-sky-100/95">{guide.subtitle}</p>
-            )}
-          </div>
-
+          {/* Collapsible Overview Pill so mobile doesn't get pushed down */}
           {guide.overview && (
-            <p className="max-w-3xl rounded-2xl border border-white/15 bg-white/10 p-4 text-sm leading-relaxed font-medium text-white/95 backdrop-blur-xs">
-              <RichMathText text={guide.overview} />
-            </p>
-          )}
-
-          {/* Stats & Memorization Progress */}
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
-              <span className="rounded-xl bg-white/15 px-3 py-1.5">
-                {totalDefs} تعريف ومصطلح
-              </span>
-              {guide.keyPoints.length > 0 && (
-                <span className="rounded-xl bg-white/15 px-3 py-1.5">
-                  {guide.keyPoints.length} نقطة / مقارنة مهمة
-                </span>
-              )}
-              {totalDefs > 0 && (
-                <span className="rounded-xl bg-emerald-400/20 px-3 py-1.5 text-emerald-100 ring-1 ring-emerald-300/30">
-                  تم حفظ {masteredCount} من {totalDefs} ({progressPct}%)
-                </span>
+            <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-2.5 backdrop-blur-xs">
+              <div
+                dir={getParagraphDir(guide.overview)}
+                className={`text-xs leading-relaxed font-medium text-white/95 sm:text-sm ${
+                  overviewOpen ? '' : 'line-clamp-2'
+                }`}
+              >
+                <RichMathText text={guide.overview} />
+              </div>
+              {guide.overview.length > 130 && (
+                <button
+                  type="button"
+                  onClick={() => setOverviewOpen((v) => !v)}
+                  className="mt-1 text-[11px] font-extrabold text-amber-300 hover:underline"
+                >
+                  {overviewOpen ? 'إخفاء الملخص ▲' : 'اقرأ الملخص بالكامل ▼'}
+                </button>
               )}
             </div>
+          )}
 
-            {totalDefs > 0 && (
-              <div className="flex w-full max-w-xs items-center gap-2.5 sm:w-56">
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/20">
+          {/* Compact Progress Strip */}
+          {totalDefs > 0 && (
+            <div className="flex flex-wrap items-center gap-3 pt-0.5">
+              <div className="flex flex-1 items-center gap-2.5">
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/20">
                   <div
-                    className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+                    className="h-full rounded-full bg-gradient-to-l from-emerald-300 to-emerald-400 transition-all duration-300"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
-                {masteredCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!examId) return;
-                      const empty = new Set<string>();
-                      setMasteredIds(empty);
-                      saveMasteredIds(examId, empty);
-                    }}
-                    title="إعادة تصفير تقدم الحفظ"
-                    className="cursor-pointer rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                <span className="shrink-0 font-mono text-[11px] font-black text-emerald-200">
+                  {masteredCount}/{totalDefs} ({progressPct}%)
+                </span>
               </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Mode Switcher Bar */}
-      {totalDefs > 0 && (
-        <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3 sm:p-4">
-          <div className="inline-flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80">
-            <button
-              type="button"
-              onClick={() => setMode('sheet')}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
-                mode === 'sheet'
-                  ? 'bg-white text-[#0080FF] shadow-xs dark:bg-slate-900 dark:text-sky-400'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-              }`}
-            >
-              <BookOpen className="h-4 w-4" />
-              <span>قائمة التعريفات والمذاكرة</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('flashcards');
-                setFlipped(false);
-              }}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
-                mode === 'flashcards'
-                  ? 'bg-white text-[#0080FF] shadow-xs dark:bg-slate-900 dark:text-sky-400'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-              }`}
-            >
-              <Layers className="h-4 w-4" />
-              <span>وضع البصمجة (Flashcards)</span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {mode === 'sheet' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setHideDefinitions((prev) => !prev);
-                  setRevealedIds(new Set());
-                }}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
-                  hideDefinitions
-                    ? 'border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-                }`}
-              >
-                {hideDefinitions ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                <span>{hideDefinitions ? 'إظهار كل التعريفات' : 'وضع التسميع (إخفاء التعريفات)'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setUnmasteredOnly((prev) => !prev)}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
-                unmasteredOnly
-                  ? 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-              }`}
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              <span>{unmasteredOnly ? 'عرض الكل' : 'اللي لسه محفظتهمش بس'}</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Key Points Section (Shown in Sheet mode) */}
-      {mode === 'sheet' && guide.keyPoints.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
-              <Lightbulb className="h-4.5 w-4.5" />
-            </div>
-            <h2 className="font-heading text-lg font-black text-slate-900 dark:text-white">
-              أهم النقاط والمقارنات في الشابتر
-            </h2>
-          </div>
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-            {guide.keyPoints.map((kp) => (
-              <div
-                key={kp.id}
-                className="app-card rounded-2xl border-r-4 border-r-amber-400 p-4 sm:p-5 dark:border-r-amber-400/80"
-              >
-                <h3 className="font-heading text-sm font-black text-slate-900 sm:text-base dark:text-white">
-                  {kp.title}
-                </h3>
-                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                  <RichMathText text={kp.body} />
-                </p>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Search & Tag Filters */}
-      {totalDefs > 0 && (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 sm:max-w-md">
-            <Search className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="ابحث عن مصطلح أو تعريف..."
-              className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-10 pl-4 text-sm font-semibold text-slate-800 outline-none transition focus:border-[#0080FF] focus:ring-2 focus:ring-[#0080FF]/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-            />
-          </div>
-
-          {availableTags.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSelectedTag('ALL')}
-                className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
-                  selectedTag === 'ALL'
-                    ? 'bg-[#0080FF] text-white'
-                    : 'bg-white text-slate-600 hover:bg-blue-50 dark:bg-slate-900 dark:text-slate-300'
-                }`}
-              >
-                كل الأقسام ({totalDefs})
-              </button>
-              {availableTags.map((t) => (
+              {masteredCount > 0 && (
                 <button
-                  key={t}
                   type="button"
-                  onClick={() => setSelectedTag(t)}
-                  className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
-                    selectedTag === t
-                      ? 'bg-[#0080FF] text-white'
-                      : 'bg-white text-slate-600 hover:bg-blue-50 dark:bg-slate-900 dark:text-slate-300'
-                  }`}
+                  onClick={() => {
+                    if (!examId) return;
+                    const empty = new Set<string>();
+                    setMasteredIds(empty);
+                    saveMasteredIds(examId, empty);
+                  }}
+                  title="إعادة تصفير تقدم الحفظ"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-white/85 hover:bg-white/20"
                 >
-                  {t}
+                  <RotateCcw className="h-3 w-3" />
+                  <span>تصفير</span>
                 </button>
-              ))}
+              )}
             </div>
           )}
         </div>
-      )}
+      </div>
 
-      {/* MODE 1: Cheat Sheet Definitions Grid */}
-      {mode === 'sheet' && totalDefs > 0 && (
-        filteredDefinitions.length === 0 ? (
-          <div className="app-card rounded-3xl p-10 text-center">
-            <p className="text-sm font-bold text-slate-500 dark:text-slate-400">
-              {unmasteredOnly && masteredCount === totalDefs
-                ? 'عاش! أنت علّمت على كل تعريفات الشابتر كمحفوظة 🎉 دلوقتي جاهز تدخل الامتحان!'
-                : 'لا توجد تعريفات مطابقة للبحث أو الفلتر الحالي.'}
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {filteredDefinitions.map((item, idx) => {
-              const isMastered = masteredIds.has(item.id);
-              const isBlurred = hideDefinitions && !revealedIds.has(item.id);
-              const termLtr = isMostlyLatin(item.term);
-              const defLtr = isMostlyLatin(item.definition);
+      {/* 3 Primary Interactive Study Tabs (Eliminates Endless Vertical Scrolling!) */}
+      <div className="sticky top-2 z-20 rounded-2xl border border-slate-200/90 bg-white/95 p-1.5 shadow-sm backdrop-blur-md dark:border-slate-700/80 dark:bg-[#0E172A]/95">
+        <div
+          className={`grid gap-1.5 ${
+            totalKeyPoints > 0 && totalDefs > 0
+              ? 'grid-cols-3'
+              : totalDefs > 0
+                ? 'grid-cols-2'
+                : 'grid-cols-1'
+          }`}
+        >
+          {totalDefs > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('definitions')}
+              className={`touch-target flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+                activeTab === 'definitions'
+                  ? 'bg-[#0080FF] text-white shadow-sm shadow-blue-600/25'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <BookOpen className="h-4 w-4 shrink-0" />
+              <span className="truncate">التعريفات</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black ${
+                  activeTab === 'definitions'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                {totalDefs}
+              </span>
+            </button>
+          )}
 
-              return (
-                <article
-                  key={item.id}
-                  onClick={isBlurred ? () => toggleReveal(item.id) : undefined}
-                  className={`app-card flex flex-col justify-between rounded-3xl border p-5 transition ${
-                    isMastered
-                      ? 'border-emerald-300/90 bg-emerald-50/35 dark:border-emerald-500/35 dark:bg-emerald-950/15'
-                      : 'border-slate-200/80 dark:border-slate-800'
-                  } ${isBlurred ? 'cursor-pointer hover:border-[#0080FF]' : ''}`}
+          {totalKeyPoints > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('keypoints')}
+              className={`touch-target flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+                activeTab === 'keypoints'
+                  ? 'bg-gradient-to-l from-amber-500 to-orange-500 text-white shadow-sm shadow-amber-500/25'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Scale className="h-4 w-4 shrink-0" />
+              <span className="truncate">مقارنات ونقاط</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black ${
+                  activeTab === 'keypoints'
+                    ? 'bg-white/25 text-white'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
+                }`}
+              >
+                {totalKeyPoints}
+              </span>
+            </button>
+          )}
+
+          {totalDefs > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('flashcards');
+                setFlipped(false);
+              }}
+              className={`touch-target flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+                activeTab === 'flashcards'
+                  ? 'bg-gradient-to-l from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-600/25'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Layers className="h-4 w-4 shrink-0" />
+              <span className="truncate">بصمجة</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* =================================================================== */}
+      {/* TAB 1: DEFINITIONS — Compact Interactive Accordion + Pagination     */}
+      {/* =================================================================== */}
+      {activeTab === 'definitions' && totalDefs > 0 && (
+        <section className="space-y-3.5">
+          {/* Compact Search + Quick Study Controls */}
+          <div className="app-card space-y-2.5 rounded-2xl p-3 sm:p-4">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="ابحث عن مصطلح أو تعريف..."
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-9 pl-3 text-xs font-semibold text-slate-800 outline-none transition focus:border-[#0080FF] sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (expandedAll) {
+                      setExpandedAll(false);
+                      setExpandedIds(new Set());
+                    } else {
+                      setExpandedAll(true);
+                    }
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-slate-700 transition hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-lg bg-[#0080FF]/10 px-2 font-mono text-xs font-black text-[#0080FF] dark:bg-sky-500/15 dark:text-sky-300">
-                          {idx + 1}
-                        </span>
-                        {item.tag && (
-                          <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            {item.tag}
-                          </span>
-                        )}
-                      </div>
+                  {expandedAll ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  <span>{expandedAll ? 'طي الكل' : 'فتح الكل'}</span>
+                </button>
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleMastered(item.id);
-                        }}
-                        className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-extrabold transition ${
-                          isMastered
-                            ? 'bg-emerald-600 text-white shadow-xs hover:bg-emerald-700'
-                            : 'bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-emerald-500/15 dark:hover:text-emerald-300'
-                        }`}
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>{isMastered ? 'حفظته' : 'علّم كمحفوظ'}</span>
-                      </button>
-                    </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHideDefinitions((prev) => !prev);
+                    setRevealedIds(new Set());
+                    if (!hideDefinitions) setExpandedAll(true);
+                  }}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                    hideDefinitions
+                      ? 'border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                  }`}
+                >
+                  {hideDefinitions ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  <span>{hideDefinitions ? 'إظهار التعريفات' : 'وضع التسميع'}</span>
+                </button>
 
-                    <h3
-                      dir={termLtr ? 'ltr' : 'rtl'}
-                      className={`mt-3 font-heading text-lg font-black text-slate-900 dark:text-white ${
-                        termLtr ? 'text-left' : 'text-right'
+                <button
+                  type="button"
+                  onClick={() => setUnmasteredOnly((prev) => !prev)}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                    unmasteredOnly
+                      ? 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>{unmasteredOnly ? 'الكل' : 'المتبقي بس'}</span>
+                </button>
+              </div>
+            </div>
+
+            {availableTags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTag('ALL')}
+                  className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                    selectedTag === 'ALL'
+                      ? 'bg-[#0080FF] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-blue-50 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  الكل ({totalDefs})
+                </button>
+                {availableTags.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setSelectedTag(t)}
+                    className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                      selectedTag === t
+                        ? 'bg-[#0080FF] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-blue-50 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {filteredDefinitions.length === 0 ? (
+            <div className="app-card rounded-3xl p-8 text-center">
+              <p className="text-sm font-bold text-slate-500 dark:text-slate-400">
+                {unmasteredOnly && masteredCount === totalDefs
+                  ? 'عاش! أنت خلّصت حفظ كل تعريفات الامتحان 🎉 دلوقتي جاهز تدخل تحل!'
+                  : 'لا توجد تعريفات مطابقة للبحث أو الفلتر الحالي.'}
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {pagedDefinitions.map((item, idx) => {
+                  const globalNum = (safePage - 1) * DEFS_PER_PAGE + idx + 1;
+                  const isMastered = masteredIds.has(item.id);
+                  const isOpen = expandedAll || expandedIds.has(item.id);
+                  const isBlurred = hideDefinitions && !revealedIds.has(item.id);
+                  const termDir = getParagraphDir(item.term);
+                  const defDir = getParagraphDir(item.definition);
+
+                  return (
+                    <article
+                      key={item.id}
+                      className={`overflow-hidden rounded-2xl border transition ${
+                        isMastered
+                          ? 'border-emerald-300/90 bg-gradient-to-bl from-emerald-50/80 to-white shadow-xs dark:border-emerald-500/40 dark:from-emerald-950/25 dark:to-[#111B2E]'
+                          : isOpen
+                            ? 'border-[#0080FF]/45 bg-white shadow-sm dark:border-sky-500/40 dark:bg-[#111B2E]'
+                            : 'border-slate-200/90 bg-white/95 hover:border-blue-300 dark:border-slate-800 dark:bg-[#111B2E]'
                       }`}
                     >
-                      {item.term}
-                    </h3>
-
-                    <div className="relative mt-3">
+                      {/* Compact Tappable Header Bar (Saves Massive Scroll Space on Phone!) */}
                       <div
-                        dir={defLtr ? 'ltr' : 'rtl'}
-                        className={`rounded-2xl bg-slate-50/90 p-3.5 text-sm leading-relaxed font-medium text-slate-700 transition dark:bg-slate-900/70 dark:text-slate-200 ${
-                          defLtr ? 'text-left' : 'text-right'
-                        } ${isBlurred ? 'select-none blur-md opacity-45' : ''}`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => toggleExpandCard(item.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            toggleExpandCard(item.id);
+                          }
+                        }}
+                        className="flex cursor-pointer items-center justify-between gap-2.5 px-3.5 py-3 select-none"
                       >
-                        <RichMathText text={item.definition} />
-                      </div>
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-black ${
+                              isMastered
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-gradient-to-br from-[#0B3C7D] to-[#0080FF] text-white'
+                            }`}
+                          >
+                            {globalNum}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <h3
+                              dir={termDir}
+                              className={`truncate font-heading text-sm font-black text-slate-900 sm:text-base dark:text-white ${
+                                isPurelyLatin(item.term) ? 'text-left' : 'text-right'
+                              }`}
+                            >
+                              <RichMathText text={item.term} />
+                            </h3>
+                            {item.tag && (
+                              <span className="mt-0.5 inline-block rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                                {item.tag}
+                              </span>
+                            )}
+                          </div>
+                        </div>
 
-                      {isBlurred && (
-                        <div className="absolute inset-0 flex items-center justify-center">
-                          <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E335D] px-3.5 py-2 text-xs font-extrabold text-white shadow-md dark:bg-[#0080FF]">
-                            <Eye className="h-3.5 w-3.5" />
-                            اضغط لإظهار التعريف
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleMastered(item.id);
+                            }}
+                            title={isMastered ? 'تم الحفظ' : 'علّم كمحفوظ'}
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-xl px-2 py-1 text-[10px] font-extrabold transition ${
+                              isMastered
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">{isMastered ? 'حفظته' : 'احفظ'}</span>
+                          </button>
+                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100/90 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                            {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                           </span>
                         </div>
+                      </div>
+
+                      {/* Expandable Definition Body */}
+                      {isOpen && (
+                        <div className="space-y-2.5 border-t border-slate-100 px-3.5 pt-3 pb-3.5 dark:border-slate-800/80">
+                          <div
+                            className={`relative ${isBlurred ? 'cursor-pointer' : ''}`}
+                            onClick={isBlurred ? () => toggleReveal(item.id) : undefined}
+                          >
+                            <div
+                              dir={defDir}
+                              className={`rounded-xl bg-slate-50/90 p-3 text-xs leading-relaxed font-semibold text-slate-700 transition sm:text-sm dark:bg-slate-900/75 dark:text-slate-200 ${
+                                defDir === 'ltr' ? 'text-left' : 'text-right'
+                              } ${isBlurred ? 'select-none blur-md opacity-45' : ''}`}
+                            >
+                              <RichMathText text={item.definition} />
+                            </div>
+                            {isBlurred && (
+                              <div className="absolute inset-0 flex items-center justify-center">
+                                <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E335D] px-3 py-1.5 text-xs font-extrabold text-white shadow-md dark:bg-[#0080FF]">
+                                  <Eye className="h-3.5 w-3.5" />
+                                  اضغط لكشف التعريف
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          {!isBlurred && item.arabicNote && (
+                            <div
+                              dir="rtl"
+                              className="flex items-start gap-2 rounded-xl border border-sky-200/80 bg-gradient-to-l from-sky-50 to-indigo-50/60 px-3 py-2.5 text-xs leading-relaxed font-bold text-sky-950 dark:border-sky-500/25 dark:from-sky-950/40 dark:to-indigo-950/30 dark:text-sky-100"
+                            >
+                              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
+                              <div className="min-w-0 flex-1 text-right">
+                                <RichMathText text={item.arabicNote} />
+                              </div>
+                            </div>
+                          )}
+
+                          {!isBlurred && item.example && (
+                            <div
+                              dir={getParagraphDir(item.example)}
+                              className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700/70 dark:bg-slate-900/60 dark:text-slate-300"
+                            >
+                              <span className="font-extrabold text-slate-900 dark:text-white">مثال: </span>
+                              <RichMathText text={item.example} />
+                            </div>
+                          )}
+                        </div>
                       )}
-                    </div>
+                    </article>
+                  );
+                })}
+              </div>
 
-                    {!isBlurred && item.arabicNote && (
-                      <div className="mt-3 flex items-start gap-2 rounded-2xl border border-sky-200/80 bg-sky-50/75 px-3.5 py-2.5 text-xs leading-relaxed font-bold text-sky-950 dark:border-sky-500/25 dark:bg-sky-950/35 dark:text-sky-100">
-                        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
-                        <RichMathText text={item.arabicNote} />
-                      </div>
-                    )}
+              {/* Clean Pagination Controls (Zero Endless Scrolling!) */}
+              {totalDefPages > 1 && (
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white/90 px-3.5 py-2.5 shadow-2xs dark:border-slate-800 dark:bg-[#111B2E]">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setDefPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <ArrowRight className="h-3.5 w-3.5" />
+                    <span>السابق</span>
+                  </button>
 
-                    {!isBlurred && item.example && (
-                      <div className="mt-2.5 rounded-xl border border-slate-200/70 bg-white/80 px-3 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700/70 dark:bg-slate-900/60 dark:text-slate-300">
-                        <span className="font-extrabold text-slate-800 dark:text-slate-100">مثال: </span>
-                        <span dir="auto">
-                          <RichMathText text={item.example} />
-                        </span>
-                      </div>
-                    )}
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: totalDefPages }, (_, i) => i + 1).map((pageNum) => (
+                      <button
+                        key={pageNum}
+                        type="button"
+                        onClick={() => setDefPage(pageNum)}
+                        className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl font-mono text-xs font-black transition ${
+                          pageNum === safePage
+                            ? 'bg-[#0080FF] text-white shadow-xs'
+                            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {pageNum}
+                      </button>
+                    ))}
                   </div>
-                </article>
-              );
-            })}
-          </div>
-        )
+
+                  <button
+                    type="button"
+                    disabled={safePage >= totalDefPages}
+                    onClick={() => setDefPage((p) => Math.min(totalDefPages, p + 1))}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <span>التالي</span>
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
       )}
 
-      {/* MODE 2: Interactive Flashcards ("وضع البصمجة") */}
-      {mode === 'flashcards' && totalDefs > 0 && (
+      {/* =================================================================== */}
+      {/* TAB 2: KEY POINTS & COMPARISONS — Rich Split Visual Cards           */}
+      {/* =================================================================== */}
+      {activeTab === 'keypoints' && totalKeyPoints > 0 && (
+        <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {guide.keyPoints.map((kp, idx) => {
+            const structured = parseStructuredKeyPoint(kp.body);
+            const isVs = /\bvs\.?\b|مقارنة|الفرق/i.test(kp.title);
+
+            return (
+              <article
+                key={kp.id}
+                className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-[#111B2E]"
+              >
+                {/* Colorful Top Header Strip */}
+                <div
+                  className={`flex items-center justify-between gap-2.5 border-b px-4 py-3 ${
+                    isVs
+                      ? 'border-indigo-100 bg-gradient-to-l from-indigo-50 via-sky-50/70 to-white dark:border-indigo-500/20 dark:from-indigo-950/50 dark:via-sky-950/30 dark:to-[#111B2E]'
+                      : 'border-amber-100 bg-gradient-to-l from-amber-50 via-orange-50/50 to-white dark:border-amber-500/20 dark:from-amber-950/40 dark:via-orange-950/20 dark:to-[#111B2E]'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${
+                        isVs
+                          ? 'bg-gradient-to-br from-indigo-600 to-[#0080FF]'
+                          : 'bg-gradient-to-br from-amber-500 to-orange-500'
+                      }`}
+                    >
+                      {isVs ? <Scale className="h-4 w-4" /> : <Lightbulb className="h-4 w-4" />}
+                    </div>
+                    <h3
+                      dir={isPurelyLatin(kp.title) ? 'ltr' : 'rtl'}
+                      className="truncate font-heading text-sm font-black text-slate-900 sm:text-base dark:text-white"
+                    >
+                      <RichMathText text={kp.title} />
+                    </h3>
+                  </div>
+
+                  <span className="shrink-0 rounded-full bg-white/90 px-2.5 py-0.5 font-mono text-[10px] font-black text-slate-500 ring-1 ring-slate-200/80 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
+                    #{idx + 1}
+                  </span>
+                </div>
+
+                {/* Body: Auto-split Comparison Sub-Cards OR Clean Isolated BiDi Paragraph */}
+                <div className="p-4">
+                  {structured ? (
+                    <div className="grid grid-cols-1 gap-2.5">
+                      {structured.map((part, pIdx) => {
+                        const accent = COMPARE_ACCENTS[pIdx % COMPARE_ACCENTS.length];
+                        return (
+                          <div
+                            key={pIdx}
+                            className={`rounded-2xl border p-3 ${accent.border} ${accent.bg}`}
+                          >
+                            <div className="mb-1.5 flex items-center gap-2">
+                              <span
+                                dir={isPurelyLatin(part.label) ? 'ltr' : 'rtl'}
+                                className={`inline-flex items-center rounded-lg px-2.5 py-0.5 font-heading text-xs font-black shadow-2xs ${accent.pill}`}
+                              >
+                                {part.label}
+                              </span>
+                            </div>
+                            <p
+                              dir={getParagraphDir(part.body)}
+                              className="text-xs leading-relaxed font-semibold text-slate-700 sm:text-sm dark:text-slate-200"
+                            >
+                              <RichMathText text={part.body} />
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p
+                      dir={getParagraphDir(kp.body)}
+                      className="whitespace-pre-line text-xs leading-loose font-semibold text-slate-700 sm:text-sm dark:text-slate-200"
+                    >
+                      <RichMathText text={kp.body} />
+                    </p>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 3: GAMIFIED FLASHCARDS ("وضع البصمجة") — Fits 1 Mobile Screen  */}
+      {/* =================================================================== */}
+      {activeTab === 'flashcards' && totalDefs > 0 && (
         deckDefinitions.length === 0 ? (
-          <div className="app-card rounded-3xl p-10 text-center">
+          <div className="app-card rounded-3xl p-8 text-center">
             <p className="text-sm font-bold text-slate-500 dark:text-slate-400">
               {unmasteredOnly && masteredCount === totalDefs
-                ? 'ألف مبروك! خلّصت حفظ كل بطاقات الشابتر 🎉 ادخل على الامتحان واختبر نفسك!'
+                ? 'ألف مبروك! خلّصت حفظ كل بطاقات الامتحان 🎉 ادخل اختبر نفسك دلوقتي!'
                 : 'لا توجد بطاقات للعرض حسب الفلتر الحالي.'}
             </p>
           </div>
         ) : activeCard ? (
-          <div className="mx-auto max-w-2xl space-y-4">
-            <div className="flex items-center justify-between text-xs font-extrabold text-slate-500 dark:text-slate-400">
-              <span>
-                بطاقة {cardIndex + 1} من {deckDefinitions.length}
-              </span>
-              <button
-                type="button"
-                onClick={handleShuffleDeck}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-700 transition hover:border-[#0080FF] hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              >
-                <Shuffle className="h-3.5 w-3.5" />
-                خلط البطاقات
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setFlipped((f) => !f)}
-              className="app-card group relative flex min-h-[300px] w-full cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-blue-200/80 p-7 text-center shadow-md transition hover:border-[#0080FF] sm:p-10 dark:border-sky-500/30 dark:hover:border-sky-400"
-            >
-              <div className="absolute top-4 right-4 left-4 flex items-center justify-between">
-                <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-[#0080FF] dark:bg-sky-500/15 dark:text-sky-300">
-                  {flipped ? 'الإجابة والتعريف' : 'المصطلح — اختبر نفسك'}
+          <div className="mx-auto max-w-2xl space-y-3.5">
+            {/* Compact Deck Status Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs font-extrabold">
+              <div className="flex items-center gap-2">
+                <span className="rounded-xl bg-white px-3 py-1 font-mono text-slate-700 shadow-2xs ring-1 ring-slate-200/80 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700">
+                  {cardIndex + 1} / {deckDefinitions.length}
                 </span>
-                {activeCard.tag && (
-                  <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                    {activeCard.tag}
+                {streak >= 2 && (
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 px-2.5 py-1 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                    <Flame className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+                    <span>{streak} ورا بعض!</span>
                   </span>
                 )}
               </div>
 
-              {!flipped ? (
-                <div className="space-y-4 py-8">
-                  <h2
-                    dir={isMostlyLatin(activeCard.term) ? 'ltr' : 'rtl'}
-                    className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white"
-                  >
-                    {activeCard.term}
-                  </h2>
-                  <p className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-4 py-1.5 text-xs font-bold text-slate-500 transition group-hover:bg-blue-50 group-hover:text-[#0080FF] dark:bg-slate-800 dark:text-slate-300">
-                    <Eye className="h-3.5 w-3.5" />
-                    اضغط على البطاقة لإظهار التعريف
-                  </p>
-                </div>
-              ) : (
-                <div className="w-full space-y-4 pt-8 text-right">
-                  <div
-                    dir={isMostlyLatin(activeCard.definition) ? 'ltr' : 'rtl'}
-                    className={`rounded-2xl bg-slate-50 p-4 text-base leading-relaxed font-bold text-slate-800 dark:bg-slate-900/80 dark:text-slate-100 ${
-                      isMostlyLatin(activeCard.definition) ? 'text-left' : 'text-right'
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setUnmasteredOnly((prev) => !prev)}
+                  className={`cursor-pointer rounded-xl border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                    unmasteredOnly
+                      ? 'border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-300'
+                      : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                  }`}
+                >
+                  {unmasteredOnly ? 'كل البطاقات' : 'المتبقي بس'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShuffleDeck}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-extrabold text-slate-700 hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <Shuffle className="h-3.5 w-3.5" />
+                  <span>خلط</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Layered Flashcard Stack */}
+            <div className="relative">
+              <div className="pointer-events-none absolute inset-x-4 -bottom-2 h-6 rounded-b-3xl bg-indigo-200/60 dark:bg-indigo-950/60" />
+              <button
+                type="button"
+                onClick={() => setFlipped((f) => !f)}
+                className={`relative z-10 flex min-h-[260px] w-full cursor-pointer flex-col justify-between rounded-3xl border-2 p-5 text-right shadow-md transition-all duration-200 sm:min-h-[290px] sm:p-7 ${
+                  flipped
+                    ? 'border-emerald-400 bg-gradient-to-br from-emerald-50/90 via-white to-sky-50/70 dark:border-emerald-500/60 dark:from-emerald-950/40 dark:via-[#111B2E] dark:to-sky-950/30'
+                    : 'border-indigo-200 bg-gradient-to-br from-white via-blue-50/35 to-indigo-50/60 hover:border-[#0080FF] dark:border-indigo-500/35 dark:from-[#131F36] dark:via-[#111B2E] dark:to-indigo-950/30'
+                }`}
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span
+                    className={`rounded-full px-3 py-1 text-[11px] font-black ${
+                      flipped
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-indigo-600 text-white'
                     }`}
                   >
-                    <RichMathText text={activeCard.definition} />
-                  </div>
-                  {activeCard.arabicNote && (
-                    <div className="flex items-start gap-2 rounded-2xl border border-sky-200 bg-sky-50/80 p-3.5 text-sm font-bold text-sky-950 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-100">
-                      <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
-                      <RichMathText text={activeCard.arabicNote} />
-                    </div>
-                  )}
-                  {activeCard.example && (
-                    <div className="rounded-xl bg-white/80 px-3.5 py-2.5 text-xs font-semibold text-slate-600 dark:bg-slate-800/70 dark:text-slate-300">
-                      <span className="font-extrabold text-slate-900 dark:text-white">مثال: </span>
-                      <span dir="auto">
-                        <RichMathText text={activeCard.example} />
-                      </span>
-                    </div>
+                    {flipped ? 'الإجابة والتعريف' : 'المصطلح — اختبر نفسك'}
+                  </span>
+                  {activeCard.tag && (
+                    <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      {activeCard.tag}
+                    </span>
                   )}
                 </div>
-              )}
-            </button>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {!flipped ? (
+                  <div className="my-auto py-6 text-center">
+                    <div
+                      dir={getParagraphDir(activeCard.term)}
+                      className="font-heading text-2xl font-black text-slate-900 sm:text-3xl dark:text-white"
+                    >
+                      <RichMathText text={activeCard.term} />
+                    </div>
+                    <p className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3.5 py-1 text-xs font-extrabold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>اضغط على البطاقة لإظهار التعريف</span>
+                    </p>
+                  </div>
+                ) : (
+                  <div className="my-auto space-y-3 py-3">
+                    <div
+                      dir={getParagraphDir(activeCard.definition)}
+                      className={`text-sm leading-relaxed font-bold text-slate-800 sm:text-base dark:text-slate-100 ${
+                        getParagraphDir(activeCard.definition) === 'ltr' ? 'text-left' : 'text-right'
+                      }`}
+                    >
+                      <RichMathText text={activeCard.definition} />
+                    </div>
+                    {activeCard.arabicNote && (
+                      <div
+                        dir="rtl"
+                        className="flex items-start gap-2 rounded-2xl border border-sky-200 bg-sky-50/90 p-3 text-xs leading-relaxed font-bold text-sky-950 sm:text-sm dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-100"
+                      >
+                        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
+                        <div className="min-w-0 flex-1 text-right">
+                          <RichMathText text={activeCard.arabicNote} />
+                        </div>
+                      </div>
+                    )}
+                    {activeCard.example && (
+                      <div
+                        dir={getParagraphDir(activeCard.example)}
+                        className="rounded-xl bg-white/90 px-3 py-2 text-xs font-semibold text-slate-600 dark:bg-slate-800/70 dark:text-slate-300"
+                      >
+                        <span className="font-extrabold text-slate-900 dark:text-white">مثال: </span>
+                        <RichMathText text={activeCard.example} />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex w-full items-center justify-between text-[11px] font-bold text-slate-400">
+                  <span>{masteredIds.has(activeCard.id) ? 'محفوظة ✓' : 'قيد المراجعة'}</span>
+                  <span>اضغط للقلب</span>
+                </div>
+              </button>
+            </div>
+
+            {/* Big Thumb-Friendly Controls */}
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               <button
                 type="button"
                 onClick={() => {
@@ -777,6 +1171,7 @@ export const ChapterSummaryPage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   toggleMastered(activeCard.id, false);
+                  setStreak(0);
                   setCardIndex((i) => (i + 1) % deckDefinitions.length);
                   setFlipped(false);
                 }}
@@ -790,6 +1185,7 @@ export const ChapterSummaryPage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   toggleMastered(activeCard.id, true);
+                  setStreak((s) => s + 1);
                   if (deckDefinitions.length > 1) {
                     setCardIndex((i) => (i + 1) % deckDefinitions.length);
                   }
@@ -817,23 +1213,20 @@ export const ChapterSummaryPage: React.FC = () => {
         ) : null
       )}
 
-      {/* Bottom Exam CTA */}
-      <div className="app-card flex flex-col items-start justify-between gap-4 rounded-3xl border-2 border-[#0080FF]/30 bg-gradient-to-l from-blue-50/90 to-white p-6 sm:flex-row sm:items-center dark:border-sky-500/30 dark:from-sky-950/35 dark:to-slate-900/90">
+      {/* Sleek Bottom Exam CTA */}
+      <div className="app-card flex flex-col items-start justify-between gap-3 rounded-3xl border border-[#0080FF]/30 bg-gradient-to-l from-blue-50/90 to-white p-4 sm:flex-row sm:items-center sm:p-5 dark:border-sky-500/30 dark:from-sky-950/35 dark:to-slate-900/90">
         <div>
-          <p className="text-xs font-extrabold text-[#0080FF] dark:text-sky-400">
-            الخطوة التالية بعد مذاكرة الملخص
+          <p className="text-[11px] font-extrabold text-[#0080FF] dark:text-sky-400">
+            جاهز تختبر نفسك؟
           </p>
-          <h2 className="mt-1 font-heading text-xl font-black text-slate-900 dark:text-white">
-            اختبر حفظك في «{exam.title}»
+          <h2 className="mt-0.5 font-heading text-base font-black text-slate-900 sm:text-lg dark:text-white">
+            ابدأ «{exam.title}» دلوقتي
           </h2>
-          <p className="mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-            ابدأ الحل الآن مع الحفظ التلقائي والتصحيح الفوري.
-          </p>
         </div>
         <button
           type="button"
           onClick={() => navigate(`/exam/${exam.id}`)}
-          className="touch-target inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-[#0080FF] px-6 py-3 font-heading text-sm font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-[#0861C5]"
+          className="touch-target inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#0080FF] px-5 py-3 font-heading text-sm font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-[#0861C5] sm:w-auto"
         >
           <span>ابدأ الاختبار الآن</span>
           <ArrowLeft className="h-4 w-4" />

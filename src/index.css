@@ -79,7 +79,15 @@
   }
 }
 
-/* RTL-safe isolated KaTeX math & inline code spacing so formulas never stick to Arabic words */
+/* RTL-safe isolated English terms, KaTeX math & inline code so nothing flips or sticks to Arabic text */
+.etqan-en-term {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline;
+  font-weight: 700;
+  letter-spacing: 0.005em;
+}
+
 .etqan-math-inline {
   display: inline-block;
   direction: ltr;
