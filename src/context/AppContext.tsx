@@ -11,7 +11,7 @@ import {
   type TicketListItem,
 } from '../services/ticketService';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import { safeHttpsUrl, safeYouTubeEmbedUrl } from '../lib/safeUrl';
+import { safeHttpsUrl, safeVideoEmbedUrl } from '../lib/safeUrl';
 import { examService } from '../services/examService';
 import { createAdminCatalogActions, type AdminCatalog, type AdminCatalogActions } from '../services/adminCatalog';
 import { fileService } from '../services/fileService';
@@ -153,7 +153,9 @@ interface AppContextValue extends AttemptEngine, AdminCatalogActions {
   updateFolder: (folderId: string, patch: Partial<Omit<Folder, 'id'>>) => void;
   deleteFolder: (folderId: string) => void;
   updateFolderCover: (folderId: string, coverImageUrl: string | undefined) => void;
-  addFolderResource: (res: Omit<FolderResource, 'id'>) => void;
+  addFolderResource: (
+    res: Omit<FolderResource, 'id'>
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   updateFolderResourceThumbnail: (resourceId: string, thumbnailUrl: string | undefined) => void;
   archiveFolderResource: (resourceId: string) => void;
   saveStudyGuide: (
@@ -1193,26 +1195,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const addFolderResource = useCallback(
-    (res: Omit<FolderResource, 'id'>) => {
-      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+    async (
+      res: Omit<FolderResource, 'id'>
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') {
+        return { ok: false, error: 'صلاحية الأدمن مطلوبة لإضافة الموارد.' };
+      }
       // Enforce strict URL allowlist (Audit H5) on all non-file resource URLs
       let sanitizedUrl = res.url;
       if (!res.fileId && res.url.trim()) {
         const checked =
-          res.resourceType === 'video' ? safeYouTubeEmbedUrl(res.url) : safeHttpsUrl(res.url);
-        if (!checked) return;
+          res.resourceType === 'video' ? safeVideoEmbedUrl(res.url) : safeHttpsUrl(res.url);
+        if (!checked) {
+          return {
+            ok: false,
+            error:
+              res.resourceType === 'video'
+                ? 'رابط الفيديو غير صالح. الصق رابط فيديو من YouTube أو Google Drive (مثل https://drive.google.com/file/d/...).'
+                : 'الرابط غير صالح. يرجى إدخال رابط يبدأ بـ https://.',
+          };
+        }
         sanitizedUrl = checked;
       }
       const id = generateUuid();
       const created: FolderResource = { ...res, url: sanitizedUrl, id };
+      if (isSupabaseConfigured) {
+        const remote = await examService.addFolderResourceRemote(created);
+        if (!remote.ok) {
+          const msg = remote.error ?? '';
+          if (/rls|policy|forbidden|mfa|aal2|42501/i.test(msg)) {
+            return {
+              ok: false,
+              error: 'يتطلب حفظ المورد صلاحية أدمن مفعّل بالتحقق بخطوتين (MFA). تأكد من جلستك وحاول مجدداً.',
+            };
+          }
+          return { ok: false, error: 'تعذر حفظ المورد على الخادم. حاول مرة أخرى.' };
+        }
+      }
       commitState((prev) => ({
         ...prev,
         resources: [created, ...prev.resources],
         auditLogs: appendAudit(prev, 'RESOURCE_ADDED', 'resource', id, `إضافة مورد (${res.resourceType}): ${res.title}`),
       }));
-      if (isSupabaseConfigured) {
-        void examService.addFolderResourceRemote(created);
-      }
+      return { ok: true };
     },
     [commitState]
   );

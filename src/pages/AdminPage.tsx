@@ -47,7 +47,13 @@ import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/academicYears';
 import { getAttachmentObjectUrl, saveResourceFile } from '../lib/attachmentStore';
 import { isAllowedImageUpload } from '../lib/grading';
-import { safeHttpsUrl, safeMediaPreviewUrl, safeYouTubeThumbnailUrl } from '../lib/safeUrl';
+import {
+  extractGoogleDriveFileId,
+  safeHttpsUrl,
+  safeMediaPreviewUrl,
+  safeVideoEmbedUrl,
+  safeVideoThumbnailUrl,
+} from '../lib/safeUrl';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { fileService } from '../services/fileService';
 import type { Folder, FolderResource, ResourceType, UserRole } from '../types/domain';
@@ -393,15 +399,6 @@ export const AdminPage: React.FC = () => {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
-  const normalizeYoutubeUrl = (raw: string): string => {
-    const trimmed = raw.trim();
-    const shortMatch = trimmed.match(/youtu\.be\/([a-zA-Z0-9_-]{6,})/);
-    if (shortMatch) return `https://www.youtube.com/embed/${shortMatch[1]}`;
-    const watchMatch = trimmed.match(/[?&]v=([a-zA-Z0-9_-]{6,})/);
-    if (watchMatch) return `https://www.youtube.com/embed/${watchMatch[1]}`;
-    return trimmed;
-  };
-
   const clearResourceFile = () => {
     if (resFilePreview) URL.revokeObjectURL(resFilePreview);
     setResFile(null);
@@ -567,7 +564,8 @@ export const AdminPage: React.FC = () => {
         }
         fileId = saved.id;
       }
-      addFolderResource({
+      const targetFolder = folders.find((f) => f.id === targetFolderId);
+      const added = await addFolderResource({
         folderId: targetFolderId,
         resourceType: resType,
         title: resTitle.trim() || resFile.name.replace(/\.[^.]+$/, ''),
@@ -576,7 +574,12 @@ export const AdminPage: React.FC = () => {
         fileId,
         fileName: resFile.name,
         durationOrSize: formatBytesLabel(resFile.size),
+        allowGuest: Boolean(targetFolder?.allowGuest),
       });
+      if (!added.ok) {
+        setResError(added.error);
+        return;
+      }
       clearResourceFile();
       setResTitle('');
       setResUrl('');
@@ -590,13 +593,33 @@ export const AdminPage: React.FC = () => {
       setResError('يرجى إدخال العنوان والرابط.');
       return;
     }
-    addFolderResource({
+
+    const normalizedUrl =
+      resType === 'video' ? safeVideoEmbedUrl(resUrl) : safeHttpsUrl(resUrl);
+    if (!normalizedUrl) {
+      setResError(
+        resType === 'video'
+          ? 'رابط الفيديو غير صالح. يرجى لصق رابط فيديو من YouTube أو Google Drive (مثل https://drive.google.com/file/d/...).'
+          : 'الرابط غير صالح. يجب أن يبدأ بـ https://.'
+      );
+      return;
+    }
+
+    setResUploading(true);
+    const targetFolder = folders.find((f) => f.id === targetFolderId);
+    const added = await addFolderResource({
       folderId: targetFolderId,
       resourceType: resType,
       title: resTitle.trim(),
-      url: resType === 'video' ? normalizeYoutubeUrl(resUrl) : resUrl.trim(),
+      url: normalizedUrl,
       thumbnailUrl: resThumbUrl.trim() || undefined,
+      allowGuest: Boolean(targetFolder?.allowGuest),
     });
+    setResUploading(false);
+    if (!added.ok) {
+      setResError(added.error);
+      return;
+    }
     setResTitle('');
     setResUrl('');
     setResThumbUrl('');
@@ -1396,7 +1419,7 @@ export const AdminPage: React.FC = () => {
                       const previewSrc =
                         res.thumbnailUrl ||
                         (res.resourceType === 'video'
-                          ? safeYouTubeThumbnailUrl(res.url)
+                          ? safeVideoThumbnailUrl(res.url)
                           : res.resourceType === 'image'
                             ? res.url
                             : null);
@@ -2503,7 +2526,7 @@ export const AdminPage: React.FC = () => {
                 >
                   <option value="pdf">ملف PDF</option>
                   <option value="image">صورة</option>
-                  <option value="video">فيديو YouTube</option>
+                  <option value="video">فيديو (YouTube أو Google Drive)</option>
                   <option value="link">رابط خارجي</option>
                 </select>
 
@@ -2608,7 +2631,7 @@ export const AdminPage: React.FC = () => {
                     type="url"
                     placeholder={
                       resType === 'video'
-                        ? 'رابط فيديو YouTube (https://youtube.com/...)'
+                        ? 'رابط فيديو YouTube أو Google Drive (https://drive.google.com/file/d/...)'
                         : 'الرابط (https://...)'
                     }
                     value={resUrl}
@@ -2617,10 +2640,11 @@ export const AdminPage: React.FC = () => {
                   />
                 )}
 
-                {/* Optional Custom Cover / Thumbnail (All resource types + auto YouTube thumbnail preview) */}
+                {/* Optional Custom Cover / Thumbnail (All resource types + auto YouTube & Google Drive thumbnail preview) */}
                 {(() => {
-                  const autoYtThumb =
-                    resType === 'video' && !resThumbUrl ? safeYouTubeThumbnailUrl(resUrl) : null;
+                  const autoVideoThumb =
+                    resType === 'video' && !resThumbUrl ? safeVideoThumbnailUrl(resUrl) : null;
+                  const isDriveVideo = Boolean(extractGoogleDriveFileId(resUrl));
                   return (
                     <div className="space-y-2 rounded-2xl border border-slate-200/85 bg-slate-50/75 p-3 dark:border-slate-800 dark:bg-[#111B2E]">
                       <div className="flex items-center justify-between gap-2">
@@ -2677,26 +2701,28 @@ export const AdminPage: React.FC = () => {
                             className="h-full w-full object-cover"
                           />
                         </div>
-                      ) : autoYtThumb ? (
+                      ) : autoVideoThumb ? (
                         <div className="space-y-1.5">
                           <div className="relative h-28 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
                             <img
-                              src={autoYtThumb}
-                              alt="صورة الفيديو من YouTube"
+                              src={autoVideoThumb}
+                              alt={isDriveVideo ? 'صورة الفيديو من Google Drive' : 'صورة الفيديو من YouTube'}
                               className="h-full w-full object-cover"
                             />
                             <span className="absolute right-2 bottom-2 rounded-md bg-slate-950/75 px-2 py-0.5 text-[10px] font-extrabold text-white">
-                              صورة YouTube تلقائية
+                              {isDriveVideo ? 'صورة Google Drive تلقائية (WebP)' : 'صورة YouTube تلقائية'}
                             </span>
                           </div>
                           <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                            تُعرض صورة الفيديو من YouTube تلقائياً، ويمكنك اختيار صورة مخصصة بدلاً منها.
+                            {isDriveVideo
+                              ? 'تُجلب صورة خفيفة من Google Drive تلقائياً (تأكد أن مشاركة الملف على Drive مفتوحة لـ Anyone with the link)، أو ارفع صورة مخصصة.'
+                              : 'تُعرض صورة الفيديو من YouTube تلقائياً، ويمكنك اختيار صورة مخصصة بدلاً منها.'}
                           </p>
                         </div>
                       ) : (
                         <p className="text-[11px] font-semibold text-slate-400">
                           {resType === 'video'
-                            ? 'عند لصق رابط YouTube تُجلب صورة الفيديو تلقائياً، أو ارفع صورة غلاف مخصصة (PNG / JPG / WebP).'
+                            ? 'عند لصق رابط YouTube أو Google Drive تُجلب صورة مصغّرة تلقائياً، أو ارفع صورة غلاف مخصصة (PNG / JPG / WebP).'
                             : 'اختياري: ارفع صورة غلاف جذابة لبطاقة الملف أو الرابط (PNG / JPG / WebP حتى 3 ميجابايت).'}
                         </p>
                       )}

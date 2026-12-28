@@ -71,6 +71,8 @@ export function extractYouTubeVideoId(raw: string | undefined | null): string | 
       videoId = parsed.pathname.split('/')[2] ?? null;
     } else if (parsed.pathname.startsWith('/shorts/')) {
       videoId = parsed.pathname.split('/')[2] ?? null;
+    } else if (parsed.pathname.startsWith('/live/')) {
+      videoId = parsed.pathname.split('/')[2] ?? null;
     } else if (parsed.pathname === '/watch') {
       videoId = parsed.searchParams.get('v');
     }
@@ -105,10 +107,10 @@ export function extractGoogleDriveFileId(raw: string | undefined | null): string
       return null;
     }
     let fileId: string | null = null;
-    const match = parsed.pathname.match(/^\/file\/d\/([^/]+)/);
+    const match = parsed.pathname.match(/^\/(?:u\/\d+\/)?file\/(?:u\/\d+\/)?d\/([^/]+)/);
     if (match) {
       fileId = match[1];
-    } else if (parsed.pathname === '/open' || parsed.pathname === '/uc') {
+    } else if (/^\/(?:u\/\d+\/)?(?:open|uc)$/.test(parsed.pathname)) {
       fileId = parsed.searchParams.get('id');
     }
     if (!fileId || !GDRIVE_FILE_ID_RE.test(fileId)) return null;

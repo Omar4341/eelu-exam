@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProtectedImage } from '../src/components/ProtectedImage';
 import {
   safeGoogleDriveThumbnailUrl,
+  safeVideoEmbedUrl,
   safeVideoThumbnailUrl,
   safeYouTubeThumbnailUrl,
 } from '../src/lib/safeUrl';
@@ -64,6 +65,22 @@ describe('Exam and result screen states', () => {
     expect(
       safeVideoThumbnailUrl('https://drive.google.com/file/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/view')
     ).toBe('https://lh3.googleusercontent.com/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1=w480-rw');
+    expect(
+      safeVideoEmbedUrl('https://drive.google.com/file/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/view?usp=sharing')
+    ).toBe('https://drive.google.com/file/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/preview');
+    expect(
+      safeVideoEmbedUrl('https://drive.google.com/file/u/0/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/view?usp=drive_link')
+    ).toBe('https://drive.google.com/file/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/preview');
+    expect(
+      safeVideoEmbedUrl('https://drive.google.com/u/1/file/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/view')
+    ).toBe('https://drive.google.com/file/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/preview');
+    expect(
+      safeVideoEmbedUrl('https://drive.google.com/open?id=16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1')
+    ).toBe('https://drive.google.com/file/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/preview');
+    expect(safeVideoEmbedUrl('https://www.youtube.com/live/dQw4w9WgXcQ')).toBe(
+      'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'
+    );
+    expect(safeVideoEmbedUrl('https://evil.example/video.mp4')).toBeNull();
     expect(safeGoogleDriveThumbnailUrl('https://evil.example/file/d/16Z7FWwqIqZXTYbhiCMZw2h8DT7_uJdr1/view')).toBeNull();
     const external = render('https://cdn.example.com/study.jpg');
     expect(external).not.toContain('<img');
