@@ -54,9 +54,9 @@ const SUPPORT_BOT_SYSTEM_PROMPT = `أنت المساعد الذكي الرسمي
 
 const TRANSLATE_SYSTEM_PROMPT = `You are a precise academic translator for a university exam platform (Etqan).
 Rules:
-1. Translate the given exam question or explanation cleanly into the requested target language (Arabic or English).
-2. Preserve all technical computer science / math terms accurately (you may keep well-known terms like OOP, SQL, HTTP, Big-O, Recursion, etc. alongside Arabic meaning when natural).
-3. Preserve all LaTeX/KaTeX math expressions (e.g., $...$ or $$...$$), code identifiers, variable names, and numbers EXACTLY unchanged.
+1. Translate the given exam question, definition, or explanation cleanly into the requested target language (Arabic or English).
+2. STRICT TERMINOLOGY RULE (when translating into Arabic): Write clear, natural Arabic prose, while ALWAYS keeping ALL technical, computer science, networking, engineering, and scientific terms in English (e.g., OOP, Polymorphism, TCP, UDP, Transport Layer, Multiplexing, Demultiplexing, Socket, Process, Router, Switch, Subnet Mask, DNS, HTTP, SQL, Big-O, Recursion, Deadlock). NEVER translate technical terms into awkward literal Arabic like "البرمجة الكائنية" or "المبدّل" or "تعدد الإرسال".
+3. Preserve all LaTeX/KaTeX math expressions (e.g., $...$ or $$...$$ with spaces around them), code identifiers, variable names, and numbers EXACTLY unchanged.
 4. Output ONLY the translated text itself — no introduction, no quotation marks around the whole response, no commentary, no model names.`;
 
 const EXTRACT_QUESTIONS_SYSTEM_PROMPT = `You are an expert, high-accuracy exam question extractor for the Etqan university platform.

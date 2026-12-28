@@ -13,15 +13,18 @@ function isMostlyArabic(text: string): boolean {
  * via our server-side Worker AI endpoint (`POST /api/ai/translate-question`).
  * Preserves KaTeX math and code identifiers; caches results in memory.
  */
-export async function translateText(text: string): Promise<string> {
+export async function translateText(
+  text: string,
+  targetLangOverride?: 'ar' | 'en'
+): Promise<string> {
   const trimmed = text.trim();
   if (!trimmed) return '';
-  if (translationCache.has(trimmed)) {
-    return translationCache.get(trimmed)!;
-  }
-
   const fromArabic = isMostlyArabic(trimmed);
-  const targetLang = fromArabic ? 'en' : 'ar';
+  const targetLang = targetLangOverride ?? (fromArabic ? 'en' : 'ar');
+  const cacheKey = `${targetLang}:${trimmed}`;
+  if (translationCache.has(cacheKey)) {
+    return translationCache.get(cacheKey)!;
+  }
 
   try {
     const headers: Record<string, string> = {
@@ -48,7 +51,7 @@ export async function translateText(text: string): Promise<string> {
 
     if (res.ok && data.ok && data.translatedText?.trim()) {
       const translated = data.translatedText.trim();
-      translationCache.set(trimmed, translated);
+      translationCache.set(cacheKey, translated);
       return translated;
     }
 
