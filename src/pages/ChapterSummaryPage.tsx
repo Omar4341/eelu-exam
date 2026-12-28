@@ -34,6 +34,44 @@ type DeckFilter = 'all' | 'remaining' | 'review' | 'mastered';
 
 const DEFS_PER_PAGE = 8;
 
+function useIsDesktopMd(): boolean {
+  const [isMd, setIsMd] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 768px)').matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMd(e.matches);
+    setIsMd(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+
+  return isMd;
+}
+
+function estimateKeyPointWeight(body: string, structured: ParsedComparisonItem[] | null): number {
+  const base = 92;
+  if (structured) {
+    return (
+      base +
+      structured.reduce(
+        (sum, part) => sum + 72 + Math.max(1, Math.ceil(part.body.length / 44)) * 22,
+        0
+      )
+    );
+  }
+  const lineBreaks = (body.match(/\n/g) ?? []).length;
+  return base + Math.max(1, Math.ceil(body.length / 46)) * 24 + lineBreaks * 18;
+}
+
 function isPurelyLatin(text: string): boolean {
   const arabic = (text.match(/[\u0600-\u06FF]/g) ?? []).length;
   const latin = (text.match(/[A-Za-z]/g) ?? []).length;
@@ -161,6 +199,7 @@ export const ChapterSummaryPage: React.FC = () => {
     (g) => g.examId === examId && (g.isPublished || currentUser?.role === 'admin')
   );
 
+  const isDesktopMd = useIsDesktopMd();
   const [activeTab, setActiveTab] = useState<StudyTab>('definitions');
   const [search, setSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState<string>('ALL');
@@ -887,171 +926,195 @@ export const ChapterSummaryPage: React.FC = () => {
                   : 'لا توجد تعريفات مطابقة للبحث أو الفلتر الحالي.'}
               </p>
             </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 items-start gap-2.5 md:grid-cols-2">
-                {pagedDefinitions.map((item, idx) => {
-                  const globalNum = (safePage - 1) * DEFS_PER_PAGE + idx + 1;
-                  const isMastered = masteredIds.has(item.id);
-                  const isOpen = expandedAll || expandedIds.has(item.id);
-                  const isBlurred = hideDefinitions && !revealedIds.has(item.id);
-                  const termDir = getParagraphDir(item.term);
-                  const defDir = getParagraphDir(item.definition);
+          ) : (() => {
+            const renderDefinitionCard = (item: (typeof pagedDefinitions)[number], idx: number) => {
+              const globalNum = (safePage - 1) * DEFS_PER_PAGE + idx + 1;
+              const isMastered = masteredIds.has(item.id);
+              const isOpen = expandedAll || expandedIds.has(item.id);
+              const isBlurred = hideDefinitions && !revealedIds.has(item.id);
+              const termDir = getParagraphDir(item.term);
+              const defDir = getParagraphDir(item.definition);
 
-                  return (
-                    <article
-                      key={item.id}
-                      className={`overflow-hidden rounded-2xl border transition ${
-                        isMastered
-                          ? 'border-emerald-300/90 bg-gradient-to-bl from-emerald-50/80 to-white shadow-xs dark:border-emerald-500/40 dark:from-emerald-950/25 dark:to-[#111B2E]'
-                          : isOpen
-                            ? 'border-[#0080FF]/45 bg-white shadow-sm dark:border-sky-500/40 dark:bg-[#111B2E]'
-                            : 'border-slate-200/90 bg-white/95 hover:border-blue-300 dark:border-slate-800 dark:bg-[#111B2E]'
-                      }`}
-                    >
-                      {/* Compact Tappable Header Bar (Saves Massive Scroll Space on Phone!) */}
-                      <div
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => toggleExpandCard(item.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            toggleExpandCard(item.id);
-                          }
-                        }}
-                        className="flex cursor-pointer items-center justify-between gap-2.5 px-3.5 py-3 select-none"
+              return (
+                <article
+                  key={item.id}
+                  className={`overflow-hidden rounded-2xl border transition ${
+                    isMastered
+                      ? 'border-emerald-300/90 bg-gradient-to-bl from-emerald-50/80 to-white shadow-xs dark:border-emerald-500/40 dark:from-emerald-950/25 dark:to-[#111B2E]'
+                      : isOpen
+                        ? 'border-[#0080FF]/45 bg-white shadow-sm dark:border-sky-500/40 dark:bg-[#111B2E]'
+                        : 'border-slate-200/90 bg-white/95 hover:border-blue-300 dark:border-slate-800 dark:bg-[#111B2E]'
+                  }`}
+                >
+                  {/* Compact Tappable Header Bar (Saves Massive Scroll Space on Phone!) */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => toggleExpandCard(item.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleExpandCard(item.id);
+                      }
+                    }}
+                    className="flex cursor-pointer items-center justify-between gap-2.5 px-3.5 py-3 select-none"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-black ${
+                          isMastered
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-gradient-to-br from-[#0B3C7D] to-[#0080FF] text-white'
+                        }`}
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                          <span
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-black ${
-                              isMastered
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-gradient-to-br from-[#0B3C7D] to-[#0080FF] text-white'
-                            }`}
-                          >
-                            {globalNum}
+                        {globalNum}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h3
+                          dir={termDir}
+                          className={`font-heading text-sm font-black leading-snug break-words text-slate-900 sm:text-base dark:text-white ${
+                            isPurelyLatin(item.term) ? 'text-left' : 'text-right'
+                          }`}
+                        >
+                          <RichMathText text={item.term} />
+                        </h3>
+                        {item.tag && (
+                          <span className="mt-0.5 inline-block rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                            {item.tag}
                           </span>
-                          <div className="min-w-0 flex-1">
-                            <h3
-                              dir={termDir}
-                              className={`font-heading text-sm font-black leading-snug break-words text-slate-900 sm:text-base dark:text-white ${
-                                isPurelyLatin(item.term) ? 'text-left' : 'text-right'
-                              }`}
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleMastered(item.id);
+                        }}
+                        title={isMastered ? 'تم الحفظ' : 'علّم كمحفوظ'}
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-xl px-2 py-1 text-[10px] font-extrabold transition ${
+                          isMastered
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">{isMastered ? 'حفظته' : 'احفظ'}</span>
+                      </button>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100/90 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                        {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Expandable Definition Body */}
+                  {isOpen && (
+                    <div className="space-y-2.5 border-t border-slate-100 px-3.5 pt-3 pb-3.5 dark:border-slate-800/80">
+                      {(() => {
+                        const activeDefText = translatedDefs[item.id] ?? item.definition;
+                        const activeDefDir = getParagraphDir(activeDefText);
+                        return (
+                          <div className="space-y-2">
+                            <div
+                              className={`relative ${isBlurred ? 'cursor-pointer' : ''}`}
+                              onClick={isBlurred ? () => toggleReveal(item.id) : undefined}
                             >
-                              <RichMathText text={item.term} />
-                            </h3>
-                            {item.tag && (
-                              <span className="mt-0.5 inline-block rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
-                                {item.tag}
-                              </span>
+                              <div
+                                dir={activeDefDir}
+                                className={`rounded-xl bg-slate-50/90 p-3 text-xs leading-relaxed font-semibold text-slate-700 transition sm:text-sm dark:bg-slate-900/75 dark:text-slate-200 ${
+                                  activeDefDir === 'ltr' ? 'text-left' : 'text-right'
+                                } ${isBlurred ? 'select-none blur-md opacity-45' : ''}`}
+                              >
+                                <RichMathText text={activeDefText} />
+                              </div>
+                              {isBlurred && (
+                                <div className="absolute inset-0 flex items-center justify-center">
+                                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E335D] px-3 py-1.5 text-xs font-extrabold text-white shadow-md dark:bg-[#0080FF]">
+                                    <Eye className="h-3.5 w-3.5" />
+                                    اضغط لكشف التعريف
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+
+                            {!isBlurred && defDir === 'ltr' && (
+                              <div className="flex items-center justify-end">
+                                <button
+                                  type="button"
+                                  disabled={translatingId === item.id}
+                                  onClick={() => void handleTranslateDefinition(item.id, item.definition)}
+                                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-60 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                                >
+                                  <Languages className="h-3.5 w-3.5" />
+                                  <span>
+                                    {translatingId === item.id
+                                      ? 'جاري الترجمة...'
+                                      : translatedDefs[item.id]
+                                        ? 'عرض التعريف الأصلي'
+                                        : 'ترجمة التعريف بالعربي'}
+                                  </span>
+                                </button>
+                              </div>
                             )}
                           </div>
-                        </div>
+                        );
+                      })()}
 
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleMastered(item.id);
-                            }}
-                            title={isMastered ? 'تم الحفظ' : 'علّم كمحفوظ'}
-                            className={`inline-flex cursor-pointer items-center gap-1 rounded-xl px-2 py-1 text-[10px] font-extrabold transition ${
-                              isMastered
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 dark:bg-slate-800 dark:text-slate-300'
-                            }`}
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">{isMastered ? 'حفظته' : 'احفظ'}</span>
-                          </button>
-                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100/90 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                            {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Expandable Definition Body */}
-                      {isOpen && (
-                        <div className="space-y-2.5 border-t border-slate-100 px-3.5 pt-3 pb-3.5 dark:border-slate-800/80">
-                          {(() => {
-                            const activeDefText = translatedDefs[item.id] ?? item.definition;
-                            const activeDefDir = getParagraphDir(activeDefText);
-                            return (
-                              <div className="space-y-2">
-                                <div
-                                  className={`relative ${isBlurred ? 'cursor-pointer' : ''}`}
-                                  onClick={isBlurred ? () => toggleReveal(item.id) : undefined}
-                                >
-                                  <div
-                                    dir={activeDefDir}
-                                    className={`rounded-xl bg-slate-50/90 p-3 text-xs leading-relaxed font-semibold text-slate-700 transition sm:text-sm dark:bg-slate-900/75 dark:text-slate-200 ${
-                                      activeDefDir === 'ltr' ? 'text-left' : 'text-right'
-                                    } ${isBlurred ? 'select-none blur-md opacity-45' : ''}`}
-                                  >
-                                    <RichMathText text={activeDefText} />
-                                  </div>
-                                  {isBlurred && (
-                                    <div className="absolute inset-0 flex items-center justify-center">
-                                      <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0E335D] px-3 py-1.5 text-xs font-extrabold text-white shadow-md dark:bg-[#0080FF]">
-                                        <Eye className="h-3.5 w-3.5" />
-                                        اضغط لكشف التعريف
-                                      </span>
-                                    </div>
-                                  )}
-                                </div>
-
-                                {!isBlurred && defDir === 'ltr' && (
-                                  <div className="flex items-center justify-end">
-                                    <button
-                                      type="button"
-                                      disabled={translatingId === item.id}
-                                      onClick={() => void handleTranslateDefinition(item.id, item.definition)}
-                                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-60 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
-                                    >
-                                      <Languages className="h-3.5 w-3.5" />
-                                      <span>
-                                        {translatingId === item.id
-                                          ? 'جاري الترجمة...'
-                                          : translatedDefs[item.id]
-                                            ? 'عرض التعريف الأصلي'
-                                            : 'ترجمة التعريف بالعربي'}
-                                      </span>
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })()}
-
-                          {!isBlurred && item.arabicNote && (
-                            <div
-                              dir="rtl"
-                              className="flex items-start gap-2 rounded-xl border border-sky-200/80 bg-gradient-to-l from-sky-50 to-indigo-50/60 px-3 py-2.5 text-xs leading-relaxed font-bold text-sky-950 dark:border-sky-500/25 dark:from-sky-950/40 dark:to-indigo-950/30 dark:text-sky-100"
-                            >
-                              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
-                              <div className="min-w-0 flex-1 text-right">
-                                <RichMathText text={item.arabicNote} />
-                              </div>
-                            </div>
-                          )}
-
-                          {!isBlurred && item.example && (
-                            <div
-                              dir={getParagraphDir(item.example)}
-                              className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700/70 dark:bg-slate-900/60 dark:text-slate-300"
-                            >
-                              <span className="font-extrabold text-slate-900 dark:text-white">مثال: </span>
-                              <RichMathText text={item.example} />
-                            </div>
-                          )}
+                      {!isBlurred && item.arabicNote && (
+                        <div
+                          dir="rtl"
+                          className="flex items-start gap-2 rounded-xl border border-sky-200/80 bg-gradient-to-l from-sky-50 to-indigo-50/60 px-3 py-2.5 text-xs leading-relaxed font-bold text-sky-950 dark:border-sky-500/25 dark:from-sky-950/40 dark:to-indigo-950/30 dark:text-sky-100"
+                        >
+                          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0080FF] dark:text-sky-400" />
+                          <div className="min-w-0 flex-1 text-right">
+                            <RichMathText text={item.arabicNote} />
+                          </div>
                         </div>
                       )}
-                    </article>
-                  );
-                })}
-              </div>
+
+                      {!isBlurred && item.example && (
+                        <div
+                          dir={getParagraphDir(item.example)}
+                          className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700/70 dark:bg-slate-900/60 dark:text-slate-300"
+                        >
+                          <span className="font-extrabold text-slate-900 dark:text-white">مثال: </span>
+                          <RichMathText text={item.example} />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            };
+
+            const useTwoCols = isDesktopMd && pagedDefinitions.length > 1;
+            const rightDefs: Array<{ item: (typeof pagedDefinitions)[number]; idx: number }> = [];
+            const leftDefs: Array<{ item: (typeof pagedDefinitions)[number]; idx: number }> = [];
+            if (useTwoCols) {
+              pagedDefinitions.forEach((item, idx) => {
+                if (idx % 2 === 0) rightDefs.push({ item, idx });
+                else leftDefs.push({ item, idx });
+              });
+            }
+
+            return (
+            <>
+              {useTwoCols ? (
+                <div className="grid grid-cols-2 items-start gap-2.5">
+                  <div className="flex min-w-0 flex-col gap-2.5">
+                    {rightDefs.map(({ item, idx }) => renderDefinitionCard(item, idx))}
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-2.5">
+                    {leftDefs.map(({ item, idx }) => renderDefinitionCard(item, idx))}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  {pagedDefinitions.map((item, idx) => renderDefinitionCard(item, idx))}
+                </div>
+              )}
 
               {/* Clean Pagination Controls (Zero Endless Scrolling!) */}
               {totalDefPages > 1 && (
@@ -1095,98 +1158,141 @@ export const ChapterSummaryPage: React.FC = () => {
                 </div>
               )}
             </>
-          )}
-        </section>
-      )}
-
-      {/* =================================================================== */}
-      {/* TAB 2: KEY POINTS & COMPARISONS — Rich Split Visual Cards           */}
-      {/* =================================================================== */}
-      {activeTab === 'keypoints' && totalKeyPoints > 0 && (
-        <section className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
-          {guide.keyPoints.map((kp, idx) => {
-            const structured = parseStructuredKeyPoint(kp.body);
-            const isVs = /\bvs\.?\b|مقارنة|الفرق/i.test(kp.title);
-
-            return (
-              <article
-                key={kp.id}
-                className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-[#111B2E]"
-              >
-                {/* Colorful Top Header Strip */}
-                <div
-                  className={`flex items-center justify-between gap-2.5 border-b px-4 py-3 ${
-                    isVs
-                      ? 'border-indigo-100 bg-gradient-to-l from-indigo-50 via-sky-50/70 to-white dark:border-indigo-500/20 dark:from-indigo-950/50 dark:via-sky-950/30 dark:to-[#111B2E]'
-                      : 'border-amber-100 bg-gradient-to-l from-amber-50 via-orange-50/50 to-white dark:border-amber-500/20 dark:from-amber-950/40 dark:via-orange-950/20 dark:to-[#111B2E]'
-                  }`}
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <div
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${
-                        isVs
-                          ? 'bg-gradient-to-br from-indigo-600 to-[#0080FF]'
-                          : 'bg-gradient-to-br from-amber-500 to-orange-500'
-                      }`}
-                    >
-                      {isVs ? <Scale className="h-4 w-4" /> : <Lightbulb className="h-4 w-4" />}
-                    </div>
-                    <h3
-                      dir={isPurelyLatin(kp.title) ? 'ltr' : 'rtl'}
-                      className="truncate font-heading text-sm font-black text-slate-900 sm:text-base dark:text-white"
-                    >
-                      <RichMathText text={kp.title} />
-                    </h3>
-                  </div>
-
-                  <span className="shrink-0 rounded-full bg-white/90 px-2.5 py-0.5 font-mono text-[10px] font-black text-slate-500 ring-1 ring-slate-200/80 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
-                    #{idx + 1}
-                  </span>
-                </div>
-
-                {/* Body: Auto-split Comparison Sub-Cards OR Clean Isolated BiDi Paragraph */}
-                <div className="p-4">
-                  {structured ? (
-                    <div className="grid grid-cols-1 gap-2.5">
-                      {structured.map((part, pIdx) => {
-                        const accent = COMPARE_ACCENTS[pIdx % COMPARE_ACCENTS.length];
-                        return (
-                          <div
-                            key={pIdx}
-                            className={`rounded-2xl border p-3 ${accent.border} ${accent.bg}`}
-                          >
-                            <div className="mb-1.5 flex items-center gap-2">
-                              <span
-                                dir={isPurelyLatin(part.label) ? 'ltr' : 'rtl'}
-                                className={`inline-flex items-center rounded-lg px-2.5 py-0.5 font-heading text-xs font-black shadow-2xs ${accent.pill}`}
-                              >
-                                {part.label}
-                              </span>
-                            </div>
-                            <p
-                              dir={getParagraphDir(part.body)}
-                              className="text-xs leading-relaxed font-semibold text-slate-700 sm:text-sm dark:text-slate-200"
-                            >
-                              <RichMathText text={part.body} />
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p
-                      dir={getParagraphDir(kp.body)}
-                      className="whitespace-pre-line text-xs leading-loose font-semibold text-slate-700 sm:text-sm dark:text-slate-200"
-                    >
-                      <RichMathText text={kp.body} />
-                    </p>
-                  )}
-                </div>
-              </article>
             );
-          })}
+          })()}
         </section>
       )}
+
+      {/* =================================================================== */}
+      {/* TAB 2: KEY POINTS & COMPARISONS — Balanced 2-Column Masonry         */}
+      {/* =================================================================== */}
+      {activeTab === 'keypoints' && totalKeyPoints > 0 && (() => {
+        const prepared = guide.keyPoints.map((kp, idx) => {
+          const structured = parseStructuredKeyPoint(kp.body);
+          return { kp, idx, structured, weight: estimateKeyPointWeight(kp.body, structured) };
+        });
+
+        const renderKeyPointCard = ({ kp, idx, structured }: (typeof prepared)[number]) => {
+          const isVs = /\bvs\.?\b|مقارنة|الفرق/i.test(kp.title);
+
+          return (
+            <article
+              key={kp.id}
+              className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-[#111B2E]"
+            >
+              {/* Colorful Top Header Strip */}
+              <div
+                className={`flex items-center justify-between gap-2.5 border-b px-4 py-3 ${
+                  isVs
+                    ? 'border-indigo-100 bg-gradient-to-l from-indigo-50 via-sky-50/70 to-white dark:border-indigo-500/20 dark:from-indigo-950/50 dark:via-sky-950/30 dark:to-[#111B2E]'
+                    : 'border-amber-100 bg-gradient-to-l from-amber-50 via-orange-50/50 to-white dark:border-amber-500/20 dark:from-amber-950/40 dark:via-orange-950/20 dark:to-[#111B2E]'
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${
+                      isVs
+                        ? 'bg-gradient-to-br from-indigo-600 to-[#0080FF]'
+                        : 'bg-gradient-to-br from-amber-500 to-orange-500'
+                    }`}
+                  >
+                    {isVs ? <Scale className="h-4 w-4" /> : <Lightbulb className="h-4 w-4" />}
+                  </div>
+                  <h3
+                    dir={isPurelyLatin(kp.title) ? 'ltr' : 'rtl'}
+                    className="font-heading text-sm font-black leading-snug break-words text-slate-900 sm:text-base dark:text-white"
+                  >
+                    <RichMathText text={kp.title} />
+                  </h3>
+                </div>
+
+                <span className="shrink-0 rounded-full bg-white/90 px-2.5 py-0.5 font-mono text-[10px] font-black text-slate-500 ring-1 ring-slate-200/80 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
+                  #{idx + 1}
+                </span>
+              </div>
+
+              {/* Body: Auto-split Comparison Sub-Cards OR Clean Isolated BiDi Paragraph */}
+              <div className="p-4">
+                {structured ? (
+                  <div className="grid grid-cols-1 gap-2.5">
+                    {structured.map((part, pIdx) => {
+                      const accent = COMPARE_ACCENTS[pIdx % COMPARE_ACCENTS.length];
+                      return (
+                        <div
+                          key={pIdx}
+                          className={`rounded-2xl border p-3 ${accent.border} ${accent.bg}`}
+                        >
+                          <div className="mb-1.5 flex items-center gap-2">
+                            <span
+                              dir={isPurelyLatin(part.label) ? 'ltr' : 'rtl'}
+                              className={`inline-flex items-center rounded-lg px-2.5 py-0.5 font-heading text-xs font-black shadow-2xs ${accent.pill}`}
+                            >
+                              {part.label}
+                            </span>
+                          </div>
+                          <p
+                            dir={getParagraphDir(part.body)}
+                            className="text-xs leading-relaxed font-semibold text-slate-700 sm:text-sm dark:text-slate-200"
+                          >
+                            <RichMathText text={part.body} />
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p
+                    dir={getParagraphDir(kp.body)}
+                    className="whitespace-pre-line text-xs leading-loose font-semibold text-slate-700 sm:text-sm dark:text-slate-200"
+                  >
+                    <RichMathText text={kp.body} />
+                  </p>
+                )}
+              </div>
+            </article>
+          );
+        };
+
+        if (!isDesktopMd || prepared.length <= 1) {
+          return (
+            <section className="flex flex-col gap-3.5">
+              {prepared.map((entry) => renderKeyPointCard(entry))}
+            </section>
+          );
+        }
+
+        const rightCol: typeof prepared = [];
+        const leftCol: typeof prepared = [];
+        let rightWeight = 0;
+        let leftWeight = 0;
+
+        prepared.forEach((entry, i) => {
+          if (i === 0) {
+            rightCol.push(entry);
+            rightWeight += entry.weight;
+          } else if (i === 1) {
+            leftCol.push(entry);
+            leftWeight += entry.weight;
+          } else if (rightWeight <= leftWeight) {
+            rightCol.push(entry);
+            rightWeight += entry.weight;
+          } else {
+            leftCol.push(entry);
+            leftWeight += entry.weight;
+          }
+        });
+
+        return (
+          <section className="grid grid-cols-2 items-start gap-4">
+            <div className="flex min-w-0 flex-col gap-4">
+              {rightCol.map((entry) => renderKeyPointCard(entry))}
+            </div>
+            <div className="flex min-w-0 flex-col gap-4">
+              {leftCol.map((entry) => renderKeyPointCard(entry))}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* =================================================================== */}
       {/* TAB 3: GAMIFIED FLASHCARDS ("وضع البصمجة") — Smart 3-State Flow    */}
