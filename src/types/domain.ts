@@ -89,10 +89,20 @@ export interface StudyDefinitionItem {
   example?: string;
 }
 
+export type StudyKeyPointKind = 'note' | 'table' | 'comparison' | 'trap';
+
+export interface StudyKeyPointTable {
+  headers: string[];
+  rows: string[][];
+}
+
 export interface StudyKeyPoint {
   id: string;
   title: string;
   body: string;
+  kind?: StudyKeyPointKind;
+  table?: StudyKeyPointTable;
+  badge?: string;
 }
 
 export interface ChapterStudyGuide {

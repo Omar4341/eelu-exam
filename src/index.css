@@ -855,3 +855,62 @@ html.theme-switching .app-card {
   min-height: 44px;
   flex-shrink: 0;
 }
+
+/* ========================================================================= */
+/* ETQAN A4 Magazine Study Guide PDF Print Engine                            */
+/* ========================================================================= */
+@page {
+  size: A4 portrait;
+  margin: 11mm 11mm 13mm 11mm;
+}
+
+@media print {
+  html,
+  body,
+  html.dark,
+  html.dark body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .etqan-pdf-sheet {
+    display: block !important;
+    color: #0f172a !important;
+    background: #ffffff !important;
+    font-family: "Almarai", "Tajawal", "IBM Plex Sans Arabic", sans-serif !important;
+  }
+
+  .etqan-pdf-sheet .etqan-code-inline {
+    background-color: #eef5ff !important;
+    color: #0b3c7d !important;
+  }
+
+  .etqan-pdf-page-break {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .etqan-pdf-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .etqan-pdf-heading {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .etqan-pdf-table thead {
+    display: table-header-group;
+  }
+
+  .etqan-pdf-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

@@ -3,6 +3,8 @@ import type {
   ChapterStudyGuide,
   StudyDefinitionItem,
   StudyKeyPoint,
+  StudyKeyPointKind,
+  StudyKeyPointTable,
 } from '../types/domain';
 
 function makeLocalId(prefix: string): string {
@@ -40,6 +42,43 @@ export function normalizeDefinitions(raw: unknown): StudyDefinitionItem[] {
   return items;
 }
 
+function normalizeKeyPointTable(raw: unknown): StudyKeyPointTable | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const rawHeaders = Array.isArray(obj.headers)
+    ? obj.headers
+    : Array.isArray(obj.columns)
+      ? obj.columns
+      : null;
+  const rawRows = Array.isArray(obj.rows) ? obj.rows : null;
+  if (!rawHeaders || !rawRows) return undefined;
+
+  const headers = rawHeaders
+    .map((h) => asString(h, 120))
+    .filter((h) => h.length > 0)
+    .slice(0, 8);
+  if (headers.length < 2) return undefined;
+
+  const rows: string[][] = [];
+  for (const row of rawRows.slice(0, 40)) {
+    if (!Array.isArray(row)) continue;
+    const cells = headers.map((_, idx) => asString(row[idx], 800));
+    if (cells.some((c) => c.length > 0)) {
+      rows.push(cells);
+    }
+  }
+  if (rows.length === 0) return undefined;
+  return { headers, rows };
+}
+
+function normalizeKeyPointKind(raw: unknown): StudyKeyPointKind | undefined {
+  const s = asString(raw, 32).toLowerCase();
+  if (s === 'table' || s === 'comparison' || s === 'trap' || s === 'note') {
+    return s;
+  }
+  return undefined;
+}
+
 export function normalizeKeyPoints(raw: unknown): StudyKeyPoint[] {
   if (!Array.isArray(raw)) return [];
   const items: StudyKeyPoint[] = [];
@@ -55,12 +94,18 @@ export function normalizeKeyPoints(raw: unknown): StudyKeyPoint[] {
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
     const title = asString(obj.title ?? obj.heading ?? obj.label, 160);
-    const body = asString(obj.body ?? obj.text ?? obj.content ?? obj.description, 2000);
-    if (!title && !body) continue;
+    const body = asString(obj.body ?? obj.text ?? obj.content ?? obj.description, 3000);
+    const table = normalizeKeyPointTable(obj.table);
+    const kind = normalizeKeyPointKind(obj.kind ?? obj.type) ?? (table ? 'table' : undefined);
+    const badge = asString(obj.badge ?? obj.tag, 60);
+    if (!title && !body && !table) continue;
     items.push({
       id: asString(obj.id, 64) || makeLocalId('kp'),
       title: title || 'نقطة مهمة',
-      body: body || title,
+      body: body || (table ? '' : title),
+      ...(kind ? { kind } : {}),
+      ...(table ? { table } : {}),
+      ...(badge ? { badge } : {}),
     });
   }
   return items;
@@ -147,7 +192,7 @@ export function parseStudyGuideJson(raw: string): {
   };
 }
 
-export const STUDY_GUIDE_EXTERNAL_LLM_PROMPT = `حول محتوى هذا الشابتر إلى JSON جاهز للاستيراد في منصة إتقان (ETQAN) لملخص الشابتر والتعريفات.
+export const STUDY_GUIDE_EXTERNAL_LLM_PROMPT = `حول محتوى هذا الشابتر إلى JSON جاهز للاستيراد في منصة إتقان (ETQAN) لملخص الشابتر والتعريفات والجداول المنظمة.
 ارجع ONLY كود JSON صالح بدون أي كلام خارج الـ JSON بالشكل ده بالظبط:
 {
   "title": "ملخص Chapter X — اسم الشابتر",
@@ -156,19 +201,43 @@ export const STUDY_GUIDE_EXTERNAL_LLM_PROMPT = `حول محتوى هذا الش�
     {
       "term": "المصطلح بالإنجليزي (مثل: OSI Model أو Encapsulation)",
       "definition": "التعريف الدقيق والمختصر للامتحان",
-      "arabicNote": "بصمجة / شرح مبسط بالعربي يساعد الطالب يحفظه بسرعة (مع إبقاء المصطلحات بالإنجليزي)",
+      "arabicNote": "شرح مبسط بالعربي يساعد الطالب يفهمه ويحفظه بسرعة (مع إبقاء المصطلحات بالإنجليزي)",
       "tag": "تصنيف قصير اختياري (مثل: Protocols أو Layer 3)",
       "example": "مثال قصير اختياري"
     }
   ],
   "keyPoints": [
     {
-      "title": "عنوان مقارنة أو قاعدة مهمة (مثل: TCP vs UDP)",
-      "body": "الخلاصة بالعربي مع المصطلحات بالإنجليزي"
+      "title": "TCP vs UDP",
+      "kind": "table",
+      "badge": "مهم في الامتحان",
+      "body": "ملاحظة تمهيدية قصيرة اختيارية قبل الجدول (أو اتركها فارغة)",
+      "table": {
+        "headers": ["وجه المقارنة", "TCP", "UDP"],
+        "rows": [
+          ["Reliability", "Reliable, in-order delivery", "Unreliable, unordered"],
+          ["Connection", "Connection-oriented (3-way handshake)", "Connectionless (no handshaking)"],
+          ["Control", "Flow control & Congestion control", "None"]
+        ]
+      }
+    },
+    {
+      "title": "فخاخ الامتحان — Exam Traps",
+      "kind": "trap",
+      "body": "- النقطة الأولى أو الخطأ الشائع في الامتحان\\n- النقطة الثانية اللي الطلبة بتتلخبط فيها"
+    },
+    {
+      "title": "قواعد أو قوانين مهمة",
+      "kind": "note",
+      "body": "- قاعدة 1 مع المصطلحات بالإنجليزي\\n- قاعدة 2"
     }
   ]
 }
-قواعد صارمة: استخرج كل التعريفات المهمة للامتحان بدون تكرار، ولا تخترع معلومات غير موجودة في الملف، ولا تترجم المصطلحات التقنية للعربي. لو في أي رمز رياضي أو معادلة وسط الكلام اكتبه داخل $...$ مع ترك مسافة قبله وبعده (مثل $O(n \\log n)$)، وأي كود قصير داخل backticks مثل \`SELECT *\`.`;
+قواعد صارمة:
+1. أي مقارنة أو تصنيف (مثل TCP vs UDP، الطبقات، البروتوكولات، الأكواد، الأنواع) حطه في "kind": "table" مع "table": { "headers": [...], "rows": [[...]] } عشان يظهر كجدول منظم في الصفحة وفي ملف الـ PDF.
+2. أضف عنصر "kind": "trap" بعنوان "فخاخ الامتحان" يجمع أهم اللخبطات اللي بتيجي في الامتحان.
+3. استخرج كل التعريفات المهمة للامتحان بدون تكرار، ولا تخترع معلومات غير موجودة في الملف، ولا تترجم المصطلحات التقنية للعربي.
+4. لو في أي رمز رياضي أو معادلة وسط الكلام اكتبه داخل $...$ مع ترك مسافة قبله وبعده (مثل $O(n \\log n)$)، وأي كود قصير داخل backticks مثل \`SELECT *\`.`;
 
 async function getAccessToken(): Promise<string | null> {
   if (!isSupabaseConfigured || !supabase) return null;

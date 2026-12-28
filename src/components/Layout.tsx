@@ -422,10 +422,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   return (
     <div className="relative flex min-h-screen flex-col">
       {/* Subtle Animated Academic Knowledge Background */}
-      <AcademicBackdrop />
+      <div className="print:hidden">
+        <AcademicBackdrop />
+      </div>
 
       {/* Fixed Top Chrome Stack: Platform Announcement Top Bar (all 4 types) + Frosted Glass Navbar below it */}
-      <div ref={topChromeRef} className="fixed top-0 right-0 left-0 z-40 flex flex-col">
+      <div ref={topChromeRef} className="fixed top-0 right-0 left-0 z-40 flex flex-col print:hidden">
         {hasActiveAnnouncement && announcement && (
           <PlatformAnnouncementBar
             announcement={announcement}
@@ -859,7 +861,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </div>
 
       {/* Dynamic spacer matching exact fixed top chrome height (announcement bar + navbar) */}
-      <div style={{ height: `${topChromeHeight}px` }} aria-hidden="true" />
+      <div style={{ height: `${topChromeHeight}px` }} aria-hidden="true" className="print:hidden" />
 
       {/* Main Content (Smooth Route Entrance — no z-index trap so z-50 modals/fullscreen sit cleanly above navbar) */}
       <main className="relative flex-1">
@@ -869,7 +871,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </main>
 
       {/* Clean Footer */}
-      <footer className="relative z-10 mt-16 border-t border-[#b2d2ec] bg-[#cde5f7] px-6 pt-12 pb-[132px] md:px-14 lg:pb-12 dark:border-slate-800 dark:bg-[#0D1526]">
+      <footer className="relative z-10 mt-16 border-t border-[#b2d2ec] bg-[#cde5f7] px-6 pt-12 pb-[132px] md:px-14 lg:pb-12 print:hidden dark:border-slate-800 dark:bg-[#0D1526]">
         <div className="mx-auto max-w-6xl">
           <div className="flex flex-col items-start justify-between gap-10 md:flex-row md:items-center">
             <div className="space-y-4 md:w-1/2">
@@ -1089,7 +1091,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {!isTicketsScreen && currentUser?.role !== 'admin' && (
         <Link
           to={currentUser ? '/tickets' : '/login'}
-          className="touch-target fixed bottom-20 left-4 z-30 flex items-center gap-2.5 rounded-full bg-[#0E64D2] px-5 py-3 text-sm font-bold text-white shadow-[0_10px_25px_rgba(0,100,210,0.42)] transition hover:scale-105 hover:bg-[#0080FF] lg:bottom-6 lg:left-6"
+          className="touch-target fixed bottom-20 left-4 z-30 flex items-center gap-2.5 rounded-full bg-[#0E64D2] px-5 py-3 text-sm font-bold text-white shadow-[0_10px_25px_rgba(0,100,210,0.42)] transition hover:scale-105 hover:bg-[#0080FF] lg:bottom-6 lg:left-6 print:hidden"
         >
           <span>تواصل مع الدعم</span>
           <MessageSquare className="h-4 w-4" />
@@ -1099,7 +1101,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Mobile & Tablet Bottom Navigation Bar (Students, Admins & Guests) */}
       <nav
         aria-label="التنقل السفلي للموبايل"
-        className="fixed right-0 bottom-0 left-0 z-40 flex items-center justify-around border-t border-[#b9d7ee] bg-[#e6f3fc]/95 px-2 py-1.5 backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-900/95"
+        className="fixed right-0 bottom-0 left-0 z-40 flex items-center justify-around border-t border-[#b9d7ee] bg-[#e6f3fc]/95 px-2 py-1.5 backdrop-blur lg:hidden print:hidden dark:border-slate-800 dark:bg-slate-900/95"
       >
         {navItems.map((item) => {
           const Icon = item.icon;

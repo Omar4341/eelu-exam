@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { parseStudyGuideJson } from '../src/services/studyGuideService';
+import {
+  parseKeyPointVisual,
+  parseMarkdownTable,
+  tableToMarkdown,
+} from '../src/lib/studyGuideFormat';
 import { createWorkerHandler } from '../worker/src/index';
 import { InMemoryTestRateLimiter, type WorkerEnv } from '../worker/src/security';
 
@@ -272,5 +277,68 @@ describe('Chapter Study Guide — JSON Parser & Worker AI Security', () => {
     expect(refineBody.ok).toBe(true);
     expect(refineBody.item?.term).toBe('Router');
     expect(refineBody.item?.arabicNote).toContain('Layer 3');
+  });
+
+  it('parses structured comparison tables, markdown pipe tables, legacy comparisons, and exam traps', () => {
+    const jsonWithTableAndTrap = JSON.stringify({
+      title: 'ملخص Chapter 3 — Transport Layer',
+      definitions: [{ term: 'Socket', definition: 'Door between application and transport layer.' }],
+      keyPoints: [
+        {
+          title: 'TCP vs UDP',
+          kind: 'table',
+          badge: 'مهم في الامتحان',
+          body: 'مقارنة سريعة بين البروتوكولين',
+          table: {
+            headers: ['وجه المقارنة', 'TCP', 'UDP'],
+            rows: [
+              ['Reliability', 'Reliable', 'Unreliable'],
+              ['Connection', 'Handshake', 'Connectionless'],
+            ],
+          },
+        },
+        {
+          title: 'فخاخ الامتحان',
+          kind: 'trap',
+          body: '- TCP شغال في Transport layer مش Application\n- UDP مفيهوش handshaking',
+        },
+      ],
+    });
+
+    const parsed = parseStudyGuideJson(jsonWithTableAndTrap);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const tableKp = parsed.data.keyPoints[0];
+    expect(tableKp.kind).toBe('table');
+    expect(tableKp.badge).toBe('مهم في الامتحان');
+    expect(tableKp.table?.headers).toEqual(['وجه المقارنة', 'TCP', 'UDP']);
+    expect(tableKp.table?.rows).toHaveLength(2);
+
+    const visualTable = parseKeyPointVisual(tableKp);
+    expect(visualTable.kind).toBe('table');
+    expect(visualTable.table?.rows[0][1]).toBe('Reliable');
+
+    // Roundtrip Markdown pipe table parsing
+    const md = tableToMarkdown(tableKp.table!);
+    const reparsedMd = parseMarkdownTable(md);
+    expect(reparsedMd?.table.headers).toEqual(['وجه المقارنة', 'TCP', 'UDP']);
+    expect(reparsedMd?.table.rows).toEqual(tableKp.table?.rows);
+
+    // Legacy "TCP: ... . UDP: ..." auto-upgrades into an academic comparison table
+    const legacyVisual = parseKeyPointVisual({
+      id: 'legacy-1',
+      title: 'TCP vs UDP',
+      body: 'TCP: reliable و in-order delivery. UDP: unreliable و unordered delivery.',
+    });
+    expect(legacyVisual.kind).toBe('table');
+    expect(legacyVisual.table?.rows).toHaveLength(2);
+    expect(legacyVisual.table?.rows[0][0]).toBe('TCP');
+    expect(legacyVisual.table?.rows[1][0]).toBe('UDP');
+
+    // Exam trap visual extraction
+    const trapVisual = parseKeyPointVisual(parsed.data.keyPoints[1]);
+    expect(trapVisual.kind).toBe('trap');
+    expect(trapVisual.bullets).toHaveLength(2);
   });
 });

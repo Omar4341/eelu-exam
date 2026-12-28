@@ -1645,18 +1645,28 @@ Given lecture slides (PDF/image), lecture notes, or existing JSON for a universi
   ],
   "keyPoints": [
     {
-      "title": "Short takeaway heading (e.g., TCP vs UDP, OSI 7 Layers)",
-      "body": "Concise exam takeaway or comparison in Arabic keeping all technical terms in English"
+      "title": "Short comparison/table heading (e.g., TCP vs UDP, Protocol Layers, HTTP Status Codes)",
+      "kind": "table | trap | note",
+      "badge": "Optional short badge like مهم في الامتحان",
+      "body": "For 'note'/'trap': concise bulleted lines starting with '- '. For 'table': optional short intro line or empty string.",
+      "table": {
+        "headers": ["Column 1", "Column 2", "Column 3"],
+        "rows": [
+          ["Row 1 Col 1", "Row 1 Col 2", "Row 1 Col 3"]
+        ]
+      }
     }
   ]
 }
 
 STRICT RULES:
-1. FOCUS ON MEMORIZABLE DEFINITIONS & EXAM CONCEPTS: Extract every important definition, acronym, protocol, layer, comparison, or core rule that typically appears in MCQs, True/False, Fill-in-the-blank, or Matching exams.
-2. MANDATORY BILINGUAL TERMINOLOGY RULE: Write "overview", "arabicNote", and "keyPoints.body" in clear, student-friendly Arabic, while ALWAYS keeping ALL technical, computer science, networking, engineering, and scientific terms in English (e.g. OOP, TCP, UDP, Switch, Router, Subnet Mask, Normalization, Agile, Waterfall — NEVER translate technical terms into awkward Arabic).
-3. ZERO HALLUCINATION: Base every definition strictly on the provided source or verified textbook facts present in the source. Do NOT invent chapter topics not supported by the source.
-4. COMPACT & DEDUPLICATED: Avoid duplicate terms, keep definitions concise (1-3 crisp sentences), and omit empty optional fields.
-5. Output ONLY valid JSON — no markdown fences or extra prose outside the JSON object.`;
+1. FOCUS ON MEMORIZABLE DEFINITIONS & STRUCTURED TABLES: Extract every important definition, acronym, protocol, layer, comparison, formula, or core rule that typically appears in exams.
+2. USE REAL TABLES FOR COMPARISONS & LISTS: Whenever the source compares 2+ items (e.g., TCP vs UDP, Packet vs Circuit switching, Topologies, Protocol Layers, Status Codes, Ports), output a keyPoint with "kind": "table" and structured "table": { "headers": [...], "rows": [[...]] } (omit "table" for non-table notes/traps).
+3. INCLUDE EXAM TRAPS: Add one keyPoint with "kind": "trap" titled "فخاخ الامتحان" containing bulleted common exam mistakes/confusions from the chapter.
+4. MANDATORY BILINGUAL TERMINOLOGY RULE: Write "overview", "arabicNote", and Arabic explanations in clear, student-friendly Arabic, while ALWAYS keeping ALL technical, computer science, networking, engineering, and scientific terms in English (e.g. OOP, TCP, UDP, Switch, Router, Subnet Mask, Normalization, Agile, Waterfall — NEVER translate technical terms into awkward Arabic).
+5. ZERO HALLUCINATION: Base every definition strictly on the provided source or verified textbook facts present in the source. Do NOT invent chapter topics not supported by the source.
+6. COMPACT & DEDUPLICATED: Avoid duplicate terms, keep definitions concise (1-3 crisp sentences), and omit empty optional fields.
+7. Output ONLY valid JSON — no markdown fences or extra prose outside the JSON object.`;
 
 const REFINE_DEFINITION_SYSTEM_PROMPT = `You are a concise university study-card editor for the Etqan (إتقان) platform.
 You will receive a single chapter definition card (term, definition, optional arabicNote, optional example, optional tag) and an admin refinement instruction.

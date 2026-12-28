@@ -24,11 +24,13 @@ import {
   STUDY_GUIDE_EXTERNAL_LLM_PROMPT,
   studyGuideService,
 } from '../../services/studyGuideService';
+import { parseMarkdownTable, tableToMarkdown } from '../../lib/studyGuideFormat';
 import type {
   ChapterStudyGuide,
   Exam,
   StudyDefinitionItem,
   StudyKeyPoint,
+  StudyKeyPointKind,
 } from '../../types/domain';
 
 interface AdminStudyGuideModalProps {
@@ -263,11 +265,24 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
     setNotice(`تم تحديث تعريف «${res.item.term || item.term}» بالذكاء الاصطناعي — اضغط حفظ الملخص لتثبيته.`);
   };
 
-  const addKeyPoint = () => {
-    setKeyPoints((prev) => [
-      ...prev,
-      { id: makeItemId('kp'), title: '', body: '' },
-    ]);
+  const addKeyPoint = (kind: StudyKeyPointKind = 'note') => {
+    const template: StudyKeyPoint =
+      kind === 'table'
+        ? {
+            id: makeItemId('kp'),
+            title: '',
+            kind: 'table',
+            body: '| وجه المقارنة | العنصر الأول | العنصر الثاني |\n| --- | --- | --- |\n| الخاصية 1 | ... | ... |\n| الخاصية 2 | ... | ... |',
+          }
+        : kind === 'trap'
+          ? {
+              id: makeItemId('kp'),
+              title: 'فخاخ الامتحان',
+              kind: 'trap',
+              body: '- ',
+            }
+          : { id: makeItemId('kp'), title: '', kind: 'note', body: '' };
+    setKeyPoints((prev) => [...prev, template]);
   };
 
   const updateKeyPoint = (id: string, patch: Partial<StudyKeyPoint>) => {
@@ -307,12 +322,25 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
       .filter((d) => d.term || d.definition);
 
     const cleanedPoints = keyPoints
-      .map((k) => ({
-        id: k.id || makeItemId('kp'),
-        title: k.title.trim() || 'نقطة مهمة',
-        body: k.body.trim(),
-      }))
-      .filter((k) => k.body || (k.title && k.title !== 'نقطة مهمة'));
+      .map((k): StudyKeyPoint => {
+        const trimmedBody = k.body.trim();
+        const parsedMd = trimmedBody ? parseMarkdownTable(trimmedBody) : null;
+        const nextTable = parsedMd ? parsedMd.table : k.table;
+        const nextBody = parsedMd
+          ? [parsedMd.leadText, parsedMd.trailingText].filter(Boolean).join('\n')
+          : trimmedBody;
+        const nextKind: StudyKeyPointKind | undefined =
+          k.kind ?? (nextTable ? 'table' : undefined);
+        return {
+          id: k.id || makeItemId('kp'),
+          title: k.title.trim() || (nextKind === 'trap' ? 'فخاخ الامتحان' : 'نقطة مهمة'),
+          body: nextBody,
+          ...(nextKind ? { kind: nextKind } : {}),
+          ...(nextTable ? { table: nextTable } : {}),
+          ...(k.badge?.trim() ? { badge: k.badge.trim() } : {}),
+        };
+      })
+      .filter((k) => k.body || k.table || (k.title && k.title !== 'نقطة مهمة'));
 
     if (!overview.trim() && cleanedDefs.length === 0 && cleanedPoints.length === 0) {
       setError('أضف تعريفاً واحداً على الأقل أو ملخصاً للشابتر قبل الحفظ.');
@@ -374,7 +402,7 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
                 ملخص وتعريفات الامتحان — {exam.title}
               </h3>
               <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                صفحة داخلية خفيفة بدون PDF (صفر مساحة R2) مع Flashcards ووضع تسميع وتعديل بالـ AI
+                صفحة داخلية خفيفة مع جداول مقارنات وتصدير PDF منظم ووضع تسميع وتعديل بالـ AI
               </p>
             </div>
           </div>
@@ -926,75 +954,120 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
             )}
           </div>
 
-          {/* Key Points Section */}
+          {/* Key Points, Tables & Traps Section */}
           <div className="space-y-3 border-t border-slate-200/80 pt-4 dark:border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="inline-flex items-center gap-1.5 font-heading text-sm font-black text-slate-900 dark:text-white">
                 <Lightbulb className="h-4 w-4 text-amber-500" />
-                نقاط مهمة ومقارنات ({keyPoints.length})
+                مقارنات وجداول وفخاخ الامتحان ({keyPoints.length})
               </h4>
-              <button
-                type="button"
-                onClick={addKeyPoint}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-800 transition hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                إضافة نقطة مهمة
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => addKeyPoint('table')}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-[#0B3C7D] transition hover:bg-blue-100 dark:border-sky-700/60 dark:bg-sky-950/40 dark:text-sky-200"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  جدول مقارنة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addKeyPoint('trap')}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-orange-300 bg-orange-50 px-3 py-1.5 text-xs font-extrabold text-orange-800 transition hover:bg-orange-100 dark:border-orange-700/60 dark:bg-orange-950/40 dark:text-orange-200"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  فخ امتحان
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addKeyPoint('note')}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-800 transition hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  نقطة مهمة
+                </button>
+              </div>
             </div>
 
             {keyPoints.length > 0 && (
               <div className="space-y-2.5">
-                {keyPoints.map((kp, idx) => (
-                  <div
-                    key={kp.id}
-                    className="rounded-2xl border border-amber-200/70 bg-amber-50/35 p-3.5 dark:border-amber-800/40 dark:bg-amber-950/15"
-                  >
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <input
-                        type="text"
-                        dir="auto"
-                        value={kp.title}
-                        onChange={(e) => updateKeyPoint(kp.id, { title: e.target.value })}
-                        placeholder="عنوان النقطة أو المقارنة (مثلاً: TCP vs UDP)"
-                        className="min-w-0 flex-1 rounded-lg border border-amber-200 bg-white px-3 py-1.5 text-xs font-extrabold outline-none focus:border-amber-400 dark:border-slate-700 dark:bg-slate-900"
-                      />
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={idx <= 0}
-                          onClick={() => moveKeyPoint(kp.id, -1)}
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                {keyPoints.map((kp, idx) => {
+                  const effectiveText = kp.table
+                    ? [kp.body.trim(), tableToMarkdown(kp.table)].filter(Boolean).join('\n')
+                    : kp.body;
+                  return (
+                    <div
+                      key={kp.id}
+                      className={`rounded-2xl border p-3.5 ${
+                        kp.kind === 'trap'
+                          ? 'border-orange-200 bg-orange-50/45 dark:border-orange-800/40 dark:bg-orange-950/15'
+                          : kp.kind === 'table' || kp.table
+                            ? 'border-blue-200 bg-blue-50/35 dark:border-sky-800/40 dark:bg-sky-950/15'
+                            : 'border-amber-200/70 bg-amber-50/35 dark:border-amber-800/40 dark:bg-amber-950/15'
+                      }`}
+                    >
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <select
+                          aria-label="نوع البند"
+                          value={kp.kind ?? (kp.table ? 'table' : 'note')}
+                          onChange={(e) =>
+                            updateKeyPoint(kp.id, { kind: e.target.value as StudyKeyPointKind })
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-extrabold outline-none dark:border-slate-700 dark:bg-slate-900"
                         >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx >= keyPoints.length - 1}
-                          onClick={() => moveKeyPoint(kp.id, 1)}
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeKeyPoint(kp.id)}
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-400"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                          <option value="table">📊 جدول مقارنة</option>
+                          <option value="note">💡 نقطة مهمة</option>
+                          <option value="trap">⚠️ فخ امتحان</option>
+                        </select>
+                        <input
+                          type="text"
+                          dir="auto"
+                          value={kp.title}
+                          onChange={(e) => updateKeyPoint(kp.id, { title: e.target.value })}
+                          placeholder="عنوان الجدول أو المقارنة (مثلاً: TCP vs UDP)"
+                          className="min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-extrabold outline-none focus:border-[#0080FF] dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={idx <= 0}
+                            onClick={() => moveKeyPoint(kp.id, -1)}
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx >= keyPoints.length - 1}
+                            onClick={() => moveKeyPoint(kp.id, 1)}
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeKeyPoint(kp.id)}
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
+                      <textarea
+                        rows={kp.table || kp.kind === 'table' ? 4 : 2}
+                        dir="auto"
+                        value={effectiveText}
+                        onChange={(e) => updateKeyPoint(kp.id, { body: e.target.value, table: undefined })}
+                        placeholder={
+                          kp.kind === 'table'
+                            ? 'اكتب جدول بصيغة | عمود 1 | عمود 2 | أو سطور بصيغة المفهوم: الشرح'
+                            : 'تفاصيل النقطة أو سطور تبدأ بـ - ...'
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-semibold outline-none focus:border-[#0080FF] dark:border-slate-700 dark:bg-slate-900"
+                      />
                     </div>
-                    <textarea
-                      rows={2}
-                      dir="auto"
-                      value={kp.body}
-                      onChange={(e) => updateKeyPoint(kp.id, { body: e.target.value })}
-                      placeholder="تفاصيل النقطة المهمة أو المقارنة..."
-                      className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs font-semibold outline-none focus:border-amber-400 dark:border-slate-700 dark:bg-slate-900"
-                    />
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
