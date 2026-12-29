@@ -172,7 +172,10 @@ export const SubjectDetailPage: React.FC = () => {
   }, [exams, folderId, currentUser, isGuest]);
 
   const folderResources = useMemo(
-    () => resources.filter((r) => r.folderId === folderId && !r.isArchived),
+    () =>
+      resources
+        .filter((r) => r.folderId === folderId && !r.isArchived)
+        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
     [resources, folderId]
   );
 

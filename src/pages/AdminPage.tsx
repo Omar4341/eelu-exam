@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ModalLayer } from '../components/ModalLayer';
 import { useSearchParams } from 'react-router-dom';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
   BarChart3,
   ClipboardList,
   Clock,
@@ -18,6 +21,7 @@ import {
   FolderOpen,
   FolderPlus,
   Globe,
+  GripVertical,
   Image as ImageIcon,
   Link2,
   Lock,
@@ -75,6 +79,7 @@ export const AdminPage: React.FC = () => {
     updateFolderCover,
     addFolderResource,
     updateFolderResourceThumbnail,
+    reorderFolderResources,
     archiveFolderResource,
     createExam,
     updateExam,
@@ -111,6 +116,12 @@ export const AdminPage: React.FC = () => {
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [folderYearFilter, setFolderYearFilter] = useState<number>(0);
   const [folderResFilter, setFolderResFilter] = useState<'all' | ResourceType>('all');
+  const [draggedResId, setDraggedResId] = useState<string | null>(null);
+  const [dragOverResId, setDragOverResId] = useState<string | null>(null);
+  const [reorderingResources, setReorderingResources] = useState(false);
+  const [reorderNotice, setReorderNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [editingOrderResId, setEditingOrderResId] = useState<string | null>(null);
+  const [editingOrderValue, setEditingOrderValue] = useState('');
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [editingFolder, setEditingFolder] = useState<Folder | null>(null);
   const [fldParentId, setFldParentId] = useState<string | null>(null);
@@ -655,6 +666,101 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  const commitFolderResourceOrder = async (
+    folderId: string,
+    orderedIds: string[],
+    successText: string
+  ) => {
+    setReorderingResources(true);
+    setReorderNotice(null);
+    const res = await reorderFolderResources(folderId, orderedIds);
+    setReorderingResources(false);
+    if (!res.ok) {
+      setReorderNotice({ ok: false, text: res.error });
+      return;
+    }
+    setReorderNotice({ ok: true, text: successText });
+    window.setTimeout(() => {
+      setReorderNotice((curr) => (curr?.text === successText ? null : curr));
+    }, 2600);
+  };
+
+  const handleMoveResourceStep = (
+    folderId: string,
+    fullList: FolderResource[],
+    visibleList: FolderResource[],
+    resId: string,
+    delta: -1 | 1
+  ) => {
+    const visibleIdx = visibleList.findIndex((r) => r.id === resId);
+    const targetVisibleIdx = visibleIdx + delta;
+    if (visibleIdx === -1 || targetVisibleIdx < 0 || targetVisibleIdx >= visibleList.length) return;
+    const neighborId = visibleList[targetVisibleIdx].id;
+
+    const ids = fullList.map((r) => r.id);
+    const fromFull = ids.indexOf(resId);
+    const toFull = ids.indexOf(neighborId);
+    if (fromFull === -1 || toFull === -1) return;
+    [ids[fromFull], ids[toFull]] = [ids[toFull], ids[fromFull]];
+    void commitFolderResourceOrder(folderId, ids, 'تم حفظ الترتيب الجديد ✓');
+  };
+
+  const handleMoveResourceToPosition = (
+    folderId: string,
+    fullList: FolderResource[],
+    resId: string,
+    targetOneBased: number
+  ) => {
+    const ids = fullList.map((r) => r.id);
+    const fromIdx = ids.indexOf(resId);
+    if (fromIdx === -1) return;
+    const clampedTarget = Math.max(0, Math.min(ids.length - 1, Math.round(targetOneBased) - 1));
+    setEditingOrderResId(null);
+    if (clampedTarget === fromIdx) return;
+    const [moved] = ids.splice(fromIdx, 1);
+    ids.splice(clampedTarget, 0, moved);
+    void commitFolderResourceOrder(
+      folderId,
+      ids,
+      `تم نقل العنصر للمركز #${clampedTarget + 1} ✓`
+    );
+  };
+
+  const handleDropResource = (
+    folderId: string,
+    fullList: FolderResource[],
+    sourceId: string,
+    targetId: string
+  ) => {
+    setDraggedResId(null);
+    setDragOverResId(null);
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    const ids = fullList.map((r) => r.id);
+    const fromIdx = ids.indexOf(sourceId);
+    const toIdx = ids.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const [moved] = ids.splice(fromIdx, 1);
+    ids.splice(toIdx, 0, moved);
+    void commitFolderResourceOrder(folderId, ids, 'تم حفظ الترتيب الجديد بالسحب ✓');
+  };
+
+  const handleAutoSortResources = (folderId: string, fullList: FolderResource[]) => {
+    const normalizeTitleForSort = (title: string) =>
+      title.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const sorted = [...fullList].sort((a, b) =>
+      normalizeTitleForSort(a.title).localeCompare(normalizeTitleForSort(b.title), undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      })
+    );
+    const orderedIds = sorted.map((r) => r.id);
+    void commitFolderResourceOrder(
+      folderId,
+      orderedIds,
+      `تم ترتيب العناصر تلقائياً بالترتيب الرقمي (1 ← ${orderedIds.length}) وحفظه للطلاب ✓`
+    );
+  };
+
   const handleCreateExamInFolder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFolderId || !feTitle.trim()) return;
@@ -790,9 +896,9 @@ export const AdminPage: React.FC = () => {
             ACADEMIC_YEARS.find((y) => y.id === selectedFolder.academicYearId)?.nameAr ??
             'الفرقة 2';
           const folderExams = exams.filter((e) => e.folderId === selectedFolder.id);
-          const activeResources = resources.filter(
-            (r) => r.folderId === selectedFolder.id && !r.isArchived
-          );
+          const activeResources = resources
+            .filter((r) => r.folderId === selectedFolder.id && !r.isArchived)
+            .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
           const visibleResources =
             folderResFilter === 'all'
               ? activeResources
@@ -1364,14 +1470,38 @@ export const AdminPage: React.FC = () => {
               {/* Section B: Files & Resources inside this folder */}
               <div className="app-card space-y-4 rounded-3xl p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
-                    <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
-                      الملفات والموارد ({activeResources.length})
-                    </h3>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-[#0080FF] dark:text-sky-400" />
+                      <h3 className="font-heading text-base font-black text-slate-900 dark:text-white">
+                        الملفات والموارد ({activeResources.length})
+                      </h3>
+                      {reorderingResources && (
+                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-[#0080FF] dark:bg-sky-950/60 dark:text-sky-300">
+                          جاري حفظ الترتيب...
+                        </span>
+                      )}
+                    </div>
+                    {activeResources.length > 1 && (
+                      <p className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        اسحب أي عنصر لتغيير مكانه، أو استخدم أسهم ↑↓، أو اضغط على رقم الترتيب # لنقله فوراً.
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {activeResources.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={reorderingResources}
+                        onClick={() => handleAutoSortResources(selectedFolder.id, activeResources)}
+                        title="ترتيب تلقائي حسب الاسم والأرقام (مثلاً Lec01 ثم Lec02 حتى Lec21)"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-extrabold text-indigo-700 transition hover:bg-indigo-600 hover:text-white disabled:opacity-50 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-600 dark:hover:text-white"
+                      >
+                        <ArrowUpDown className="h-3.5 w-3.5" />
+                        <span>ترتيب تلقائي (1 ← {activeResources.length})</span>
+                      </button>
+                    )}
                     {(
                       [
                         { id: 'all', label: 'الكل' },
@@ -1397,6 +1527,18 @@ export const AdminPage: React.FC = () => {
                   </div>
                 </div>
 
+                {reorderNotice && (
+                  <div
+                    className={`rounded-2xl border px-3.5 py-2.5 text-xs font-extrabold ${
+                      reorderNotice.ok
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200'
+                        : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200'
+                    }`}
+                  >
+                    {reorderNotice.text}
+                  </div>
+                )}
+
                 {visibleResources.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-8 text-center dark:border-slate-800">
                     <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
@@ -1413,7 +1555,9 @@ export const AdminPage: React.FC = () => {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    {visibleResources.map((res) => {
+                    {visibleResources.map((res, visibleIdx) => {
+                      const fullIdx = activeResources.findIndex((r) => r.id === res.id);
+                      const displayPos = fullIdx >= 0 ? fullIdx + 1 : visibleIdx + 1;
                       const meta = resMeta[res.resourceType];
                       const ResIcon = meta.icon;
                       const previewSrc =
@@ -1423,12 +1567,112 @@ export const AdminPage: React.FC = () => {
                           : res.resourceType === 'image'
                             ? res.url
                             : null);
+                      const isDragging = draggedResId === res.id;
+                      const isDragTarget = dragOverResId === res.id && draggedResId !== res.id;
+
                       return (
                         <div
                           key={res.id}
-                          className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/85 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-[#111B2E]"
+                          draggable={activeResources.length > 1 && !reorderingResources}
+                          onDragStart={(e) => {
+                            setDraggedResId(res.id);
+                            e.dataTransfer.effectAllowed = 'move';
+                            try {
+                              e.dataTransfer.setData('text/plain', res.id);
+                            } catch {
+                              // ignore restricted dataTransfer
+                            }
+                          }}
+                          onDragOver={(e) => {
+                            if (!draggedResId || draggedResId === res.id) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dragOverResId !== res.id) setDragOverResId(res.id);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverResId === res.id) setDragOverResId(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const sourceId =
+                              draggedResId || e.dataTransfer.getData('text/plain') || '';
+                            handleDropResource(selectedFolder.id, activeResources, sourceId, res.id);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedResId(null);
+                            setDragOverResId(null);
+                          }}
+                          className={`flex items-center justify-between gap-2.5 rounded-2xl border p-3 transition ${
+                            isDragTarget
+                              ? 'border-2 border-[#0080FF] bg-blue-50/90 shadow-md dark:border-sky-400 dark:bg-sky-950/45'
+                              : isDragging
+                                ? 'border-dashed border-blue-400 bg-blue-50/40 opacity-55 dark:border-sky-500 dark:bg-sky-950/25'
+                                : 'border-slate-200/85 bg-slate-50/60 hover:border-blue-300/80 dark:border-slate-800 dark:bg-[#111B2E] dark:hover:border-sky-500/40'
+                          }`}
                         >
-                          <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            {activeResources.length > 1 && (
+                              <div className="flex shrink-0 flex-col items-center gap-1">
+                                <span
+                                  title="اسحب لتغيير الترتيب"
+                                  className="cursor-grab text-slate-400 hover:text-[#0080FF] active:cursor-grabbing dark:text-slate-500 dark:hover:text-sky-400"
+                                >
+                                  <GripVertical className="h-4 w-4" />
+                                </span>
+                                {editingOrderResId === res.id ? (
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={activeResources.length}
+                                    autoFocus
+                                    value={editingOrderValue}
+                                    onChange={(e) => setEditingOrderValue(e.target.value)}
+                                    onBlur={() => {
+                                      const n = Number(editingOrderValue);
+                                      if (Number.isFinite(n) && n >= 1) {
+                                        handleMoveResourceToPosition(
+                                          selectedFolder.id,
+                                          activeResources,
+                                          res.id,
+                                          n
+                                        );
+                                      } else {
+                                        setEditingOrderResId(null);
+                                      }
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        const n = Number(editingOrderValue);
+                                        if (Number.isFinite(n) && n >= 1) {
+                                          handleMoveResourceToPosition(
+                                            selectedFolder.id,
+                                            activeResources,
+                                            res.id,
+                                            n
+                                          );
+                                        }
+                                      } else if (e.key === 'Escape') {
+                                        setEditingOrderResId(null);
+                                      }
+                                    }}
+                                    className="w-11 rounded-md border border-[#0080FF] bg-white px-1 py-0.5 text-center font-mono text-[11px] font-black text-slate-900 outline-none dark:bg-slate-900 dark:text-white"
+                                  />
+                                ) : (
+                                  <button
+                                    type="button"
+                                    title="اضغط لكتابة رقم الترتيب الجديد مباشرة"
+                                    onClick={() => {
+                                      setEditingOrderResId(res.id);
+                                      setEditingOrderValue(String(displayPos));
+                                    }}
+                                    className="cursor-pointer rounded-md bg-white px-1.5 py-0.5 font-mono text-[10px] font-black text-[#0B3C7D] ring-1 ring-slate-200 transition hover:bg-[#0080FF] hover:text-white hover:ring-[#0080FF] dark:bg-slate-900 dark:text-sky-300 dark:ring-slate-700"
+                                  >
+                                    #{displayPos}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
                             <div className={`relative flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl ${meta.badgeCls}`}>
                               {previewSrc ? (
                                 <ProtectedImage
@@ -1462,7 +1706,47 @@ export const AdminPage: React.FC = () => {
                             </div>
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex shrink-0 items-center gap-1">
+                            {visibleResources.length > 1 && (
+                              <div className="flex flex-col gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={visibleIdx <= 0 || reorderingResources}
+                                  onClick={() =>
+                                    handleMoveResourceStep(
+                                      selectedFolder.id,
+                                      activeResources,
+                                      visibleResources,
+                                      res.id,
+                                      -1
+                                    )
+                                  }
+                                  title="تقديم خطوة لأعلى"
+                                  className="flex h-[18px] w-7 cursor-pointer items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:border-[#0080FF] hover:text-[#0080FF] disabled:cursor-not-allowed disabled:opacity-35 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                >
+                                  <ArrowUp className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    visibleIdx >= visibleResources.length - 1 || reorderingResources
+                                  }
+                                  onClick={() =>
+                                    handleMoveResourceStep(
+                                      selectedFolder.id,
+                                      activeResources,
+                                      visibleResources,
+                                      res.id,
+                                      1
+                                    )
+                                  }
+                                  title="تأخير خطوة لأسفل"
+                                  className="flex h-[18px] w-7 cursor-pointer items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:border-[#0080FF] hover:text-[#0080FF] disabled:cursor-not-allowed disabled:opacity-35 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                >
+                                  <ArrowDown className="h-3 w-3" />
+                                </button>
+                              </div>
+                            )}
                             <label
                               title={res.thumbnailUrl ? 'تغيير صورة الغلاف' : 'إضافة صورة غلاف للمورد'}
                               className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-500/50 dark:hover:bg-slate-800 dark:hover:text-sky-300"

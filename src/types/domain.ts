@@ -76,6 +76,7 @@ export interface FolderResource {
   fileName?: string;
   description?: string;
   durationOrSize?: string;
+  sortOrder?: number;
   allowGuest?: boolean;
   isArchived?: boolean;
 }

@@ -59,6 +59,7 @@ function mapResource(row: Record<string, unknown>): FolderResource {
     fileId: extractServerFileId(url) ?? undefined,
     description: typeof row.description === 'string' ? row.description : undefined,
     durationOrSize: typeof row.duration_or_size === 'string' ? row.duration_or_size : undefined,
+    sortOrder: typeof row.sort_order === 'number' ? row.sort_order : 0,
     allowGuest: Boolean(row.allow_guest),
     isArchived: Boolean(row.is_archived),
   };
@@ -192,7 +193,11 @@ export const examService = {
       keysRes,
     ] = await Promise.all([
       client.from('folders').select('*').order('sort_order', { ascending: true }),
-      client.from('folder_resources').select('*').order('sort_order', { ascending: true }),
+      client
+        .from('folder_resources')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true }),
       client.from('exam_study_guides').select('*'),
       client.from('exams').select('*').order('created_at', { ascending: false }),
       client.from('exam_versions').select('*'),
@@ -500,10 +505,36 @@ export const examService = {
       thumbnail_url: res.thumbnailUrl ?? null,
       description: res.description ?? null,
       duration_or_size: res.durationOrSize ?? null,
+      sort_order: typeof res.sortOrder === 'number' ? res.sortOrder : 0,
       allow_guest: Boolean(res.allowGuest),
       is_archived: Boolean(res.isArchived),
     });
     return error ? { ok: false, error: error.message } : { ok: true };
+  },
+
+  async reorderFolderResourcesRemote(
+    folderId: string,
+    orderedIds: string[]
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase || orderedIds.length === 0) return { ok: true };
+    const BATCH_SIZE = 10;
+    for (let start = 0; start < orderedIds.length; start += BATCH_SIZE) {
+      const slice = orderedIds.slice(start, start + BATCH_SIZE);
+      const results = await Promise.all(
+        slice.map((id, offset) =>
+          supabase!
+            .from('folder_resources')
+            .update({ sort_order: start + offset })
+            .eq('id', id)
+            .eq('folder_id', folderId)
+        )
+      );
+      const failed = results.find((r) => r.error);
+      if (failed?.error) {
+        return { ok: false, error: failed.error.message };
+      }
+    }
+    return { ok: true };
   },
 
   async updateFolderResourceThumbnailRemote(

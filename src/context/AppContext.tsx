@@ -157,6 +157,10 @@ interface AppContextValue extends AttemptEngine, AdminCatalogActions {
     res: Omit<FolderResource, 'id'>
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
   updateFolderResourceThumbnail: (resourceId: string, thumbnailUrl: string | undefined) => void;
+  reorderFolderResources: (
+    folderId: string,
+    orderedIds: string[]
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   archiveFolderResource: (resourceId: string) => void;
   saveStudyGuide: (
     guide: ChapterStudyGuide
@@ -1217,8 +1221,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         sanitizedUrl = checked;
       }
+      const existingInFolder = stateRef.current.resources.filter(
+        (r) => r.folderId === res.folderId && !r.isArchived
+      );
+      const nextSortOrder =
+        typeof res.sortOrder === 'number'
+          ? res.sortOrder
+          : existingInFolder.reduce(
+              (max, r, idx) => Math.max(max, typeof r.sortOrder === 'number' ? r.sortOrder : idx),
+              -1
+            ) + 1;
       const id = generateUuid();
-      const created: FolderResource = { ...res, url: sanitizedUrl, id };
+      const created: FolderResource = { ...res, url: sanitizedUrl, sortOrder: nextSortOrder, id };
       if (isSupabaseConfigured) {
         const remote = await examService.addFolderResourceRemote(created);
         if (!remote.ok) {
@@ -1234,8 +1248,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       commitState((prev) => ({
         ...prev,
-        resources: [created, ...prev.resources],
+        resources: [...prev.resources, created],
         auditLogs: appendAudit(prev, 'RESOURCE_ADDED', 'resource', id, `إضافة مورد (${res.resourceType}): ${res.title}`),
+      }));
+      return { ok: true };
+    },
+    [commitState]
+  );
+
+  const reorderFolderResources = useCallback(
+    async (
+      folderId: string,
+      orderedIds: string[]
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') {
+        return { ok: false, error: 'صلاحية الأدمن مطلوبة لإعادة ترتيب الموارد.' };
+      }
+      if (orderedIds.length === 0) return { ok: true };
+
+      const prevResources = stateRef.current.resources;
+      const orderIndex = new Map<string, number>();
+      orderedIds.forEach((id, idx) => orderIndex.set(id, idx));
+
+      const applyOrder = (list: FolderResource[]): FolderResource[] => {
+        const updated = list.map((r) => {
+          if (r.folderId !== folderId) return r;
+          const idx = orderIndex.get(r.id);
+          return idx !== undefined ? { ...r, sortOrder: idx } : r;
+        });
+        // Keep resources of this folder in the exact chosen order in state
+        const folderOrdered: FolderResource[] = [];
+        const folderRemaining: FolderResource[] = [];
+        const others: FolderResource[] = [];
+        const byId = new Map(updated.map((r) => [r.id, r]));
+        for (const id of orderedIds) {
+          const hit = byId.get(id);
+          if (hit && hit.folderId === folderId) folderOrdered.push(hit);
+        }
+        for (const r of updated) {
+          if (r.folderId !== folderId) others.push(r);
+          else if (!orderIndex.has(r.id)) folderRemaining.push(r);
+        }
+        return [...others, ...folderOrdered, ...folderRemaining];
+      };
+
+      commitState((prev) => ({
+        ...prev,
+        resources: applyOrder(prev.resources),
+      }));
+
+      if (isSupabaseConfigured) {
+        const remote = await examService.reorderFolderResourcesRemote(folderId, orderedIds);
+        if (!remote.ok) {
+          // Roll back local state cleanly on failure
+          commitState((prev) => ({ ...prev, resources: prevResources }));
+          const msg = remote.error ?? '';
+          if (/rls|policy|forbidden|mfa|aal2|42501/i.test(msg)) {
+            return {
+              ok: false,
+              error: 'يتطلب حفظ الترتيب صلاحية أدمن مفعّل بالتحقق بخطوتين (MFA). تأكد من جلستك وحاول مجدداً.',
+            };
+          }
+          return { ok: false, error: 'تعذر حفظ الترتيب الجديد على الخادم. حاول مرة أخرى.' };
+        }
+      }
+
+      const folderTitle =
+        stateRef.current.folders.find((f) => f.id === folderId)?.title ?? 'مجلد';
+      commitState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(
+          prev,
+          'RESOURCE_REORDERED',
+          'folder',
+          folderId,
+          `إعادة ترتيب موارد مجلد «${folderTitle}» (${orderedIds.length} عنصر)`
+        ),
       }));
       return { ok: true };
     },
@@ -2156,6 +2244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateFolderCover,
       addFolderResource,
       updateFolderResourceThumbnail,
+      reorderFolderResources,
       archiveFolderResource,
       saveStudyGuide,
       deleteStudyGuide,
@@ -2222,6 +2311,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateFolderCover,
       addFolderResource,
       updateFolderResourceThumbnail,
+      reorderFolderResources,
       archiveFolderResource,
       saveStudyGuide,
       deleteStudyGuide,
