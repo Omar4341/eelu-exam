@@ -94,6 +94,7 @@ export const StudyGuidePdfSheet: React.FC<StudyGuidePdfSheetProps> = ({
       {/* ================================================================= */}
       {/* COVER + QUICK OVERVIEW & CONTENTS (PAGE 1)                        */}
       {/* ================================================================= */}
+      <div className="etqan-pdf-cover-wrap">
       <section className="etqan-pdf-cover relative overflow-hidden rounded-[22px] border border-dashed border-[#b6d4f2] bg-[#f8fbff] p-7">
         {/* Delicate inner frame */}
         <div className="pointer-events-none absolute inset-2.5 rounded-[16px] border border-[#dceafa]" />
@@ -245,12 +246,34 @@ export const StudyGuidePdfSheet: React.FC<StudyGuidePdfSheetProps> = ({
           </div>
         </div>
       </section>
+      </div>
 
+      <table className="etqan-print-frame">
+        <thead>
+          <tr>
+            <td>
+              <div className="etqan-print-frame-header-space" />
+            </td>
+          </tr>
+        </thead>
+        <tfoot>
+          <tr>
+            <td className="px-[11mm]">
+              <div className="etqan-print-frame-footer-space flex items-center justify-between border-t border-[#e2edf8] text-[7.8pt] font-bold text-[#64748b]">
+                <span>{courseLabel}</span>
+                <span>{guide.title}</span>
+              </div>
+            </td>
+          </tr>
+        </tfoot>
+        <tbody>
+          <tr>
+            <td className="etqan-print-frame-body space-y-6">
       {/* ================================================================= */}
       {/* SECTION 1: TABLES, COMPARISONS, KEY RULES & EXAM TRAPS            */}
       {/* ================================================================= */}
       {guide.keyPoints.length > 0 && (
-        <section className="etqan-pdf-page-break space-y-5">
+        <section className="space-y-5">
           {/* Running Section Header */}
           <div className="flex items-center justify-between border-b border-[#d6e6f7] pb-2 text-[9pt] font-bold text-[#0B3C7D]">
             <span>{guide.title}</span>
@@ -416,7 +439,7 @@ export const StudyGuidePdfSheet: React.FC<StudyGuidePdfSheetProps> = ({
       {/* SECTION 2: SCIENTIFIC TERMS BANK (2-COLUMN COMPACT PRINT GRID)    */}
       {/* ================================================================= */}
       {guide.definitions.length > 0 && (
-        <section className="etqan-pdf-page-break space-y-4">
+        <section className={guide.keyPoints.length > 0 ? 'etqan-pdf-page-break space-y-4' : 'space-y-4'}>
           {/* Running Section Header */}
           <div className="flex items-center justify-between border-b border-[#d6e6f7] pb-2 text-[9pt] font-bold text-[#0B3C7D]">
             <span>{guide.title}</span>
@@ -514,6 +537,10 @@ export const StudyGuidePdfSheet: React.FC<StudyGuidePdfSheetProps> = ({
           </div>
         </section>
       )}
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   );
 };

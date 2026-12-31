@@ -857,11 +857,24 @@ html.theme-switching .app-card {
 }
 
 /* ========================================================================= */
-/* ETQAN A4 Magazine Study Guide PDF Print Engine                            */
+/* ETQAN A4 Magazine Study Guide & Exam PDF Print Engine                     */
+/* Setting @page margin: 0 disables browser auto headers/footers (date, URL, */
+/* reversed title) across Chrome/Edge/Brave, while .etqan-print-frame adds   */
+/* crisp uniform A4 margins + clean ETQAN footer on every printed page.      */
 /* ========================================================================= */
 @page {
   size: A4 portrait;
-  margin: 11mm 11mm 13mm 11mm;
+  margin: 0;
+}
+
+.etqan-print-frame {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.etqan-print-frame > thead,
+.etqan-print-frame > tfoot {
+  display: none;
 }
 
 @media print {
@@ -883,6 +896,39 @@ html.theme-switching .app-card {
     color: #0f172a !important;
     background: #ffffff !important;
     font-family: "Almarai", "Tajawal", "IBM Plex Sans Arabic", sans-serif !important;
+  }
+
+  .etqan-pdf-cover-wrap {
+    padding: 10mm 11mm !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .etqan-print-frame {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    table-layout: fixed;
+  }
+
+  .etqan-print-frame > thead {
+    display: table-header-group !important;
+  }
+
+  .etqan-print-frame > tfoot {
+    display: table-footer-group !important;
+  }
+
+  .etqan-print-frame-header-space {
+    height: 10mm !important;
+  }
+
+  .etqan-print-frame-footer-space {
+    height: 11mm !important;
+  }
+
+  .etqan-print-frame-body {
+    padding: 0 11mm !important;
+    vertical-align: top;
   }
 
   .etqan-pdf-sheet .etqan-code-inline {

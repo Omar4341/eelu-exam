@@ -149,6 +149,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
       {/* ================================================================= */}
       {/* COVER PAGE (MATCHING STUDY GUIDE EDITORIAL A4 COVER)              */}
       {/* ================================================================= */}
+      <div className="etqan-pdf-cover-wrap">
       <section className={`etqan-pdf-cover relative overflow-hidden rounded-[22px] border border-dashed border-[#b6d4f2] bg-[#f8fbff] p-7 ${preview ? 'shadow-lg print:shadow-none' : ''}`}>
         <div className="pointer-events-none absolute inset-2.5 rounded-[16px] border border-[#dceafa]" />
         <div className="pointer-events-none absolute -top-14 -left-14 h-44 w-44 rounded-full bg-[#0080FF]/10" />
@@ -308,11 +309,33 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
           </div>
         </div>
       </section>
+      </div>
 
       {/* ================================================================= */}
-      {/* QUESTIONS BODY (GROUPED BY CHAPTER — SAME STYLE AS IN PLATFORM)   */}
+      {/* QUESTIONS BODY (REPEATING CLEAN A4 MARGINS & FOOTER ON EVERY PAGE) */}
       {/* ================================================================= */}
-      <div className={`etqan-pdf-page-break space-y-6 ${preview ? `${sheetCardClass} p-6 sm:p-8 print:p-0` : ''}`}>
+      <table className="etqan-print-frame">
+        <thead>
+          <tr>
+            <td>
+              <div className="etqan-print-frame-header-space" />
+            </td>
+          </tr>
+        </thead>
+        <tfoot>
+          <tr>
+            <td className="px-[11mm]">
+              <div className="etqan-print-frame-footer-space flex items-center justify-between border-t border-[#e2edf8] text-[7.8pt] font-bold text-[#64748b]">
+                <span>{courseLabel}</span>
+                <span>{exam.title}</span>
+              </div>
+            </td>
+          </tr>
+        </tfoot>
+        <tbody>
+          <tr>
+            <td className="etqan-print-frame-body">
+              <div className={`space-y-6 ${preview ? `${sheetCardClass} p-6 sm:p-8 print:p-0` : ''}`}>
         {/* Running Top Header */}
         <div className="flex items-center justify-between border-b border-[#d6e6f7] pb-2 text-[9pt] font-bold text-[#0B3C7D]">
           <span>{exam.title}</span>
@@ -838,6 +861,10 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
           <span>بالتوفيق في الامتحان ✨</span>
         </div>
       </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   );
 };
