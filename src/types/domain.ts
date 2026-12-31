@@ -6,7 +6,8 @@ export type QuestionType =
   | 'true_false'
   | 'fill_blank'
   | 'matching'
-  | 'essay';
+  | 'essay'
+  | 'coding';
 
 export type ResourceType = 'pdf' | 'video' | 'image' | 'link';
 export type AttemptStatus = 'in_progress' | 'submitted' | 'graded' | 'terminated';
@@ -106,6 +107,15 @@ export interface StudyKeyPoint {
   badge?: string;
 }
 
+export interface UnitQuickReview {
+  unitTag: string;
+  title: string;
+  summary: string;
+  bullets: string[];
+  sqlSyntax?: string;
+  traps?: string[];
+}
+
 export interface ChapterStudyGuide {
   examId: string;
   title: string;
@@ -113,6 +123,7 @@ export interface ChapterStudyGuide {
   overview: string;
   definitions: StudyDefinitionItem[];
   keyPoints: StudyKeyPoint[];
+  unitReviews?: UnitQuickReview[];
   isPublished: boolean;
   allowGuest: boolean;
   updatedAt: string;
@@ -196,7 +207,8 @@ export type AnswerPayload =
   | { type: 'true_false'; value: boolean | null }
   | { type: 'fill_blank'; text: string }
   | { type: 'matching'; pairs: Record<string, string> }
-  | { type: 'essay'; text: string; attachmentDataUrl?: string; attachmentName?: string };
+  | { type: 'essay'; text: string; attachmentDataUrl?: string; attachmentName?: string }
+  | { type: 'coding'; code: string };
 
 export interface InstantCheckFeedback {
   isCorrect: boolean;

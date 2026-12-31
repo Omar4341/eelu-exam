@@ -40,8 +40,10 @@ const conflictError =
 
 function computeAutoTotalPoints(exam: Exam, activeQuestions: StudentQuestion[]): number {
   if (exam.equalWeight) return exam.totalPoints;
-  const sum = activeQuestions.reduce((acc, q) => acc + (Number.isFinite(q.rawPoints) ? q.rawPoints : 1), 0);
-  return Math.max(1, Math.round(sum * 100) / 100);
+  const graded = activeQuestions.filter((q) => q.questionType !== 'coding');
+  if (graded.length === 0) return 0;
+  const sum = graded.reduce((acc, q) => acc + (Number.isFinite(q.rawPoints) ? q.rawPoints : 1), 0);
+  return Math.max(0, Math.round(sum * 100) / 100);
 }
 
 export function createAdminCatalogActions(store: CatalogStore) {

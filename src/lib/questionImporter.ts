@@ -638,6 +638,9 @@ function normQuestionType(v: unknown): QuestionType | 'choice' | null {
   if (['essay', 'open', 'openended', 'written', 'longanswer', 'subjective', 'مقالي', 'سؤالمقالي'].includes(k)) {
     return 'essay';
   }
+  if (['coding', 'code', 'sql', 'query', 'programming', 'كودينج', 'كود', 'برمجة', 'كويري'].includes(k)) {
+    return 'coding';
+  }
   return null;
 }
 
@@ -1023,6 +1026,8 @@ async function buildCandidateFromObj(
     (rawOptions.length === 0 && !explicitType && looksBooleanAnswer(ansItems))
   ) {
     questionType = 'true_false';
+  } else if (explicitType === 'coding') {
+    questionType = 'coding';
   } else if (explicitType === 'essay') {
     questionType = 'essay';
   } else if (explicitType === 'fill_blank') {
@@ -1074,6 +1079,14 @@ async function buildCandidateFromObj(
       correctAnswer = true;
     } else {
       correctAnswer = b;
+    }
+  } else if (questionType === 'coding') {
+    const modelCode =
+      cleanText(textOf(g(GRADING_ALIASES))) ||
+      (ansItems.length ? cleanText(ansItems.map((x) => textOf(x)).join('\n')) : '');
+    correctAnswer = modelCode || null;
+    if (!modelCode) {
+      addIssue('review', 'no_answer', 'لا يوجد حل نموذجي محدد لسؤال الكودينج');
     }
   } else if (questionType === 'essay') {
     const explicitRubric = cleanText(textOf(g(GRADING_ALIASES)));
@@ -1204,14 +1217,24 @@ async function buildCandidateFromObj(
   const codeRaw = cleanText(textOf(g(CODE_ALIASES)));
   const codeSnippet = codeRaw ? codeRaw.slice(0, 20000) : undefined;
   const codeLangRaw = cleanText(textOf(g(CLANG_ALIASES)));
-  const codeLanguage = codeSnippet && codeLangRaw ? codeLangRaw.slice(0, 40) : undefined;
+  const codeLanguage =
+    codeLangRaw
+      ? codeLangRaw.slice(0, 40)
+      : questionType === 'coding'
+        ? 'sql'
+        : undefined;
 
   const mathRaw = cleanText(textOf(g(MATH_ALIASES)));
   const mathLatex = mathRaw ? mathRaw.slice(0, 2000) : undefined;
 
   const ptsVal = g(PTS_ALIASES);
   const ptsNum = ptsVal === undefined ? NaN : Number(ptsVal);
-  const rawPoints = Number.isFinite(ptsNum) && ptsNum > 0 && ptsNum <= 1000 ? ptsNum : 1;
+  const rawPoints =
+    questionType === 'coding'
+      ? 0
+      : Number.isFinite(ptsNum) && ptsNum > 0 && ptsNum <= 1000
+        ? ptsNum
+        : 1;
 
   const pageVal = g(PAGE_ALIASES);
   const pageNum = pageVal === undefined ? NaN : parseInt(String(pageVal), 10);

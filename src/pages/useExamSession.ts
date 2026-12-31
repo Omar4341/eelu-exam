@@ -195,7 +195,14 @@ export function useExamSession(examId: string) {
   }
 
   async function handleConfirmAndLock(questionId: string) {
-    const item = latest.current[questionId];
+    const q = questions.find((x) => x.id === questionId);
+    const isCoding = q?.questionType === 'coding';
+    const existingItem = latest.current[questionId];
+    const item =
+      existingItem ??
+      (isCoding
+        ? { payload: { type: 'coding', code: '' } as AnswerPayload, clientSeq: nextSeq.current++ }
+        : undefined);
     if (!instantCheck || !attemptId || !canEdit(questionId) || !item) return;
     locking.current.add(questionId);
     setPendingLocks(new Set(locking.current));
@@ -210,7 +217,11 @@ export function useExamSession(examId: string) {
     }
     if (result.answer) {
       const { payload, clientSeq } = result.answer;
-      latest.current = { ...latest.current, [questionId]: { payload, clientSeq } };
+      // For coding questions, preserve any edits the student typed while reveal was in-flight
+      const liveCode = latest.current[questionId];
+      if (!isCoding || !liveCode || liveCode.clientSeq <= clientSeq) {
+        latest.current = { ...latest.current, [questionId]: { payload, clientSeq } };
+      }
       nextSeq.current = Math.max(nextSeq.current, clientSeq + 1);
       setLocalAnswers(latest.current);
       remember();

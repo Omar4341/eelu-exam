@@ -5,12 +5,17 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   CloudOff,
+  Code2,
+  Copy,
+  Eye,
+  EyeOff,
   FileText,
   Flag,
   Languages,
@@ -28,12 +33,13 @@ import {
 import { AcademicBackdrop } from '../components/AcademicBackdrop';
 import { getTextDirection, MathBlock, RichMathText } from '../components/MathBlock';
 import { ProtectedImage } from '../components/ProtectedImage';
+import { SqlCodeEditor } from '../components/SqlCodeEditor';
 import { useApp } from '../context/AppContext';
 import { defaultEmptyPayload } from '../lib/grading';
 import { isQuestionAnswered, MAX_FILL_BLANK_LENGTH } from '../lib/examPayload';
 import { translateText } from '../lib/translate';
 import { examService } from '../services/examService';
-import type { QuestionType } from '../types/domain';
+import type { QuestionType, UnitQuickReview } from '../types/domain';
 import { useExamSession } from './useExamSession';
 
 export { isQuestionAnswered } from '../lib/examPayload';
@@ -80,6 +86,7 @@ const QUESTION_TYPE_AR: Record<QuestionType, string> = {
   fill_blank: 'إكمال فراغ',
   matching: 'توصيل',
   essay: 'سؤال مقالي',
+  coding: 'كودينج / برمجة (تدريب بدون درجات)',
 };
 
 export const ExamSessionPage: React.FC = () => {
@@ -92,7 +99,7 @@ export const ExamSessionPage: React.FC = () => {
 
 const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
   const navigate = useNavigate();
-  const { currentUser, isGuest } = useApp();
+  const { currentUser, isGuest, studyGuides } = useApp();
   const {
     exam, questions, activeAttempt, currentIndex, localAnswers, moveTo, instantCheck, pendingLocks, lockErrors,
     initError, retryStart, syncNow, syncState, storageFailed, lastSavedTime, remainingSeconds,
@@ -103,6 +110,12 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
   const [questionMapOpen, setQuestionMapOpen] = useState(false);
 
   const [activeMatchLeftId, setActiveMatchLeftId] = useState<string | null>(null);
+
+  // Per-chapter quick-review gate & coding solution visibility
+  const [seenUnitReviews, setSeenUnitReviews] = useState<Record<string, boolean>>({});
+  const [manualReviewUnit, setManualReviewUnit] = useState<string | null>(null);
+  const [hiddenCodingSolutions, setHiddenCodingSolutions] = useState<Record<string, boolean>>({});
+  const [copiedCodingId, setCopiedCodingId] = useState<string | null>(null);
 
   // Translation & on-demand AI explanation state
   const [translatedPrompts, setTranslatedPrompts] = useState<Record<string, string>>({});
@@ -127,11 +140,51 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
     return Array.from(tags);
   }, [orderedQuestions]);
 
+  const examStudyGuide = useMemo(
+    () => (studyGuides ?? []).find((g) => g.examId === examId && g.isPublished),
+    [studyGuides, examId]
+  );
+
+  const unitReviewMap = useMemo(() => {
+    const map = new Map<string, UnitQuickReview>();
+    for (const review of examStudyGuide?.unitReviews ?? []) {
+      const key = review.unitTag.trim();
+      if (key) map.set(key.toLowerCase(), review);
+    }
+    return map;
+  }, [examStudyGuide]);
+
   const currentQuestion = orderedQuestions[currentIndex];
+  const currentUnitReview = useMemo(() => {
+    const tag = currentQuestion?.unitTag?.trim();
+    if (!tag) return null;
+    return unitReviewMap.get(tag.toLowerCase()) ?? null;
+  }, [currentQuestion?.unitTag, unitReviewMap]);
+
+  const activeUnitReviewGate: UnitQuickReview | null = useMemo(() => {
+    if (manualReviewUnit) {
+      return unitReviewMap.get(manualReviewUnit.toLowerCase()) ?? null;
+    }
+    if (!currentUnitReview || !currentQuestion?.unitTag) return null;
+    const tagKey = currentQuestion.unitTag.trim().toLowerCase();
+    if (!seenUnitReviews[tagKey]) {
+      return currentUnitReview;
+    }
+    return null;
+  }, [manualReviewUnit, currentUnitReview, currentQuestion?.unitTag, seenUnitReviews, unitReviewMap]);
+
+  const dismissUnitReviewGate = () => {
+    if (activeUnitReviewGate) {
+      const tagKey = activeUnitReviewGate.unitTag.trim().toLowerCase();
+      setSeenUnitReviews((prev) => ({ ...prev, [tagKey]: true }));
+    }
+    setManualReviewUnit(null);
+  };
 
   const goToQuestion = (idx: number) => {
     setQuestionMapOpen(false);
     setActiveMatchLeftId(null);
+    setManualReviewUnit(null);
     moveTo(idx);
   };
 
@@ -508,7 +561,115 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
           </div>
         )}
 
-        {/* Main Centered Question Card */}
+        {/* Main Centered Question Card OR Per-Chapter Quick Review Gate */}
+        {activeUnitReviewGate ? (
+          <div className="app-card overflow-hidden rounded-3xl">
+            <div className="bg-gradient-to-l from-[#0B2A4D] via-[#0A4A94] to-[#0080FF] px-6 py-6 text-white sm:px-8">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold text-sky-100 backdrop-blur-sm">
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>مراجعة سريعة قبل الحل</span>
+                </span>
+                <span className="rounded-full bg-[#4BF7A1]/20 px-3 py-1 text-xs font-extrabold text-[#4BF7A1]">
+                  {
+                    orderedQuestions.filter(
+                      (q) =>
+                        q.unitTag?.trim().toLowerCase() ===
+                        activeUnitReviewGate.unitTag.trim().toLowerCase()
+                    ).length
+                  }{' '}
+                  أسئلة في هذا الشابتر
+                </span>
+              </div>
+              <h2 className="mt-3 font-heading text-xl font-black sm:text-2xl">
+                {activeUnitReviewGate.title}
+              </h2>
+              {activeUnitReviewGate.summary && (
+                <p className="mt-2 text-sm leading-relaxed font-medium text-blue-100/95">
+                  <RichMathText text={activeUnitReviewGate.summary} />
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-5 p-6 sm:p-8">
+              {activeUnitReviewGate.bullets.length > 0 && (
+                <div className="space-y-2.5">
+                  <h3 className="flex items-center gap-2 font-heading text-sm font-black text-slate-900 dark:text-white">
+                    <Sparkles className="h-4 w-4 text-[#0080FF]" />
+                    <span>أهم نقاط المحاضرة قبل ما تبدأ</span>
+                  </h3>
+                  <ul className="space-y-2">
+                    {activeUnitReviewGate.bullets.map((item, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/90 px-4 py-3 text-sm leading-relaxed font-semibold text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/50 dark:text-slate-100"
+                      >
+                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0080FF] font-mono text-[11px] font-black text-white">
+                          {idx + 1}
+                        </span>
+                        <span className="flex-1">
+                          <RichMathText text={item} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {activeUnitReviewGate.sqlSyntax && (
+                <div className="space-y-2">
+                  <h3 className="flex items-center gap-2 font-heading text-sm font-black text-slate-900 dark:text-white">
+                    <Code2 className="h-4 w-4 text-sky-500" />
+                    <span>أهم صيغ الـ SQL في الشابتر</span>
+                  </h3>
+                  <pre
+                    dir="ltr"
+                    className="overflow-x-auto rounded-2xl border border-slate-700 bg-[#0D1526] p-4 text-left font-mono text-xs leading-relaxed text-sky-100 sm:text-[13px]"
+                  >
+                    <code>{activeUnitReviewGate.sqlSyntax}</code>
+                  </pre>
+                </div>
+              )}
+
+              {activeUnitReviewGate.traps && activeUnitReviewGate.traps.length > 0 && (
+                <div className="rounded-2xl border border-amber-300/85 bg-amber-50/85 p-4 dark:border-amber-700/70 dark:bg-amber-950/30">
+                  <h3 className="flex items-center gap-2 font-heading text-xs font-black text-amber-950 dark:text-amber-200">
+                    <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                    <span>فخاخ الامتحان الشائعة في الشابتر</span>
+                  </h3>
+                  <ul className="mt-2 space-y-1.5 text-xs leading-relaxed font-bold text-amber-950/90 dark:text-amber-100">
+                    {activeUnitReviewGate.traps.map((trap, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span className="text-amber-600 dark:text-amber-400">•</span>
+                        <span>
+                          <RichMathText text={trap} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5 dark:border-slate-800">
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                  تقدر ترجع للملخص ده في أي وقت من زرار «مراجعة الشابتر» أعلى السؤال
+                </span>
+                <button
+                  type="button"
+                  onClick={dismissUnitReviewGate}
+                  className="touch-target inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-[#10B981] px-6 py-3 font-heading text-sm font-black text-white shadow-sm transition hover:bg-[#059669]"
+                >
+                  <span>
+                    {manualReviewUnit
+                      ? 'العودة للأسئلة'
+                      : `فهمت — ابدأ أسئلة ${activeUnitReviewGate.unitTag}`}
+                  </span>
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="app-card rounded-3xl p-6 sm:p-8">
           {/* Card Header */}
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -526,7 +687,17 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {currentUnitReview && (
+                <button
+                  type="button"
+                  onClick={() => setManualReviewUnit(currentUnitReview.unitTag)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] font-extrabold text-[#0080FF] transition hover:bg-[#0080FF] hover:text-white dark:border-sky-500/40 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500 dark:hover:text-white"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>مراجعة الشابتر</span>
+                </button>
+              )}
               {isLocked && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-extrabold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                   <Lock className="h-3 w-3" />
@@ -1137,9 +1308,120 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 )}
               </div>
             )}
+            {currentQuestion.questionType === 'coding' && (() => {
+              const codeVal = currentPayload.type === 'coding' ? currentPayload.code : '';
+              const hasWrittenCode = codeVal.trim().length > 0;
+              const codingRevealed = Boolean(feedback) && !hiddenCodingSolutions[currentQuestion.id];
+              const modelSql =
+                typeof feedback?.correctAnswer === 'string' ? feedback.correctAnswer.trim() : '';
+
+              return (
+                <div className="space-y-4">
+                  <SqlCodeEditor
+                    value={codeVal}
+                    onChange={(nextCode) =>
+                      updateAnswer(currentQuestion.id, { type: 'coding', code: nextCode })
+                    }
+                    language={currentQuestion.codeLanguage ?? 'sql'}
+                    schemaHint={`${currentQuestion.prompt}\n${currentQuestion.codeSnippet ?? ''}`}
+                    disabled={busy}
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    {!feedback ? (
+                      <button
+                        type="button"
+                        disabled={busy || checking}
+                        onClick={() => void handleConfirmAndLock(currentQuestion.id)}
+                        className="touch-target inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#0080FF] px-5 py-3 font-heading text-sm font-extrabold text-white shadow-sm transition hover:bg-[#0861C5] disabled:opacity-50"
+                      >
+                        <Eye className="h-4 w-4" />
+                        <span>
+                          {checking
+                            ? 'جاري تجهيز الحل النموذجي...'
+                            : hasWrittenCode
+                              ? 'خلصت — أظهر الحل النموذجي'
+                              : 'إظهار الحل النموذجي'}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHiddenCodingSolutions((prev) => ({
+                            ...prev,
+                            [currentQuestion.id]: !prev[currentQuestion.id],
+                          }))
+                        }
+                        className="touch-target inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        {codingRevealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        <span>{codingRevealed ? 'إخفاء الحل النموذجي' : 'إظهار الحل النموذجي'}</span>
+                      </button>
+                    )}
+
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-[11px] font-extrabold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                      <Code2 className="h-3.5 w-3.5" />
+                      <span>بدون درجات • المحرر يظل مفتوحاً للتعديل</span>
+                    </span>
+                  </div>
+
+                  {codingRevealed && (
+                    <div className="space-y-3 rounded-2xl border border-emerald-300/80 bg-emerald-50/70 p-4 dark:border-emerald-700/70 dark:bg-emerald-950/25">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 text-sm font-black text-emerald-900 dark:text-emerald-200">
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                          <span>الحل النموذجي (Model Solution)</span>
+                        </span>
+                        {modelSql && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(modelSql);
+                              setCopiedCodingId(currentQuestion.id);
+                              window.setTimeout(() => setCopiedCodingId(null), 1600);
+                            }}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-extrabold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
+                          >
+                            <Copy className="h-3 w-3" />
+                            <span>{copiedCodingId === currentQuestion.id ? 'تم النسخ ✓' : 'نسخ الحل'}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {modelSql && (
+                        <pre
+                          dir="ltr"
+                          className="overflow-x-auto rounded-xl border border-slate-700 bg-[#0D1526] p-4 text-left font-mono text-xs leading-relaxed text-emerald-200 sm:text-[13px]"
+                        >
+                          <code>{modelSql}</code>
+                        </pre>
+                      )}
+
+                      {feedback?.explanation?.trim() && (
+                        <div className="overflow-hidden rounded-xl border border-amber-300/80 bg-amber-50/90 dark:border-amber-800/70 dark:bg-amber-950/30">
+                          <div className="flex items-center gap-2 border-b border-amber-200/80 bg-amber-100/60 px-3.5 py-2 text-xs font-black text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
+                            <FileText className="h-3.5 w-3.5 text-amber-700 dark:text-amber-400" />
+                            <span>شرح الحل من المحاضرة</span>
+                          </div>
+                          <div
+                            dir={getTextDirection(feedback.explanation)}
+                            className="whitespace-pre-line p-3.5 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100"
+                          >
+                            <RichMathText text={feedback.explanation} />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </fieldset>
 
-          {checking && <p role="status" className="mt-4 text-sm">جارٍ تثبيت الإجابة…</p>}
+          {checking && currentQuestion.questionType !== 'coding' && (
+            <p role="status" className="mt-4 text-sm">جارٍ تثبيت الإجابة…</p>
+          )}
           {checkError && !isLocked && (
             <p role="alert" className="mt-4 text-sm text-rose-600">
               {checkError}{' '}
@@ -1147,7 +1429,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 onClick={() => void handleConfirmAndLock(currentQuestion.id)}>أعد التحقق</button>
             </p>
           )}
-          {!isLocked && !checking && currentQuestion.questionType !== 'essay' && (
+          {!isLocked && !checking && currentQuestion.questionType !== 'essay' && currentQuestion.questionType !== 'coding' && (
             <p className="mt-5 text-xs font-bold text-slate-500 dark:text-slate-400">
               {!instantCheck ? 'يمكنك تعديل الإجابة حتى التسليم.'
                 : ['single_choice', 'true_false'].includes(currentQuestion.questionType)
@@ -1283,7 +1565,20 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 onClick={() => goToQuestion(currentIndex + 1)}
                 className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-6 py-2.5 text-sm font-extrabold text-white hover:bg-[#059669]"
               >
-                التالي
+                {(() => {
+                  const nextQ = orderedQuestions[currentIndex + 1];
+                  const nextTag = nextQ?.unitTag?.trim();
+                  const curTag = currentQuestion.unitTag?.trim();
+                  if (
+                    nextTag &&
+                    nextTag !== curTag &&
+                    unitReviewMap.has(nextTag.toLowerCase()) &&
+                    !seenUnitReviews[nextTag.toLowerCase()]
+                  ) {
+                    return `التالي: مراجعة ${nextTag}`;
+                  }
+                  return 'التالي';
+                })()}
                 <ChevronLeft className="h-4 w-4" />
               </button>
             ) : (
@@ -1299,6 +1594,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             )}
           </div>
         </div>
+        )}
       </div>
 
       {/* Smooth Bottom-Up Question Map Sheet (Matches Reference — Rises from Bottom on Desktop & Mobile) */}

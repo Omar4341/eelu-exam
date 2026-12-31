@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Code2,
   FileText,
   Folder as FolderIcon,
   FolderOpen,
@@ -120,11 +121,14 @@ function getShortStudentAnswerLabel(q: StudentQuestion, ans: AttemptAnswer | und
       return Object.keys(p.pairs).length > 0 ? 'تم التوصيل' : 'لم تُجب';
     case 'essay':
       return p.text.trim() || p.attachmentDataUrl ? 'تمت الإجابة' : 'لم تُجب';
+    case 'coding':
+      return p.code.trim() ? 'تمت كتابة كود' : 'تدريب كود';
   }
 }
 
 function getShortCorrectAnswerLabel(q: StudentQuestion, key: QuestionKey | null): string | null {
   if (!key || key.correctAnswer === null || key.correctAnswer === undefined) return null;
+  if (q.questionType === 'coding') return null;
   if (q.questionType === 'single_choice') {
     const idx = q.options?.findIndex((o) => o.id === key.correctAnswer) ?? -1;
     return idx >= 0 ? OPTION_LETTERS[idx] : String(key.correctAnswer);
@@ -363,9 +367,15 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
       .filter((q): q is NonNullable<typeof q> => Boolean(q));
 
     const earned = attempt.score ?? 0;
-    const maxScore = attempt.maxScore || 10;
+    const maxScore = attempt.maxScore;
+    const isPracticeOnlyCodingExam =
+      maxScore === 0 && ordered.length > 0 && ordered.every((q) => q.questionType === 'coding');
     const lost = Math.max(0, Math.round((maxScore - earned) * 100) / 100);
-    const pct = maxScore > 0 ? Math.round((earned / maxScore) * 100) : 0;
+    const pct = isPracticeOnlyCodingExam
+      ? 100
+      : maxScore > 0
+        ? Math.round((earned / maxScore) * 100)
+        : 0;
     const timeTaken = formatDurationArabic(attempt.startedAt, attempt.submittedAt);
 
     const ringStroke = attempt.needsManualGrading
@@ -383,7 +393,9 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
     const ringCircumference = 2 * Math.PI * ringRadius;
     const ringOffset = ringCircumference * (1 - Math.min(100, Math.max(0, animatedPct)) / 100);
 
-    const statusMessage = attempt.needsManualGrading
+    const statusMessage = isPracticeOnlyCodingExam
+      ? 'تدريب عملي على كتابة كود SQL بدون درجات — افتح أي سؤال بالأسفل لمقارنة كودك بالحل النموذجي والشرح'
+      : attempt.needsManualGrading
       ? isGuest ? 'درجتك للأسئلة الموضوعية فقط. الإجابات المقالية للتدريب ولا تُرسل للمدرّس.'
         : 'تم استلام إجاباتك بنجاح، وهي بانتظار تصحيح الأسئلة المقالية من المدرّس'
       : pct >= 85
@@ -399,30 +411,33 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
     const reviewItems = ordered.map((q, idx) => {
       const ans = attempt.answers[q.id];
       const key = loadRemote ? detail?.keys[q.id] ?? null : getReviewKeyForAttempt(attempt.id, q.id);
+      const isCoding = q.questionType === 'coding';
       const isEssay = q.questionType === 'essay';
       const isPending =
         isEssay && (ans?.manualRawScore === null || ans?.manualRawScore === undefined);
       const isCorrect =
+        !isCoding &&
         !isPending &&
         (ans?.weightedScore ?? 0) > 0 &&
         (isEssay
           ? (ans?.manualRawScore ?? 0) >= q.rawPoints * 0.5
           : (ans?.autoRawScore ?? 0) >= q.rawPoints);
 
-      return { q, idx, ans, key, isEssay, isPending, isCorrect };
+      return { q, idx, ans, key, isCoding, isEssay, isPending, isCorrect };
     });
 
     const filteredReview = reviewItems.filter((item) => {
       if (reviewFilter === 'correct') return item.isCorrect;
-      if (reviewFilter === 'wrong') return !item.isCorrect && !item.isPending;
+      if (reviewFilter === 'wrong') return !item.isCorrect && !item.isPending && !item.isCoding;
       if (reviewFilter === 'pending') return item.isPending;
       return true;
     });
 
     const correctCount = reviewItems.filter((i) => i.isCorrect).length;
-    const wrongCount = reviewItems.filter((i) => !i.isCorrect && !i.isPending).length;
+    const wrongCount = reviewItems.filter((i) => !i.isCorrect && !i.isPending && !i.isCoding).length;
     const pendingCount = reviewItems.filter((i) => i.isPending).length;
-    const totalCount = Math.max(1, reviewItems.length);
+    const codingCount = reviewItems.filter((i) => i.isCoding).length;
+    const totalCount = Math.max(1, reviewItems.length - codingCount);
 
     return (
       <div className="mx-auto max-w-4xl space-y-6 px-4 pt-6 sm:px-6">
@@ -564,7 +579,9 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                 </span>
 
                 <h2 className="font-heading text-2xl font-black sm:text-3xl">
-                  حصلت على {earned} من {maxScore} درجات
+                  {isPracticeOnlyCodingExam
+                    ? `أنهيت تدريب الكودينج (${codingCount} تمرين SQL)`
+                    : `حصلت على ${earned} من ${maxScore} درجات`}
                 </h2>
                 <p className="text-sm font-medium text-blue-100/95">{statusMessage}</p>
               </div>
@@ -704,7 +721,7 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
 
         {/* Collapsible Question Review Cards (Clean "إجابتك / الصحيحة" Header + Translation) */}
         <div className="space-y-4">
-          {filteredReview.map(({ q, idx, ans, key, isPending, isCorrect }) => {
+          {filteredReview.map(({ q, idx, ans, key, isCoding, isPending, isCorrect }) => {
             const isExpanded = Boolean(expandedIds[q.id]);
             const shortYourAnswer = getShortStudentAnswerLabel(q, ans);
             const shortCorrectAnswer = getShortCorrectAnswerLabel(q, key);
@@ -727,14 +744,18 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                   <div className="flex min-w-0 items-start gap-3.5">
                     <span
                       className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                        isPending
+                        isCoding
+                          ? 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                          : isPending
                           ? 'bg-amber-100 text-amber-600'
                           : isCorrect
                             ? 'bg-emerald-100 text-emerald-600'
                             : 'bg-rose-100 text-rose-600'
                       }`}
                     >
-                      {isPending ? (
+                      {isCoding ? (
+                        <Code2 className="h-5 w-5" />
+                      ) : isPending ? (
                         <Hourglass className="h-5 w-5" />
                       ) : isCorrect ? (
                         <CheckCircle2 className="h-5 w-5" />
@@ -751,7 +772,11 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                         {idx + 1}. <RichMathText text={q.prompt} />
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-bold">
-                        {isPending ? (
+                        {isCoding ? (
+                          <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
+                            <span>تدريب كودينج بدون درجات ({shortYourAnswer})</span>
+                          </span>
+                        ) : isPending ? (
                           <span className="text-amber-600 dark:text-amber-400">
                             {isGuest ? 'تدريب بدون تصحيح' : 'بانتظار تصحيح المدرّس'}
                           </span>
@@ -986,11 +1011,45 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                       </div>
                     )}
 
+                    {/* Coding Question Review (Student Code + Model Solution) */}
+                    {q.questionType === 'coding' && (
+                      <div className="space-y-3">
+                        <div className="space-y-1.5">
+                          <div className="text-xs font-extrabold text-slate-500">كودك المكتوب:</div>
+                          <pre
+                            dir="ltr"
+                            className="overflow-x-auto rounded-2xl border border-slate-700 bg-[#0D1526] p-4 text-left font-mono text-xs leading-relaxed text-slate-100"
+                          >
+                            <code>
+                              {ans?.payload.type === 'coding' && ans.payload.code.trim()
+                                ? ans.payload.code
+                                : '-- لم تتم كتابة كود'}
+                            </code>
+                          </pre>
+                        </div>
+
+                        {typeof key?.correctAnswer === 'string' && key.correctAnswer.trim() && (
+                          <div className="space-y-1.5">
+                            <div className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                              الحل النموذجي (Model Solution):
+                            </div>
+                            <pre
+                              dir="ltr"
+                              className="overflow-x-auto rounded-2xl border border-emerald-500/40 bg-[#0B1B2B] p-4 text-left font-mono text-xs leading-relaxed text-emerald-200"
+                            >
+                              <code>{key.correctAnswer}</code>
+                            </pre>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* Other Question Types (Fill Blank, Essay) */}
                     {q.questionType !== 'single_choice' &&
                       q.questionType !== 'multiple_choice' &&
                       q.questionType !== 'true_false' &&
-                      q.questionType !== 'matching' && (
+                      q.questionType !== 'matching' &&
+                      q.questionType !== 'coding' && (
                         <div className="rounded-2xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60">
                           <div className="text-xs font-bold text-slate-500">إجابتك:</div>
                           <div className="mt-1 font-bold text-slate-900 dark:text-white">
@@ -1131,18 +1190,22 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-            {reviewItems.map(({ q, idx, ans, key, isPending, isCorrect }) => {
+            {reviewItems.map(({ q, idx, ans, key, isCoding, isPending, isCorrect }) => {
               const shortAns = getShortStudentAnswerLabel(q, ans);
               const displayStudentAns = shortAns === 'لم تُجب' ? '-' : shortAns;
               const shortCorrect = getShortCorrectAnswerLabel(q, key);
 
-              const cardStyle = isPending
+              const cardStyle = isCoding
+                ? 'border-sky-200 bg-sky-50/70 hover:border-sky-400 dark:border-sky-800/70 dark:bg-sky-950/25'
+                : isPending
                 ? 'border-amber-200 bg-amber-50/70 hover:border-amber-400 dark:border-amber-800/70 dark:bg-amber-950/25'
                 : isCorrect
                   ? 'border-emerald-200 bg-emerald-50/70 hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-emerald-950/25'
                   : 'border-rose-200 bg-rose-50/70 hover:border-rose-400 dark:border-rose-800/70 dark:bg-rose-950/25';
 
-              const answerColor = isPending
+              const answerColor = isCoding
+                ? 'text-sky-600 dark:text-sky-400'
+                : isPending
                 ? 'text-amber-600 dark:text-amber-400'
                 : isCorrect
                   ? 'text-emerald-600 dark:text-emerald-400'

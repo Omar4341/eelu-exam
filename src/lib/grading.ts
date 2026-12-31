@@ -88,6 +88,9 @@ export function autoGradeQuestionRaw(
   if (question.questionType === 'essay') {
     return null;
   }
+  if (question.questionType === 'coding') {
+    return 0;
+  }
   if (!key || !answer) {
     return 0;
   }
@@ -194,9 +197,11 @@ export function calculateGrade(
     .map((id) => questionMap.get(id))
     .filter((q): q is NonNullable<typeof q> => Boolean(q));
 
-  const count = orderedQuestions.length;
-  const totalRaw = orderedQuestions.reduce((acc, q) => acc + q.rawPoints, 0);
-  const equalShare = count > 0 ? exam.totalPoints / count : 0;
+  const gradedQuestions = orderedQuestions.filter((q) => q.questionType !== 'coding');
+  const gradedCount = gradedQuestions.length;
+  const totalRaw = gradedQuestions.reduce((acc, q) => acc + q.rawPoints, 0);
+  const effectiveMaxScore = gradedCount === 0 ? 0 : exam.totalPoints;
+  const equalShare = gradedCount > 0 ? effectiveMaxScore / gradedCount : 0;
 
   let totalScore = 0;
   let needsManualGrading = false;
@@ -206,10 +211,24 @@ export function calculateGrade(
     const existing = nextAnswers[q.id];
     const key = keysByQuestionId[q.id];
 
+    if (q.questionType === 'coding') {
+      nextAnswers[q.id] = {
+        ...(existing ?? {
+          questionId: q.id,
+          payload: { type: 'coding', code: '' },
+          clientSeq: 0,
+          updatedAt: nowIso,
+        }),
+        autoRawScore: 0,
+        weightedScore: 0,
+      };
+      continue;
+    }
+
     const questionWeight = exam.equalWeight
       ? equalShare
       : totalRaw > 0
-        ? (q.rawPoints / totalRaw) * exam.totalPoints
+        ? (q.rawPoints / totalRaw) * effectiveMaxScore
         : 0;
 
     if (q.questionType === 'essay') {
@@ -242,7 +261,7 @@ export function calculateGrade(
       const autoRaw = practiceScores
         ? Math.min(q.rawPoints, Math.max(0, practiceScores[q.id] ?? 0))
         : (autoGradeQuestionRaw(q, key, existing) ?? 0);
-      const contribution = (autoRaw / q.rawPoints) * questionWeight;
+      const contribution = q.rawPoints > 0 ? (autoRaw / q.rawPoints) * questionWeight : 0;
       const weighted = round2(contribution);
       // Practice totals are rounded once. Rounding each equal share can yield 10.02/10.
       totalScore += practiceScores ? contribution : weighted;
@@ -261,7 +280,7 @@ export function calculateGrade(
 
   return {
     score: round2(totalScore),
-    maxScore: exam.totalPoints,
+    maxScore: effectiveMaxScore,
     needsManualGrading,
     answers: nextAnswers,
   };
@@ -281,6 +300,8 @@ export function defaultEmptyPayload(type: StudentQuestion['questionType']): Answ
       return { type: 'matching', pairs: {} };
     case 'essay':
       return { type: 'essay', text: '' };
+    case 'coding':
+      return { type: 'coding', code: '' };
   }
 }
 

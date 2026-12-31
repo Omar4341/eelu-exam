@@ -38,6 +38,11 @@ function parsePositiveNumber(value: unknown): number | null {
   return Number.isFinite(num) && num > 0 ? num : null;
 }
 
+function parseNonNegativeNumber(value: unknown): number | null {
+  const num = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
 async function gradePractice(
   read: ReadRows, examId: string, exam: Record<string, unknown>, order: string[], answers: Map<string, ObjectiveAnswer>
 ): Promise<PracticeGrade | null> {
@@ -57,10 +62,16 @@ async function gradePractice(
     const byId = new Map(rows.map(r => [r.id, r]));
     for (const id of slice) {
       const row = byId.get(id);
-      const rawPoints = row ? parsePositiveNumber(row.raw_points) : null;
-      if (!row || rawPoints === null) return null;
-      const item: Item = { id, rawPoints, questionType: row.question_type as Item['questionType'] };
+      const qType = row?.question_type as Item['questionType'] | undefined;
+      const rawPoints = row
+        ? qType === 'coding'
+          ? parseNonNegativeNumber(row.raw_points)
+          : parsePositiveNumber(row.raw_points)
+        : null;
+      if (!row || !qType || rawPoints === null) return null;
+      const item: Item = { id, rawPoints, questionType: qType };
       items.push(item);
+      if (qType === 'coding') continue;
       const payload = answers.get(id);
       if (!payload) continue;
       if (payload.type !== item.questionType) throw new RequestError(400);
@@ -72,7 +83,7 @@ async function gradePractice(
     }
   }
   if (!summary) return { mode: 'details', scores };
-  const totalPoints = parsePositiveNumber(exam.total_points);
+  const totalPoints = parseNonNegativeNumber(exam.total_points);
   if (totalPoints === null || typeof exam.equal_weight !== 'boolean') return null;
   const result = calculateGrade({ equalWeight: exam.equal_weight, totalPoints }, items,
     {}, { questionOrder: order, answers: responses }, now, scores);

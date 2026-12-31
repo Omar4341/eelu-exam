@@ -76,9 +76,10 @@ const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   fill_blank: 'إكمال فراغ',
   matching: 'توصيل',
   essay: 'سؤال مقالي',
+  coding: 'كودينج / برمجة (بدون درجات)',
 };
 
-type QuestionTypeFilter = 'all' | 'choice' | 'true_false' | 'fill_blank' | 'matching' | 'essay';
+type QuestionTypeFilter = 'all' | 'choice' | 'true_false' | 'fill_blank' | 'matching' | 'essay' | 'coding';
 
 const QUESTION_TYPE_FILTERS: Array<{ id: QuestionTypeFilter; label: string }> = [
   { id: 'all', label: 'الكل' },
@@ -87,6 +88,7 @@ const QUESTION_TYPE_FILTERS: Array<{ id: QuestionTypeFilter; label: string }> = 
   { id: 'fill_blank', label: 'أكمل الفراغ' },
   { id: 'matching', label: 'توصيل' },
   { id: 'essay', label: 'مقالي' },
+  { id: 'coding', label: 'كودينج' },
 ];
 
 const QUESTION_TYPE_BADGE_STYLES: Record<QuestionType, string> = {
@@ -96,6 +98,7 @@ const QUESTION_TYPE_BADGE_STYLES: Record<QuestionType, string> = {
   fill_blank: 'bg-violet-600 text-white dark:bg-violet-500',
   matching: 'bg-indigo-600 text-white dark:bg-indigo-500',
   essay: 'bg-amber-600 text-white dark:bg-amber-500',
+  coding: 'bg-slate-800 text-sky-300 border border-sky-500/40 dark:bg-sky-950 dark:text-sky-300',
 };
 
 function matchesQuestionTypeFilter(
@@ -555,11 +558,11 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setQPrompt(q.prompt);
     setQHasCode(Boolean(q.codeSnippet?.trim()));
     setQCodeSnippet(q.codeSnippet ?? '');
-    setQCodeLanguage(q.codeLanguage || 'python');
+    setQCodeLanguage(q.codeLanguage || (q.questionType === 'coding' ? 'sql' : 'python'));
     setQHasMath(Boolean(q.mathLatex?.trim()));
     setQMathLatex(q.mathLatex ?? '');
     setQUnitTag(q.unitTag?.trim() || 'عام');
-    setQPoints(Number.isFinite(q.rawPoints) && q.rawPoints > 0 ? q.rawPoints : 1);
+    setQPoints(q.questionType === 'coding' ? 0 : Number.isFinite(q.rawPoints) && q.rawPoints > 0 ? q.rawPoints : 1);
     setQImageUrl(q.imageUrl ?? '');
     setQImageError(null);
 
@@ -623,7 +626,11 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
 
     setQExplanation(key?.explanation ?? '');
     setQAiGrading(q.questionType === 'essay' && Boolean(q.aiGradingEnabled));
-    setQGradingInstructions(key?.gradingInstructions ?? '');
+    setQGradingInstructions(
+      q.questionType === 'coding'
+        ? (typeof key?.correctAnswer === 'string' ? key.correctAnswer : '')
+        : (key?.gradingInstructions ?? '')
+    );
     setQAnswerImage(key?.answerImage ?? '');
     setQAnswerImageError(null);
     setQFormError(null);
@@ -704,13 +711,22 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setQFormError(null);
 
     const safePoints =
-      Number.isFinite(qPoints) && qPoints > 0 ? Math.round(qPoints * 100) / 100 : 1;
+      qType === 'coding'
+        ? 0
+        : Number.isFinite(qPoints) && qPoints > 0
+          ? Math.round(qPoints * 100) / 100
+          : 1;
 
     const questionPatch: Omit<StudentQuestion, 'id' | 'examId' | 'sortOrder'> = {
       questionType: qType,
       prompt: qPrompt.trim(),
       codeSnippet: qHasCode && qCodeSnippet.trim() ? qCodeSnippet.trim() : undefined,
-      codeLanguage: qHasCode && qCodeSnippet.trim() ? qCodeLanguage : undefined,
+      codeLanguage:
+        qType === 'coding'
+          ? qCodeLanguage || 'sql'
+          : qHasCode && qCodeSnippet.trim()
+            ? qCodeLanguage
+            : undefined,
       mathLatex: qHasMath && qMathLatex.trim() ? qMathLatex.trim() : undefined,
       imageUrl: qImageUrl.trim() || undefined,
       rawPoints: safePoints,
@@ -751,6 +767,8 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       }
       key.correctAnswer = accepted[0];
       key.acceptedAnswers = accepted;
+    } else if (qType === 'coding') {
+      key.correctAnswer = qGradingInstructions.trim() || null;
     } else if (qType === 'essay') {
       if (qAiGrading && !qGradingInstructions.trim() && !qAnswerImage.trim()) {
         setQFormError('للتصحيح بالذكاء الاصطناعي، يرجى إدخال الحل النموذجي (نص أو صورة أو كلاهما).');
@@ -1039,7 +1057,11 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     }
     setEpExplanation(item.key.explanation ?? '');
     setEpAiGrading(item.question.questionType === 'essay' ? Boolean(item.question.aiGradingEnabled) : false);
-    setEpGradingInstructions(item.key.gradingInstructions ?? '');
+    setEpGradingInstructions(
+      item.question.questionType === 'coding'
+        ? (typeof item.key.correctAnswer === 'string' ? item.key.correctAnswer : '')
+        : (item.key.gradingInstructions ?? '')
+    );
   };
 
   const savePreviewEditor = (targetIndex: number) => {
@@ -1049,13 +1071,18 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
         if (item.index !== targetIndex) return item;
         const cleanPrompt = epPrompt.trim();
         const safePoints =
-          Number.isFinite(epPoints) && epPoints > 0 ? Math.round(epPoints * 100) / 100 : 1;
+          epType === 'coding'
+            ? 0
+            : Number.isFinite(epPoints) && epPoints > 0
+              ? Math.round(epPoints * 100) / 100
+              : 1;
         const nextQuestion: ImportedQuestionCandidate['question'] = {
           ...item.question,
           questionType: epType,
           prompt: cleanPrompt,
           unitTag: epUnitTag.trim() || 'عام',
           rawPoints: safePoints,
+          codeLanguage: epType === 'coding' ? (item.question.codeLanguage || 'sql') : item.question.codeLanguage,
           aiGradingEnabled: epType === 'essay' ? epAiGrading : false,
         };
         const nextKey: ImportedQuestionCandidate['key'] = {
@@ -1127,6 +1154,13 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
           if (cleanPairs.length < 2) {
             issues.push({ level: 'error', code: 'FEW_PAIRS', msg: 'يجب توفير زوجين للتوصيل على الأقل.' });
           }
+        } else if (epType === 'coding') {
+          nextQuestion.options = undefined;
+          nextQuestion.matchingLeft = undefined;
+          nextQuestion.matchingRight = undefined;
+          nextKey.correctAnswer = epGradingInstructions.trim() || null;
+          nextKey.acceptedAnswers = undefined;
+          nextKey.gradingInstructions = undefined;
         } else {
           // essay
           nextQuestion.options = undefined;
@@ -3112,6 +3146,36 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                     />
                   )}
 
+                  {/* Coding Model Solution (Ungraded Practice) */}
+                  {qType === 'coding' && (
+                    <div className="space-y-3 rounded-2xl border border-sky-200/80 bg-sky-50/50 p-4 dark:border-sky-900/60 dark:bg-sky-950/25">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                          الحل النموذجي للكود (SQL / البرمجة) — بدون درجات
+                        </label>
+                        <select
+                          value={qCodeLanguage}
+                          onChange={(e) => setQCodeLanguage(e.target.value)}
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                        >
+                          <option value="sql">SQL (SSMS)</option>
+                          <option value="python">Python</option>
+                          <option value="cpp">C++</option>
+                          <option value="java">Java</option>
+                          <option value="javascript">JavaScript</option>
+                        </select>
+                      </div>
+                      <textarea
+                        rows={5}
+                        dir="ltr"
+                        value={qGradingInstructions}
+                        onChange={(e) => setQGradingInstructions(e.target.value)}
+                        placeholder="SELECT ID, person_name&#10;FROM employee&#10;WHERE ...;"
+                        className="w-full rounded-xl border border-slate-700 bg-[#0D1526] p-3 font-mono text-xs text-sky-100 focus:border-sky-400 focus:outline-none"
+                      />
+                    </div>
+                  )}
+
                   {/* Essay Grading Mode: Manual Admin vs Lenient AI Model */}
                   {qType === 'essay' && (
                     <div className="space-y-3 rounded-2xl border border-indigo-200/80 bg-indigo-50/45 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/25">
@@ -4036,6 +4100,21 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                                               />
                                             </div>
                                           ))}
+                                        </div>
+                                      )}
+
+                                      {epType === 'coding' && (
+                                        <div className="space-y-2 rounded-xl border border-sky-200/80 bg-sky-50/50 p-2.5 dark:border-sky-900/60 dark:bg-sky-950/25">
+                                          <label className="mb-1 block text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
+                                            الحل النموذجي (Model SQL / Code) — تدريب بدون درجات
+                                          </label>
+                                          <textarea
+                                            rows={4}
+                                            dir="ltr"
+                                            value={epGradingInstructions}
+                                            onChange={(e) => setEpGradingInstructions(e.target.value)}
+                                            className="w-full rounded-xl border border-slate-700 bg-[#0D1526] p-2.5 font-mono text-xs text-sky-100"
+                                          />
                                         </div>
                                       )}
 

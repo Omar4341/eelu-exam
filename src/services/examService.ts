@@ -272,7 +272,7 @@ export const examService = {
       .eq('id', attemptId).eq('user_id', userId).abortSignal(requestDeadline()).maybeSingle();
     if (result.error || !result.data || result.data.id !== attemptId || result.data.user_id !== userId ||
         !['in_progress', 'submitted', 'graded', 'terminated'].includes(result.data.status) ||
-        !Array.isArray(result.data.question_order) || !Number.isFinite(result.data.max_score) || result.data.max_score <= 0 ||
+        !Array.isArray(result.data.question_order) || !Number.isFinite(result.data.max_score) || result.data.max_score < 0 ||
         (result.data.ends_at !== null && !Number.isFinite(Date.parse(result.data.ends_at)))) return null;
     const rows: Record<string, unknown>[] = [];
     // Explicit range and stable ordering also work for exams larger than one PostgREST page.
@@ -723,7 +723,7 @@ export const examService = {
       versionNumber: typeof row.version_number === 'number' ? row.version_number : undefined,
       questionIds: Array.isArray(row.question_ids) ? row.question_ids.map(String) : undefined,
       firstSortOrder: typeof row.first_sort_order === 'number' ? row.first_sort_order : undefined,
-      totalPoints: Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : undefined,
+      totalPoints: Number.isFinite(parsedTotal) && parsedTotal >= 0 ? parsedTotal : undefined,
     };
   },
 
@@ -772,7 +772,7 @@ export const examService = {
     const parsedTotal = Number(row.total_points);
     return {
       ok: true,
-      totalPoints: Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : undefined,
+      totalPoints: Number.isFinite(parsedTotal) && parsedTotal >= 0 ? parsedTotal : undefined,
     };
   },
 
@@ -884,7 +884,7 @@ export const examService = {
     const parsedTotal = Number(row.total_points);
     return {
       ok: true,
-      totalPoints: Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : undefined,
+      totalPoints: Number.isFinite(parsedTotal) && parsedTotal >= 0 ? parsedTotal : undefined,
     };
   },
 

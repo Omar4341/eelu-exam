@@ -355,6 +355,7 @@ export const AdminStudyGuideModal: React.FC<AdminStudyGuideModalProps> = ({
       overview: overview.trim(),
       definitions: cleanedDefs,
       keyPoints: cleanedPoints,
+      ...(existingGuide?.unitReviews?.length ? { unitReviews: existingGuide.unitReviews } : {}),
       isPublished,
       allowGuest,
       updatedAt: new Date().toISOString(),

@@ -5,6 +5,7 @@ import type {
   StudyKeyPoint,
   StudyKeyPointKind,
   StudyKeyPointTable,
+  UnitQuickReview,
 } from '../types/domain';
 
 function makeLocalId(prefix: string): string {
@@ -111,7 +112,45 @@ export function normalizeKeyPoints(raw: unknown): StudyKeyPoint[] {
   return items;
 }
 
+export function normalizeUnitReviews(raw: unknown): UnitQuickReview[] {
+  if (!Array.isArray(raw)) return [];
+  const items: UnitQuickReview[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const unitTag = asString(obj.unitTag ?? obj.unit_tag ?? obj.chapter ?? obj.unit, 160);
+    const title = asString(obj.title ?? obj.heading, 200);
+    const summary = asString(obj.summary ?? obj.overview ?? obj.description, 3000);
+    const rawBullets = Array.isArray(obj.bullets ?? obj.points ?? obj.highlights)
+      ? ((obj.bullets ?? obj.points ?? obj.highlights) as unknown[])
+      : [];
+    const bullets = rawBullets
+      .map((b) => asString(b, 800))
+      .filter((b) => b.length > 0)
+      .slice(0, 20);
+    const sqlSyntax = asString(obj.sqlSyntax ?? obj.sql_syntax ?? obj.codeSyntax ?? obj.code_syntax, 3000);
+    const rawTraps = Array.isArray(obj.traps ?? obj.warnings)
+      ? ((obj.traps ?? obj.warnings) as unknown[])
+      : [];
+    const traps = rawTraps
+      .map((t) => asString(t, 600))
+      .filter((t) => t.length > 0)
+      .slice(0, 12);
+    if (!unitTag && !title) continue;
+    items.push({
+      unitTag: unitTag || title,
+      title: title || `مراجعة سريعة — ${unitTag}`,
+      summary,
+      bullets,
+      ...(sqlSyntax ? { sqlSyntax } : {}),
+      ...(traps.length > 0 ? { traps } : {}),
+    });
+  }
+  return items;
+}
+
 export function mapStudyGuideRow(row: Record<string, unknown>): ChapterStudyGuide {
+  const unitReviews = normalizeUnitReviews(row.unit_reviews);
   return {
     examId: String(row.exam_id ?? row.folder_id ?? ''),
     title: asString(row.title, 200) || 'ملخص وتعريفات الامتحان',
@@ -119,6 +158,7 @@ export function mapStudyGuideRow(row: Record<string, unknown>): ChapterStudyGuid
     overview: asString(row.overview, 4000),
     definitions: normalizeDefinitions(row.definitions),
     keyPoints: normalizeKeyPoints(row.key_points),
+    ...(unitReviews.length > 0 ? { unitReviews } : {}),
     isPublished: row.is_published !== false,
     allowGuest: Boolean(row.allow_guest),
     updatedAt: typeof row.updated_at === 'string' ? row.updated_at : new Date().toISOString(),
@@ -264,6 +304,7 @@ export const studyGuideService = {
           overview: guide.overview.trim(),
           definitions: guide.definitions,
           key_points: guide.keyPoints,
+          unit_reviews: guide.unitReviews ?? [],
           is_published: guide.isPublished,
           allow_guest: guide.allowGuest,
           updated_by: adminUserId,

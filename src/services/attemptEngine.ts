@@ -109,7 +109,7 @@ function receiptFor(attempt: Attempt, data: unknown): Attempt | null {
       (data.status !== 'submitted' && data.status !== 'graded') ||
       typeof data.submitted_at !== 'string' || !Number.isFinite(Date.parse(data.submitted_at)) ||
       typeof data.score !== 'number' || !Number.isFinite(data.score) ||
-      typeof data.max_score !== 'number' || !Number.isFinite(data.max_score) || data.max_score <= 0 ||
+      typeof data.max_score !== 'number' || !Number.isFinite(data.max_score) || data.max_score < 0 ||
       typeof data.needs_manual_grading !== 'boolean') return null;
   return {
     ...attempt, status: data.status, submittedAt: data.submitted_at, lastSyncedAt: data.submitted_at,
@@ -259,19 +259,25 @@ export function createAttemptEngine(
       const state = read();
       const exam = state.exams.find(e => e.id === attempt.examId);
       const question = state.questions.find(q => q.id === qid && q.examId === attempt.examId);
+      const isCoding = question?.questionType === 'coding';
       if (!exam || exam.allowInstantCheck === false || attempt.status !== 'in_progress' ||
           !attempt.questionOrder.includes(qid) || !question || question.questionType === 'essay' ||
-          payload.type !== question.questionType || !isQuestionAnswered(payload)) return failure;
+          payload.type !== question.questionType || (!isCoding && !isQuestionAnswered(payload))) return failure;
       const previous = attempt.answers[qid];
-      if (previous?.locked) return { ok: true, answer: previous };
-      if (previous && previous.clientSeq > clientSeq) return failure;
-      const answer: AttemptAnswer = { questionId: qid, clientSeq, payload, updatedAt: new Date().toISOString() };
+      if (!isCoding && previous?.locked) return { ok: true, answer: previous };
+      if (!isCoding && previous && previous.clientSeq > clientSeq) return failure;
+      const answer: AttemptAnswer = {
+        questionId: qid,
+        clientSeq: Math.max(clientSeq, previous?.clientSeq ?? 0),
+        payload,
+        updatedAt: new Date().toISOString(),
+      };
       let feedback: InstantCheckFeedback | undefined;
       if (api && attempt.userId !== GUEST_USER_ID) {
-        const res = await api.lockAndCheckAnswerRemote(id, qid, payload, clientSeq);
+        const res = await api.lockAndCheckAnswerRemote(id, qid, payload, answer.clientSeq);
         const result = res?.data;
-        if (res?.error || !isRecord(result) || result.ok !== true || result.locked !== true || epoch !== generation) return failure;
-        if (result.already_locked === true) {
+        if (res?.error || !isRecord(result) || result.ok !== true || (!isCoding && result.locked !== true) || epoch !== generation) return failure;
+        if (!isCoding && result.already_locked === true) {
           // The previous request may have succeeded even if its network response was lost.
           const saved = await api.fetchAttemptRemote(id, attempt.userId);
           if (saved?.id !== id || saved.userId !== attempt.userId || !saved.answers[qid]?.locked) return failure;
@@ -279,23 +285,32 @@ export function createAttemptEngine(
         }
         feedback = result.feedback as InstantCheckFeedback;
       } else if (api) {
-        const res = await api.checkGuestAnswerRemote(exam.id, qid, payload);
-        if (!res.ok) return failure;
-        feedback = res.feedback;
+        if (isCoding) {
+          feedback = { isCorrect: true };
+        } else {
+          const res = await api.checkGuestAnswerRemote(exam.id, qid, payload);
+          if (!res.ok) return failure;
+          feedback = res.feedback;
+        }
       } else {
         const key = state.questionKeys[qid];
         if (!key) return failure;
         answer.autoRawScore = autoGradeQuestionRaw(question, key, answer);
-        feedback = { isCorrect: answer.autoRawScore === question.rawPoints, correctAnswer: key.correctAnswer, explanation: key.explanation };
+        feedback = {
+          isCorrect: isCoding ? true : answer.autoRawScore === question.rawPoints,
+          correctAnswer: key.correctAnswer,
+          explanation: key.explanation,
+        };
       }
       const current = owned(id);
       if (generation !== epoch || current?.status !== 'in_progress' || typeof feedback?.isCorrect !== 'boolean') return failure;
-      answer.locked = true;
+      // Coding questions NEVER lock during the attempt so students can keep coding freely!
+      answer.locked = !isCoding;
       if (attempt.userId === GUEST_USER_ID) {
         answer.instantFeedback = { isCorrect: feedback.isCorrect };
         // A partially correct matching answer needs the batch grader at submission.
         // In offline practice the local grader already calculated the exact score.
-        if (api && (feedback.isCorrect || question.questionType !== 'matching')) {
+        if (api && !isCoding && (feedback.isCorrect || question.questionType !== 'matching')) {
           answer.autoRawScore = feedback.isCorrect ? question.rawPoints : 0;
         }
       } else {
@@ -316,7 +331,7 @@ export function createAttemptEngine(
         const answer = attempt.answers[qid];
         const q = questions.get(qid);
         if (!q) return null;
-        if (q.questionType === 'essay' || !isQuestionAnswered(answer?.payload)) continue;
+        if (q.questionType === 'essay' || q.questionType === 'coding' || !isQuestionAnswered(answer?.payload)) continue;
         if (exam.allowInstantCheck !== false && answer.locked && typeof answer.autoRawScore === 'number') scores[qid] = answer.autoRawScore;
         else pending[qid] = answer.payload;
       }

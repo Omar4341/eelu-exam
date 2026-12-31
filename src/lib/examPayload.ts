@@ -1,8 +1,9 @@
 import type { AnswerPayload, QuestionType } from '../types/domain';
 
 export const MAX_FILL_BLANK_LENGTH = 8192;
+export const MAX_CODING_LENGTH = 30000;
 export type AnswerDraft = Record<string, { payload: AnswerPayload; clientSeq: number }>;
-export type ObjectiveAnswer = Exclude<AnswerPayload, { type: 'essay' }>;
+export type ObjectiveAnswer = Exclude<AnswerPayload, { type: 'essay' } | { type: 'coding' }>;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -41,6 +42,10 @@ export function parseObjectiveAnswer(value: unknown): ObjectiveAnswer | null {
 
 export function parseDraftPayload(value: unknown, expected: QuestionType): AnswerPayload | null {
   if (!isRecord(value) || value.type !== expected) return null;
+  if (expected === 'coding') {
+    if (typeof value.code !== 'string' || value.code.length > MAX_CODING_LENGTH) return null;
+    return { type: 'coding', code: value.code };
+  }
   if (expected !== 'essay') return parseObjectiveAnswer(value);
   if (typeof value.text !== 'string') return null;
   return {
@@ -60,6 +65,7 @@ export function isQuestionAnswered(a: AnswerPayload | undefined): boolean {
     case 'fill_blank': return a.text.trim().length > 0;
     case 'matching': return Object.values(a.pairs).some(Boolean);
     case 'essay': return a.text.trim().length > 0 || Boolean(a.attachmentDataUrl);
+    case 'coding': return a.code.trim().length > 0;
     default: return false;
   }
 }
