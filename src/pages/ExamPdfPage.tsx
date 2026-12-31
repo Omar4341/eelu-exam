@@ -273,7 +273,7 @@ export const ExamPdfPage: React.FC = () => {
           {/* Second Row: Mode Switcher + Customization Options */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
             {/* Unsolved vs Solved Segmented Control */}
-            <div className="inline-flex w-full rounded-2xl bg-slate-100 p-1 sm:w-auto dark:bg-slate-800/80">
+            <div className="grid w-full grid-cols-1 gap-1 rounded-2xl bg-slate-100 p-1 sm:inline-flex sm:w-auto sm:gap-0 dark:bg-slate-800/80">
               <button
                 type="button"
                 onClick={() => handleSwitchMode(false)}

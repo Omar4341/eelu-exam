@@ -150,7 +150,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
       {/* COVER PAGE (MATCHING STUDY GUIDE EDITORIAL A4 COVER)              */}
       {/* ================================================================= */}
       <div className="etqan-pdf-cover-wrap">
-      <section className={`etqan-pdf-cover relative overflow-hidden rounded-[22px] border border-dashed border-[#b6d4f2] bg-[#f8fbff] p-7 ${preview ? 'shadow-lg print:shadow-none' : ''}`}>
+      <section className={`etqan-pdf-cover relative overflow-hidden rounded-[22px] border border-dashed border-[#b6d4f2] bg-[#f8fbff] p-4 sm:p-7 print:p-7 ${preview ? 'shadow-lg print:shadow-none' : ''}`}>
         <div className="pointer-events-none absolute inset-2.5 rounded-[16px] border border-[#dceafa]" />
         <div className="pointer-events-none absolute -top-14 -left-14 h-44 w-44 rounded-full bg-[#0080FF]/10" />
         <div className="pointer-events-none absolute -right-14 -bottom-14 h-44 w-44 rounded-full bg-[#10B981]/10" />
@@ -170,7 +170,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
           <circle cx="70" cy="68" r="3.5" fill="#0B3C7D" />
         </svg>
 
-        <div className="relative z-10 flex min-h-[246mm] flex-col justify-between py-3">
+        <div className="relative z-10 flex min-h-0 flex-col justify-between gap-5 py-2 sm:min-h-[246mm] sm:gap-0 sm:py-3 print:min-h-[246mm] print:py-3">
           {/* Top Brand Strip */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#d6e6f7] pb-3 text-[10pt] font-bold text-[#0B3C7D]">
             <span>{courseLabel}</span>
@@ -195,7 +195,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
               {folder?.title && (
                 <p className="text-[10.5pt] font-bold text-[#475569]">{folder.title}</p>
               )}
-              <h1 className="font-heading text-[22pt] font-black leading-snug text-[#0B1F3A]">
+              <h1 className="font-heading text-xl font-black leading-snug text-[#0B1F3A] sm:text-[22pt] print:text-[22pt]">
                 {exam.title}
               </h1>
               {exam.description && (
@@ -208,39 +208,39 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
             <div className="mx-auto w-28 border-t-2 border-dashed border-[#f59e0b]" />
 
             {/* 3 Summary Stat Cards */}
-            <div className="mx-auto grid max-w-lg grid-cols-3 gap-3.5">
-              <div className="rounded-2xl border border-[#d6e6f7] bg-white px-3 py-3.5 text-center">
-                <div className="font-mono text-[17pt] font-black text-[#0B3C7D]">
+            <div className="mx-auto grid max-w-lg grid-cols-3 gap-2 sm:gap-3.5 print:gap-3.5">
+              <div className="rounded-2xl border border-[#d6e6f7] bg-white px-2 py-3 text-center sm:px-3 sm:py-3.5 print:px-3 print:py-3.5">
+                <div className="font-mono text-lg font-black text-[#0B3C7D] sm:text-[17pt] print:text-[17pt]">
                   {stats.total}
                 </div>
-                <div className="mt-0.5 text-[9pt] font-bold text-[#475569]">
+                <div className="mt-0.5 text-[11px] font-bold text-[#475569] sm:text-[9pt] print:text-[9pt]">
                   {stats.codingCount > 0 ? `سؤال (${stats.codingCount} كودينج)` : 'إجمالي الأسئلة'}
                 </div>
               </div>
-              <div className="rounded-2xl border border-[#d6e6f7] bg-white px-3 py-3.5 text-center">
-                <div className="font-mono text-[17pt] font-black text-[#0080FF]">
+              <div className="rounded-2xl border border-[#d6e6f7] bg-white px-2 py-3 text-center sm:px-3 sm:py-3.5 print:px-3 print:py-3.5">
+                <div className="font-mono text-lg font-black text-[#0080FF] sm:text-[17pt] print:text-[17pt]">
                   {exam.totalPoints > 0 ? exam.totalPoints : 'تدريب'}
                 </div>
-                <div className="mt-0.5 text-[9pt] font-bold text-[#475569]">
+                <div className="mt-0.5 text-[11px] font-bold text-[#475569] sm:text-[9pt] print:text-[9pt]">
                   {exam.totalPoints > 0 ? 'الدرجة الكلية' : 'بدون درجات'}
                 </div>
               </div>
               <div
-                className={`rounded-2xl border px-3 py-3.5 text-center ${
+                className={`rounded-2xl border px-2 py-3 text-center sm:px-3 sm:py-3.5 print:px-3 print:py-3.5 ${
                   includeAnswers
                     ? 'border-[#a7f3d0] bg-[#ecfdf5]'
                     : 'border-[#fed7aa] bg-[#fffaf5]'
                 }`}
               >
                 <div
-                  className={`font-mono text-[17pt] font-black ${
+                  className={`font-mono text-lg font-black sm:text-[17pt] print:text-[17pt] ${
                     includeAnswers ? 'text-[#047857]' : 'text-[#ea580c]'
                   }`}
                 >
                   {includeAnswers ? '✓' : exam.durationMinutes ? `${exam.durationMinutes}د` : '∞'}
                 </div>
                 <div
-                  className={`mt-0.5 text-[9pt] font-bold ${
+                  className={`mt-0.5 text-[11px] font-bold sm:text-[9pt] print:text-[9pt] ${
                     includeAnswers ? 'text-[#065f46]' : 'text-[#9a3412]'
                   }`}
                 >
@@ -251,12 +251,12 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
 
             {/* Student Worksheet Strip (Unsolved Mode Only) */}
             {!includeAnswers && (
-              <div className="mx-auto max-w-2xl rounded-2xl border border-[#d6e6f7] bg-white px-5 py-3.5 text-right">
-                <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-[9.5pt] font-bold text-[#334155]">
-                  <div>الاسم: .................................................</div>
-                  <div>الفرقة / الشعبة: ...............................</div>
-                  <div>التاريخ: ...............................................</div>
-                  <div>
+              <div className="mx-auto max-w-2xl rounded-2xl border border-[#d6e6f7] bg-white px-4 py-3 text-right sm:px-5 sm:py-3.5 print:px-5 print:py-3.5">
+                <div className="grid grid-cols-1 gap-x-6 gap-y-2 text-[9.5pt] font-bold text-[#334155] sm:grid-cols-2 print:grid-cols-2">
+                  <div className="truncate">الاسم: .................................................</div>
+                  <div className="truncate">الفرقة / الشعبة: ...............................</div>
+                  <div className="truncate">التاريخ: ...............................................</div>
+                  <div className="truncate">
                     الدرجة: ............ {exam.totalPoints > 0 ? `/ ${exam.totalPoints}` : '(تدريب)'}
                   </div>
                 </div>
@@ -335,7 +335,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
         <tbody>
           <tr>
             <td className="etqan-print-frame-body">
-              <div className={`space-y-6 ${preview ? `${sheetCardClass} p-6 sm:p-8 print:p-0` : ''}`}>
+              <div className={`space-y-5 sm:space-y-6 ${preview ? `${sheetCardClass} p-3.5 sm:p-8 print:p-0` : ''}`}>
         {/* Running Top Header */}
         <div className="flex items-center justify-between border-b border-[#d6e6f7] pb-2 text-[9pt] font-bold text-[#0B3C7D]">
           <span>{exam.title}</span>
@@ -521,7 +521,9 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
                           q.questionType === 'multiple_choice') && (
                           <div
                             className={
-                              useTwoColOpts ? 'grid grid-cols-2 gap-2' : 'space-y-1.5'
+                              useTwoColOpts
+                                ? 'grid grid-cols-1 gap-2 sm:grid-cols-2 print:grid-cols-2'
+                                : 'space-y-1.5'
                             }
                           >
                             {opts.map((opt, idx) => {
@@ -638,7 +640,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
 
                             if (correctMap) {
                               return (
-                                <div className="overflow-hidden rounded-xl border border-[#cbd5e1]">
+                                <div className="overflow-x-auto rounded-xl border border-[#cbd5e1]">
                                   <table className="etqan-pdf-table w-full border-collapse text-[9pt]">
                                     <thead>
                                       <tr className="bg-[#0B3C7D] text-white">
@@ -683,7 +685,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
 
                             const maxRows = Math.max(q.matchingLeft.length, q.matchingRight.length);
                             return (
-                              <div className="overflow-hidden rounded-xl border border-[#cbd5e1]">
+                              <div className="overflow-x-auto rounded-xl border border-[#cbd5e1]">
                                 <table className="etqan-pdf-table w-full border-collapse text-[9pt]">
                                   <thead>
                                     <tr className="bg-[#0B3C7D] text-white">

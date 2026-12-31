@@ -581,14 +581,14 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             {syncState === 'offline_local' && <p>إجاباتك محفوظة على هذا الجهاز. هنحاول رفعها عند رجوع الاتصال.</p>}
           </div>
         )}
-        {/* Unit Filter Pills (Shows Live Progress per Chapter + Active Chapter Indicator) */}
+        {/* Unit Filter Pills (Single Swipeable Row on Mobile, Centered Wrap on Tablet/Desktop) */}
         {unitTags.length > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            <Layers className="h-3.5 w-3.5 text-slate-400" />
+          <div className="-mx-1 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0 sm:pb-0">
+            <Layers className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             <button
               type="button"
               onClick={() => handleUnitSelect('ALL')}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold transition sm:text-xs ${
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[11px] font-extrabold transition sm:text-xs ${
                 selectedUnit === 'ALL'
                   ? 'border-[#0E335D] bg-[#0E335D] text-white dark:border-[#0080FF] dark:bg-[#0080FF]'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
@@ -616,7 +616,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                   key={unit}
                   type="button"
                   onClick={() => handleUnitSelect(unit)}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold transition sm:text-xs ${
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[11px] font-extrabold transition sm:text-xs ${
                     isSelected
                       ? 'border-[#0E335D] bg-[#0E335D] text-white shadow-xs dark:border-[#0080FF] dark:bg-[#0080FF]'
                       : isActiveInAll
@@ -658,7 +658,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
         {/* Main Centered Question Card OR Per-Chapter Quick Review Gate */}
         {activeUnitReviewGate ? (
           <div className="app-card overflow-hidden rounded-3xl">
-            <div className="bg-gradient-to-l from-[#0B2A4D] via-[#0A4A94] to-[#0080FF] px-6 py-6 text-white sm:px-8">
+            <div className="bg-gradient-to-l from-[#0B2A4D] via-[#0A4A94] to-[#0080FF] px-4 py-5 text-white sm:px-8 sm:py-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold text-sky-100 backdrop-blur-sm">
                   <BookOpen className="h-3.5 w-3.5" />
@@ -685,7 +685,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
               )}
             </div>
 
-            <div className="space-y-5 p-6 sm:p-8">
+            <div className="space-y-4 p-4 sm:space-y-5 sm:p-8">
               {activeUnitReviewGate.bullets.length > 0 && (
                 <div className="space-y-2.5">
                   <h3 className="flex items-center gap-2 font-heading text-sm font-black text-slate-900 dark:text-white">
@@ -1733,7 +1733,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
               onClick={() => {
                 if (scopedPos > 0) goToQuestion(scopedIndices[scopedPos - 1]);
               }}
-              className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
+              className="touch-target inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 sm:px-5 sm:text-sm dark:border-slate-700 dark:text-slate-200"
             >
               <ChevronRight className="h-4 w-4" />
               السابق
@@ -1743,8 +1743,9 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
               <button
                 type="button"
                 onClick={() => goToQuestion(scopedIndices[scopedPos + 1])}
-                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#10B981] px-6 py-2.5 text-sm font-extrabold text-white hover:bg-[#059669]"
+                className="touch-target inline-flex min-w-0 max-w-[70%] cursor-pointer items-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-2.5 text-xs font-extrabold text-white hover:bg-[#059669] sm:max-w-none sm:px-6 sm:text-sm"
               >
+                <span className="truncate">
                 {(() => {
                   const nextQ = orderedQuestions[scopedIndices[scopedPos + 1]];
                   const nextTag = nextQ?.unitTag?.trim();
@@ -1760,16 +1761,17 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                   }
                   return 'التالي';
                 })()}
-                <ChevronLeft className="h-4 w-4" />
+                </span>
+                <ChevronLeft className="h-4 w-4 shrink-0" />
               </button>
             ) : selectedUnit !== 'ALL' && nextUnitAfterSelected ? (
               <button
                 type="button"
                 onClick={() => handleUnitSelect(nextUnitAfterSelected)}
-                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0080FF] px-5 py-2.5 text-sm font-extrabold text-white shadow-xs transition hover:bg-[#0861C5]"
+                className="touch-target inline-flex min-w-0 max-w-[72%] cursor-pointer items-center gap-1.5 rounded-xl bg-[#0080FF] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#0861C5] sm:max-w-none sm:px-5 sm:text-sm"
               >
-                <span>انتقل إلى {nextUnitAfterSelected}</span>
-                <ChevronLeft className="h-4 w-4" />
+                <span className="truncate">انتقل إلى {nextUnitAfterSelected}</span>
+                <ChevronLeft className="h-4 w-4 shrink-0" />
               </button>
             ) : (
               <button
@@ -1777,7 +1779,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 onClick={() => {
                   setConfirmSubmitOpen(true);
                 }}
-                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#10B981] px-6 py-2.5 text-sm font-extrabold text-white hover:bg-[#059669]"
+                className="touch-target inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#10B981] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#059669] sm:px-6 sm:text-sm"
               >
                 إنهاء وتسليم
               </button>

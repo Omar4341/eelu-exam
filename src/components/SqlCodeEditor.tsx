@@ -332,12 +332,12 @@ export const SqlCodeEditor: React.FC<SqlCodeEditorProps> = ({
       )}
 
       {/* Editor Body: Line Numbers + Syntax Highlight Overlay + Editable Textarea */}
-      <div dir="ltr" className="relative flex min-h-[220px] font-mono text-[13.5px] leading-6">
+      <div dir="ltr" className="relative flex min-h-[210px] font-mono text-xs leading-6 sm:min-h-[220px] sm:text-[13.5px]">
         {/* Line Numbers Gutter */}
         <div
           ref={gutterRef}
           aria-hidden="true"
-          className="w-11 shrink-0 select-none overflow-hidden border-r border-slate-800 bg-[#0A101E] py-3.5 pr-2.5 text-right text-xs leading-6 text-slate-600"
+          className="w-8 shrink-0 select-none overflow-hidden border-r border-slate-800 bg-[#0A101E] py-3.5 pr-2 text-right text-[11px] leading-6 text-slate-600 sm:w-11 sm:pr-2.5 sm:text-xs"
         >
           {Array.from({ length: lineCount }, (_, idx) => (
             <div key={idx}>{idx + 1}</div>
@@ -349,7 +349,7 @@ export const SqlCodeEditor: React.FC<SqlCodeEditorProps> = ({
           <pre
             ref={highlightRef}
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre-wrap break-words p-3.5 font-mono text-[13.5px] leading-6"
+            className="pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre-wrap break-words p-3 font-mono text-xs leading-6 sm:p-3.5 sm:text-[13.5px]"
           >
             {value ? (
               tokens.map((tok, i) => (
@@ -378,7 +378,7 @@ export const SqlCodeEditor: React.FC<SqlCodeEditorProps> = ({
             autoComplete="off"
             rows={9}
             aria-label="محرر كود SQL"
-            className="relative z-10 h-full min-h-[220px] w-full resize-y bg-transparent p-3.5 font-mono text-[13.5px] leading-6 text-transparent caret-sky-400 selection:bg-sky-500/30 focus:outline-none disabled:cursor-not-allowed"
+            className="relative z-10 h-full min-h-[210px] w-full resize-y bg-transparent p-3 font-mono text-xs leading-6 text-transparent caret-sky-400 selection:bg-sky-500/30 focus:outline-none disabled:cursor-not-allowed sm:min-h-[220px] sm:p-3.5 sm:text-[13.5px]"
           />
         </div>
       </div>
@@ -396,7 +396,7 @@ export const SqlCodeEditor: React.FC<SqlCodeEditorProps> = ({
               <Code2 className="h-3.5 w-3.5" />
               <span>SSMS IntelliSense ({suggestions.length})</span>
             </span>
-            <span className="text-[10px] text-slate-500">↑↓ تنقل • Enter/Tab إدراج • Esc إغلاق</span>
+            <span className="hidden text-[10px] text-slate-500 sm:inline">↑↓ تنقل • Enter/Tab إدراج • Esc إغلاق</span>
           </div>
 
           {suggestions.length === 0 ? (
@@ -433,7 +433,7 @@ export const SqlCodeEditor: React.FC<SqlCodeEditorProps> = ({
                       </span>
                       <span className="truncate font-mono font-bold">{item.label}</span>
                     </div>
-                    <span className="truncate text-[11px] text-slate-400">{item.detail}</span>
+                    <span className="hidden truncate text-[11px] text-slate-400 sm:inline">{item.detail}</span>
                   </button>
                 );
               })}

@@ -444,7 +444,7 @@ export const ChapterSummaryPage: React.FC = () => {
           <div className="pointer-events-none absolute -right-12 -bottom-16 h-44 w-44 rounded-full bg-indigo-400/20 blur-3xl" />
 
           <div className="relative z-10 space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-2.5 py-0.5 text-[11px] font-extrabold backdrop-blur-xs">
@@ -457,7 +457,7 @@ export const ChapterSummaryPage: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <h1 className="mt-1.5 font-heading text-xl font-black leading-snug tracking-tight sm:text-2xl">
+                <h1 className="mt-1.5 font-heading text-lg font-black leading-snug tracking-tight sm:text-2xl">
                   {guide.title}
                 </h1>
                 {guide.subtitle && (
@@ -467,12 +467,12 @@ export const ChapterSummaryPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center">
                 <button
                   type="button"
                   onClick={handleDownloadPdf}
                   title="تحميل الملخص والتعريفات والجداول بصيغة PDF منظمة للمذاكرة"
-                  className="touch-target inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-2xl border border-white/25 bg-white/15 px-3.5 py-2.5 font-heading text-xs font-black text-white backdrop-blur-xs transition hover:bg-white/25 sm:px-4 sm:text-sm"
+                  className="touch-target inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-white/15 px-3 py-2.5 font-heading text-xs font-black text-white backdrop-blur-xs transition hover:bg-white/25 sm:px-4 sm:text-sm"
                 >
                   <FileDown className="h-4 w-4 text-sky-200" />
                   <span>تحميل PDF</span>
@@ -480,7 +480,7 @@ export const ChapterSummaryPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate(`/exam/${exam.id}`)}
-                  className="touch-target inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-2xl bg-amber-400 px-4 py-2.5 font-heading text-xs font-black text-slate-950 shadow-md transition hover:bg-amber-300 sm:text-sm"
+                  className="touch-target inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-amber-400 px-3 py-2.5 font-heading text-xs font-black text-slate-950 shadow-md transition hover:bg-amber-300 sm:px-4 sm:text-sm"
                 >
                   <ClipboardList className="h-4 w-4" />
                   <span>ابدأ الاختبار</span>
