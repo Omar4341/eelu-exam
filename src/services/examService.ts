@@ -549,6 +549,18 @@ export const examService = {
     return error ? { ok: false, error: error.message } : { ok: true };
   },
 
+  async updateFolderResourceDurationRemote(
+    resourceId: string,
+    durationOrSize: string | null
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const { error } = await supabase
+      .from('folder_resources')
+      .update({ duration_or_size: durationOrSize })
+      .eq('id', resourceId);
+    return error ? { ok: false, error: error.message } : { ok: true };
+  },
+
   async archiveFolderResourceRemote(resourceId: string): Promise<{ ok: boolean; error?: string }> {
     if (!isSupabaseConfigured || !supabase) return { ok: true };
     const { error } = await supabase

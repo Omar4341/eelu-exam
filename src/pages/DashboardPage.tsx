@@ -29,6 +29,10 @@ import {
 import { FolderCoverImage } from '../components/FolderCoverImage';
 import { useApp } from '../context/AppContext';
 import { ACADEMIC_YEARS } from '../data/academicYears';
+import {
+  fetchPublicCatalogTeaser,
+  type PublicCatalogTeaser,
+} from '../lib/publicCatalogTeaser';
 import type { Folder } from '../types/domain';
 
 const YEAR_FOLDER_THEMES: Record<number, { gradient: string; tab: string; badge: string }> = {
@@ -160,6 +164,18 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
     currentUser?.academicYearId ?? 2
   );
   const [lockedFolderPrompt, setLockedFolderPrompt] = useState<Folder | null>(null);
+  const [guestTeaser, setGuestTeaser] = useState<PublicCatalogTeaser | null>(null);
+
+  useEffect(() => {
+    if (!isGuest) return;
+    let active = true;
+    void fetchPublicCatalogTeaser().then((data) => {
+      if (active && data) setGuestTeaser(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isGuest]);
 
   const isSubjectsOnly = mode === 'subjects' || isGuest;
   const activeYearId = isGuest
@@ -252,12 +268,48 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
         );
       });
 
-    // For guests, show unlocked (admin-allowed) folders first
-    if (isGuest) {
-      return [...list].sort((a, b) => Number(Boolean(b.folder.allowGuest)) - Number(Boolean(a.folder.allowGuest)));
+    // For guests, also include locked root subject teasers hidden by RLS so visitors know content exists
+    if (isGuest && guestSelectedYear !== null) {
+      const existingIds = new Set(list.map((item) => item.folder.id));
+      const lockedTeasers = guestTeaser?.years[guestSelectedYear]?.lockedSubjects ?? [];
+      const q = searchQuery.trim().toLowerCase();
+      for (const t of lockedTeasers) {
+        if (existingIds.has(t.id)) continue;
+        if (q && !t.title.toLowerCase().includes(q) && !(t.code ?? '').toLowerCase().includes(q)) {
+          continue;
+        }
+        const safeIcon: Folder['icon'] =
+          t.icon === 'code' ||
+          t.icon === 'sigma' ||
+          t.icon === 'database' ||
+          t.icon === 'network' ||
+          t.icon === 'layers'
+            ? t.icon
+            : 'book';
+        const syntheticFolder: Folder = {
+          id: t.id,
+          parentId: null,
+          academicYearId: guestSelectedYear,
+          title: t.title,
+          code: t.code ?? '',
+          description: 'محتوى هذه المادة متاح بالكامل للطلاب المسجلين — سجّل دخولك مجاناً للوصول إلى المحاضرات والامتحانات.',
+          icon: safeIcon,
+          allowGuest: false,
+          isArchived: false,
+        };
+        list.push({
+          folder: syntheticFolder,
+          totalItems: t.examsCount + t.resourcesCount + t.subfoldersCount,
+          guestExamsCount: 0,
+          progressPct: 0,
+        });
+      }
+      return [...list].sort(
+        (a, b) => Number(Boolean(b.folder.allowGuest)) - Number(Boolean(a.folder.allowGuest))
+      );
     }
     return list;
-  }, [folders, exams, resources, myAttempts, currentUser, isGuest, guestSelectedYear, activeYearId, searchQuery]);
+  }, [folders, exams, resources, myAttempts, currentUser, isGuest, guestSelectedYear, guestTeaser, activeYearId, searchQuery]);
 
   return (
     <div className="space-y-12">
@@ -557,6 +609,20 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                     const fld = folders.find((f) => f.id === e.folderId);
                     return fld?.academicYearId === yr.id;
                   });
+                  const yrTeaser = guestTeaser?.years[yr.id];
+                  const totalSubjectsCount = Math.max(
+                    yearRootFolders.length,
+                    yrTeaser?.totalSubjects ?? 0
+                  );
+                  const totalExamsCount = Math.max(
+                    guestAllowedExams.length,
+                    yrTeaser?.totalExams ?? 0
+                  );
+                  const totalResourcesCount = yrTeaser?.totalResources ?? 0;
+                  const lockedSubjectsCount = Math.max(
+                    0,
+                    totalSubjectsCount - guestAllowedFolders.length
+                  );
                   const yTheme = YEAR_FOLDER_THEMES[yr.id] ?? YEAR_FOLDER_THEMES[1];
 
                   return (
@@ -601,9 +667,15 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                               {yr.nameAr}
                             </h2>
                             <p className="mt-1 text-xs font-bold text-slate-500 dark:text-slate-400">
-                              {yearRootFolders.length === 0
-                                ? 'لا توجد مواد مضافة بعد'
-                                : `${yearRootFolders.length} مادة دراسية`}
+                              {totalSubjectsCount === 0
+                                ? 'قريباً — جاري تجهيز محتوى الفرقة'
+                                : [
+                                    `${totalSubjectsCount} مادة دراسية`,
+                                    totalExamsCount > 0 ? `${totalExamsCount} اختبار` : null,
+                                    totalResourcesCount > 0 ? `${totalResourcesCount} محاضرة وملف` : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
                             </p>
                           </div>
 
@@ -613,15 +685,22 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                                 <Globe className="h-3 w-3" />
                                 <span>
                                   {guestAllowedFolders.length} مادة متاحة
-                                  {guestAllowedExams.length > 0
-                                    ? ` · ${guestAllowedExams.length} اختبار`
-                                    : ''}
+                                  {lockedSubjectsCount > 0
+                                    ? ` + ${lockedSubjectsCount} للمسجلين`
+                                    : guestAllowedExams.length > 0
+                                      ? ` · ${guestAllowedExams.length} اختبار`
+                                      : ''}
                                 </span>
+                              </span>
+                            ) : lockedSubjectsCount > 0 ? (
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                                <Lock className="h-3 w-3" />
+                                <span>سجّل الدخول لفتح المحتوى</span>
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                                 <Lock className="h-3 w-3" />
-                                <span>للمسجلين فقط</span>
+                                <span>قريباً</span>
                               </span>
                             )}
 
@@ -698,10 +777,56 @@ export const DashboardPage: React.FC<{ mode?: 'dashboard' | 'subjects' }> = ({
                 )}
               </div>
 
+              {/* Inviting Locked-Content Banner for Guests inside a Year */}
+              {isGuest && guestSelectedYear !== null && (() => {
+                const yrStats = guestTeaser?.years[guestSelectedYear];
+                const lockedCount = folderSummaries.filter((item) => !item.folder.allowGuest).length;
+                if (lockedCount === 0) return null;
+                return (
+                  <div className="flex flex-col items-start justify-between gap-3 rounded-3xl border border-amber-300/80 bg-gradient-to-l from-amber-50/90 via-white to-blue-50/70 p-4 shadow-xs sm:flex-row sm:items-center sm:px-5 dark:border-amber-500/35 dark:from-amber-950/35 dark:via-[#0F182B] dark:to-sky-950/25">
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                        <Lock className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <p className="font-heading text-sm font-black text-slate-900 dark:text-white">
+                          يوجد {lockedCount} مادة جاهزة للمذاكرة في {yearShort} للمسجلين فقط
+                          {yrStats && (yrStats.totalResources > 0 || yrStats.totalExams > 0)
+                            ? ` (${[
+                                yrStats.totalResources > 0 ? `${yrStats.totalResources} محاضرة وملف` : null,
+                                yrStats.totalExams > 0 ? `${yrStats.totalExams} اختبار` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')})`
+                            : ''}
+                        </p>
+                        <p className="mt-0.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          أنشئ حساباً مجانياً في ثوانٍ لفتح كل المحاضرات والملخصات والامتحانات وحفظ درجاتك!
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
+                      <Link
+                        to="/register"
+                        className="touch-target flex flex-1 items-center justify-center rounded-xl bg-[#0080FF] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#0861C5] sm:flex-none"
+                      >
+                        إنشاء حساب مجاني
+                      </Link>
+                      <Link
+                        to="/login"
+                        className="touch-target flex flex-1 items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 sm:flex-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        تسجيل الدخول
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Refined Folder Cards Grid */}
               {folderSummaries.length === 0 ? (
                 <div className="app-card rounded-3xl p-10 text-center text-sm font-bold text-slate-500 dark:text-slate-400">
-                  لا توجد مجلدات مواد مضافة لهذه الفرقة حالياً.
+                  قريباً — جاري تجهيز وإضافة مواد هذه الفرقة الدراسية.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">

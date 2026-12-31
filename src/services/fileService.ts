@@ -1,3 +1,4 @@
+import { optimizeImageForUpload } from '../lib/imageOptimizer';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export type FilePurpose =
@@ -66,8 +67,10 @@ export const fileService = {
       return { ok: false, error: 'يرجى تسجيل الدخول أولاً قبل رفع الملفات.' };
     }
 
+    const optimizedFile = await optimizeImageForUpload(file, options.purpose);
+
     const form = new FormData();
-    form.set('file', file);
+    form.set('file', optimizedFile);
     form.set('purpose', options.purpose);
     if (options.folderId) form.set('folderId', options.folderId);
     if (options.examId) form.set('examId', options.examId);

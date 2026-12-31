@@ -157,6 +157,7 @@ interface AppContextValue extends AttemptEngine, AdminCatalogActions {
     res: Omit<FolderResource, 'id'>
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
   updateFolderResourceThumbnail: (resourceId: string, thumbnailUrl: string | undefined) => void;
+  updateFolderResourceDuration: (resourceId: string, durationOrSize: string | undefined) => void;
   reorderFolderResources: (
     folderId: string,
     orderedIds: string[]
@@ -1354,6 +1355,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitState]
   );
 
+  const updateFolderResourceDuration = useCallback(
+    (resourceId: string, durationOrSize: string | undefined) => {
+      if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
+      const cleanVal = durationOrSize?.trim() || undefined;
+      commitState((prev) => ({
+        ...prev,
+        resources: prev.resources.map((r) =>
+          r.id === resourceId ? { ...r, durationOrSize: cleanVal } : r
+        ),
+      }));
+      if (isSupabaseConfigured) {
+        void examService.updateFolderResourceDurationRemote(resourceId, cleanVal ?? null);
+      }
+    },
+    [commitState]
+  );
+
   const archiveFolderResource = useCallback(
     (resourceId: string) => {
       if (stateRef.current.users.find((u) => u.userId === stateRef.current.currentUserId)?.role !== 'admin') return;
@@ -2244,6 +2262,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateFolderCover,
       addFolderResource,
       updateFolderResourceThumbnail,
+      updateFolderResourceDuration,
       reorderFolderResources,
       archiveFolderResource,
       saveStudyGuide,
@@ -2311,6 +2330,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateFolderCover,
       addFolderResource,
       updateFolderResourceThumbnail,
+      updateFolderResourceDuration,
       reorderFolderResources,
       archiveFolderResource,
       saveStudyGuide,

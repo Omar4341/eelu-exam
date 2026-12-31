@@ -1,3 +1,4 @@
+import { extractGoogleDriveFileId } from '../../src/lib/safeUrl';
 import {
   handleAiExplainQuestion,
   handleAiExtractQuestions,
@@ -41,6 +42,48 @@ const NEUTRAL_FORGOT_PASSWORD_MESSAGE =
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const GDRIVE_ID_STRICT_RE = /^[A-Za-z0-9_-]{10,80}$/;
+
+function formatDriveBytesLabel(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`;
+}
+
+function cleanSuggestedDriveTitle(rawFilename: string): string {
+  const withoutExt = rawFilename
+    .trim()
+    .replace(/\.(mp4|mkv|webm|mov|avi|m4v|pdf|pptx?|docx?|xlsx?|png|jpe?g|webp)$/i, '');
+  return withoutExt.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+}
+
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
+  if (star?.[1]) {
+    try {
+      return decodeURIComponent(star[1].trim().replace(/^"|"$/g, ''));
+    } catch {
+      return star[1].trim().replace(/^"|"$/g, '');
+    }
+  }
+  const plain = /filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;]+)/i.exec(header);
+  const raw = (plain?.[1] ?? plain?.[2] ?? '').trim();
+  return raw || null;
+}
+
+function normalizeHtmlSizeToken(raw: string): string | null {
+  const m = /^\s*([0-9]+(?:[.,][0-9]+)?)\s*([KMGTP])?B?\s*$/i.exec(raw);
+  if (!m) return null;
+  const num = Number(m[1].replace(',', ''));
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const unit = (m[2] ?? '').toUpperCase();
+  if (unit === 'G') return `${num.toFixed(num < 10 ? 2 : 1)} GB`;
+  if (unit === 'M') return `${Math.max(1, Math.round(num))} MB`;
+  if (unit === 'K') return `${Math.max(1, Math.round(num))} KB`;
+  return formatDriveBytesLabel(num);
+}
 
 export interface WorkerDeps {
   fetchFn?: typeof fetch;
@@ -144,6 +187,197 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
       // 3. Health check (no secrets, no internal details)
       if (pathname === '/api/health' && request.method === 'GET') {
         return jsonResponse({ ok: true }, 200, request, env);
+      }
+
+      // 3a. Public Guest Catalog Teaser (strictly aggregate counts + locked root subject names ONLY;
+      // NEVER exposes URLs, questions, answer keys, draft exams, or student records)
+      if (pathname === '/api/public/catalog-teaser' && request.method === 'GET') {
+        const teaserIp = getTrustedCloudflareIp(request) ?? 'unknown';
+        const rlStore = rateLimiterFactory(env, fetchFn);
+        const rlHash = await hashRateLimitKey('public:catalog-teaser', teaserIp, env.RATE_LIMIT_PEPPER ?? '');
+        const rl = await rlStore.consume(rlHash, 60, 60);
+        if (!rl.storageError && !rl.allowed) {
+          return jsonResponse(
+            { ok: false, code: 'RATE_LIMITED', error: 'تم تجاوز حد الطلبات. حاول لاحقاً.' },
+            429,
+            request,
+            env,
+            { 'Retry-After': String(rl.retryAfterSec) }
+          );
+        }
+
+        const supabaseBase = normalizeExactOrigin(env.SUPABASE_URL);
+        if (!supabaseBase || !env.SUPABASE_SERVICE_ROLE_KEY) {
+          return jsonResponse({ ok: true, years: {}, lockedByFolder: {} }, 200, request, env);
+        }
+        const serviceHeaders = {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        };
+
+        try {
+          const [foldersRes, examsRes, resourcesRes] = await Promise.all([
+            fetchFn(
+              `${supabaseBase}/rest/v1/folders?is_archived=eq.false&select=id,parent_id,academic_year_id,title,code,icon,allow_guest,sort_order&order=sort_order.asc`,
+              { method: 'GET', headers: serviceHeaders, redirect: 'manual' }
+            ),
+            fetchFn(
+              `${supabaseBase}/rest/v1/exams?is_published=eq.true&select=id,folder_id,allow_guest`,
+              { method: 'GET', headers: serviceHeaders, redirect: 'manual' }
+            ),
+            fetchFn(
+              `${supabaseBase}/rest/v1/folder_resources?is_archived=eq.false&select=id,folder_id,allow_guest`,
+              { method: 'GET', headers: serviceHeaders, redirect: 'manual' }
+            ),
+          ]);
+
+          const folders = foldersRes.ok
+            ? ((await foldersRes.json()) as Array<{
+                id: string;
+                parent_id: string | null;
+                academic_year_id: number;
+                title: string;
+                code?: string | null;
+                icon?: string | null;
+                allow_guest?: boolean;
+              }>)
+            : [];
+          const exams = examsRes.ok
+            ? ((await examsRes.json()) as Array<{
+                id: string;
+                folder_id: string;
+                allow_guest?: boolean;
+              }>)
+            : [];
+          const resources = resourcesRes.ok
+            ? ((await resourcesRes.json()) as Array<{
+                id: string;
+                folder_id: string;
+                allow_guest?: boolean;
+              }>)
+            : [];
+
+          const folderById = new Map(folders.map((f) => [f.id, f]));
+          const rootIdOf = (folderId: string): string => {
+            let curr = folderById.get(folderId);
+            const seen = new Set<string>();
+            while (curr?.parent_id && folderById.has(curr.parent_id) && !seen.has(curr.id)) {
+              seen.add(curr.id);
+              curr = folderById.get(curr.parent_id);
+            }
+            return curr?.id ?? folderId;
+          };
+
+          const rootExams = new Map<string, number>();
+          const rootResources = new Map<string, number>();
+          const rootSubfolders = new Map<string, number>();
+
+          for (const f of folders) {
+            if (f.parent_id) {
+              const rId = rootIdOf(f.id);
+              rootSubfolders.set(rId, (rootSubfolders.get(rId) ?? 0) + 1);
+            }
+          }
+          for (const e of exams) {
+            if (!folderById.has(e.folder_id)) continue;
+            const rId = rootIdOf(e.folder_id);
+            rootExams.set(rId, (rootExams.get(rId) ?? 0) + 1);
+          }
+          for (const r of resources) {
+            if (!folderById.has(r.folder_id)) continue;
+            const rId = rootIdOf(r.folder_id);
+            rootResources.set(rId, (rootResources.get(rId) ?? 0) + 1);
+          }
+
+          const years: Record<
+            number,
+            {
+              totalSubjects: number;
+              guestSubjects: number;
+              totalExams: number;
+              totalResources: number;
+              lockedSubjects: Array<{
+                id: string;
+                title: string;
+                code?: string;
+                icon: string;
+                examsCount: number;
+                resourcesCount: number;
+                subfoldersCount: number;
+              }>;
+            }
+          > = {};
+
+          for (const f of folders) {
+            if (f.parent_id) continue;
+            const yr = Number(f.academic_year_id);
+            if (!Number.isInteger(yr) || yr < 1 || yr > 6) continue;
+            if (!years[yr]) {
+              years[yr] = {
+                totalSubjects: 0,
+                guestSubjects: 0,
+                totalExams: 0,
+                totalResources: 0,
+                lockedSubjects: [],
+              };
+            }
+            const exCount = rootExams.get(f.id) ?? 0;
+            const resCount = rootResources.get(f.id) ?? 0;
+            const subCount = rootSubfolders.get(f.id) ?? 0;
+            years[yr].totalSubjects += 1;
+            if (f.allow_guest) years[yr].guestSubjects += 1;
+            years[yr].totalExams += exCount;
+            years[yr].totalResources += resCount;
+            if (!f.allow_guest) {
+              years[yr].lockedSubjects.push({
+                id: f.id,
+                title: String(f.title ?? '').slice(0, 120),
+                ...(f.code ? { code: String(f.code).slice(0, 32) } : {}),
+                icon: typeof f.icon === 'string' && f.icon ? f.icon.slice(0, 24) : 'book',
+                examsCount: exCount,
+                resourcesCount: resCount,
+                subfoldersCount: subCount,
+              });
+            }
+          }
+
+          // For guest-open folders, count direct hidden children so guests know extra members-only content exists
+          const lockedByFolder: Record<
+            string,
+            { subfolders: number; exams: number; resources: number }
+          > = {};
+          const ensureLockedEntry = (fid: string) => {
+            if (!lockedByFolder[fid]) {
+              lockedByFolder[fid] = { subfolders: 0, exams: 0, resources: 0 };
+            }
+            return lockedByFolder[fid];
+          };
+          for (const f of folders) {
+            if (f.parent_id && !f.allow_guest && folderById.get(f.parent_id)?.allow_guest) {
+              ensureLockedEntry(f.parent_id).subfolders += 1;
+            }
+          }
+          for (const e of exams) {
+            if (!e.allow_guest && folderById.get(e.folder_id)?.allow_guest) {
+              ensureLockedEntry(e.folder_id).exams += 1;
+            }
+          }
+          for (const r of resources) {
+            if (!r.allow_guest && folderById.get(r.folder_id)?.allow_guest) {
+              ensureLockedEntry(r.folder_id).resources += 1;
+            }
+          }
+
+          return jsonResponse(
+            { ok: true, years, lockedByFolder },
+            200,
+            request,
+            env,
+            { 'Cache-Control': 'public, max-age=60' }
+          );
+        } catch {
+          return jsonResponse({ ok: true, years: {}, lockedByFolder: {} }, 200, request, env);
+        }
       }
 
       // 3b. Enforce active IP bans at the edge for all `/api/*` endpoints
@@ -826,6 +1060,114 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
           env,
           rateLimiter,
           fetchFn
+        );
+      }
+
+      // 12. Admin-only Google Drive public file metadata helper (auto file size + clean filename)
+      if (pathname === '/api/admin/drive-meta' && request.method === 'POST') {
+        const verified = await verifySupabaseActor(request, env, fetchFn);
+        if (!verified.ok) {
+          return jsonResponse(
+            { ok: false, code: verified.code, error: verified.error },
+            verified.status,
+            request,
+            env
+          );
+        }
+        if (verified.actor.role !== 'admin') {
+          return jsonResponse(
+            { ok: false, code: 'FORBIDDEN', error: 'صلاحية الأدمن مطلوبة لهذا الإجراء.' },
+            403,
+            request,
+            env
+          );
+        }
+        if (verified.actor.aal !== 'aal2') {
+          return jsonResponse(
+            { ok: false, code: 'MFA_REQUIRED', error: 'يتطلب التحقق بخطوتين (MFA) لحساب الأدمن.' },
+            403,
+            request,
+            env
+          );
+        }
+
+        const rlHash = await hashRateLimitKey('admin:drive-meta', verified.actor.userId, pepper);
+        const rl = await rateLimiter.consume(rlHash, 30, 60);
+        if (!rl.storageError && !rl.allowed) {
+          return jsonResponse(
+            { ok: false, code: 'RATE_LIMITED', error: 'تم تجاوز حد الاستعلام في الدقيقة.' },
+            429,
+            request,
+            env,
+            { 'Retry-After': String(rl.retryAfterSec) }
+          );
+        }
+
+        const body = await readJsonObject(request, 2048);
+        const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+        const rawId = typeof body.fileId === 'string' ? body.fileId.trim() : '';
+        const fileId =
+          (rawId && GDRIVE_ID_STRICT_RE.test(rawId) ? rawId : null) ??
+          extractGoogleDriveFileId(rawUrl);
+
+        if (!fileId) {
+          return jsonResponse(
+            { ok: false, code: 'INVALID_DRIVE_URL', error: 'رابط Google Drive غير صالح.' },
+            400,
+            request,
+            env
+          );
+        }
+
+        const targetUrl = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`;
+        let sizeBytes: number | null = null;
+        let sizeLabel: string | null = null;
+        let suggestedTitle: string | null = null;
+
+        try {
+          const headRes = await fetchFn(targetUrl, {
+            method: 'HEAD',
+            redirect: 'manual',
+          });
+          const clRaw = headRes.headers.get('content-length');
+          const cl = clRaw ? Number(clRaw) : NaN;
+          const ct = (headRes.headers.get('content-type') ?? '').toLowerCase();
+          const cdName = parseContentDispositionFilename(headRes.headers.get('content-disposition'));
+          if (cdName) {
+            suggestedTitle = cleanSuggestedDriveTitle(cdName) || null;
+          }
+          if (headRes.ok && !ct.includes('text/html') && Number.isFinite(cl) && cl > 0) {
+            sizeBytes = cl;
+            sizeLabel = formatDriveBytesLabel(cl);
+          } else if (headRes.ok && ct.includes('text/html')) {
+            // Large files (>100MB) sometimes return a virus-scan confirmation HTML page with filename + size
+            const getRes = await fetchFn(targetUrl, { method: 'GET', redirect: 'manual' });
+            const html = (await getRes.text()).slice(0, 12000);
+            const linkMatch = /<span[^>]*class="uc-name-size"[^>]*>\s*<a[^>]*>([^<]+)<\/a>\s*\(([^)]+)\)/i.exec(html);
+            if (linkMatch) {
+              if (!suggestedTitle && linkMatch[1]) {
+                suggestedTitle = cleanSuggestedDriveTitle(linkMatch[1]) || null;
+              }
+              if (linkMatch[2]) {
+                sizeLabel = normalizeHtmlSizeToken(linkMatch[2]);
+              }
+            }
+          }
+        } catch {
+          // Non-fatal: admin can still enter size/title manually
+        }
+
+        return jsonResponse(
+          {
+            ok: true,
+            fileId,
+            sizeBytes,
+            sizeLabel,
+            suggestedTitle,
+          },
+          200,
+          request,
+          env
         );
       }
 

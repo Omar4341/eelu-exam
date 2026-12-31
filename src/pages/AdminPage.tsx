@@ -58,7 +58,7 @@ import {
   safeVideoEmbedUrl,
   safeVideoThumbnailUrl,
 } from '../lib/safeUrl';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { fileService } from '../services/fileService';
 import type { Folder, FolderResource, ResourceType, UserRole } from '../types/domain';
 
@@ -79,6 +79,7 @@ export const AdminPage: React.FC = () => {
     updateFolderCover,
     addFolderResource,
     updateFolderResourceThumbnail,
+    updateFolderResourceDuration,
     reorderFolderResources,
     archiveFolderResource,
     createExam,
@@ -119,6 +120,7 @@ export const AdminPage: React.FC = () => {
   const [draggedResId, setDraggedResId] = useState<string | null>(null);
   const [dragOverResId, setDragOverResId] = useState<string | null>(null);
   const [reorderingResources, setReorderingResources] = useState(false);
+  const [backfillingDriveSizes, setBackfillingDriveSizes] = useState(false);
   const [reorderNotice, setReorderNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [editingOrderResId, setEditingOrderResId] = useState<string | null>(null);
   const [editingOrderValue, setEditingOrderValue] = useState('');
@@ -143,6 +145,8 @@ export const AdminPage: React.FC = () => {
   const [feAllowGuest, setFeAllowGuest] = useState(false);
   const [resTitle, setResTitle] = useState('');
   const [resUrl, setResUrl] = useState('');
+  const [resDurationOrSize, setResDurationOrSize] = useState('');
+  const [resMetaLoading, setResMetaLoading] = useState(false);
   const [resInputMode, setResInputMode] = useState<'file' | 'url'>('file');
   const [resFile, setResFile] = useState<File | null>(null);
   const [resFilePreview, setResFilePreview] = useState<string | null>(null);
@@ -379,6 +383,10 @@ export const AdminPage: React.FC = () => {
       setCoverNotice(check.reason ?? 'نوع الصورة غير مسموح (يُمنع SVG).');
       return;
     }
+    if (file.size > 12 * 1024 * 1024) {
+      setCoverNotice('الحد الأقصى لحجم الصورة قبل الضغط هو 12 ميجابايت.');
+      return;
+    }
     if (isSupabaseConfigured) {
       const targetFolder = folders.find((f) => f.id === folderId);
       const uploaded = await fileService.uploadFile(file, {
@@ -391,8 +399,10 @@ export const AdminPage: React.FC = () => {
         return;
       }
       updateFolderCover(folderId, uploaded.url);
-      setCoverNotice('تم رفع وتحديث صورة غلاف المجلد بنجاح.');
-      setTimeout(() => setCoverNotice(null), 3000);
+      const sizeSummary = uploaded.sizeBytes ? ` (${formatBytesLabel(uploaded.sizeBytes)})` : '';
+      const webpTag = uploaded.mimeType === 'image/webp' ? ' بصيغة WebP الخفيفة' : '';
+      setCoverNotice(`تم ضغط ورفع غلاف المجلد${webpTag}${sizeSummary} بنجاح ✓`);
+      setTimeout(() => setCoverNotice(null), 3500);
       return;
     }
     const reader = new FileReader();
@@ -423,11 +433,64 @@ export const AdminPage: React.FC = () => {
     setResInputMode('file');
     setResTitle('');
     setResUrl('');
+    setResDurationOrSize('');
+    setResMetaLoading(false);
     setResThumbUrl('');
     setResThumbError(null);
     setResError(null);
     setResourceModalOpen(true);
   };
+
+  // Auto-detect file size (MB) and suggested clean title whenever admin pastes a Google Drive link
+  useEffect(() => {
+    if (!resourceModalOpen || !isSupabaseConfigured || !supabase) return;
+    const driveId = extractGoogleDriveFileId(resUrl);
+    if (!driveId) {
+      setResMetaLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        setResMetaLoading(true);
+        const { data } = await supabase!.auth.getSession();
+        const token = data.session?.access_token;
+        if (!token || controller.signal.aborted) return;
+        const resp = await fetch('/api/admin/drive-meta', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ fileId: driveId }),
+          signal: controller.signal,
+        });
+        if (!resp.ok || controller.signal.aborted) return;
+        const payload = (await resp.json()) as {
+          ok?: boolean;
+          sizeLabel?: string | null;
+          suggestedTitle?: string | null;
+        };
+        if (controller.signal.aborted || !payload.ok) return;
+        if (payload.sizeLabel) {
+          setResDurationOrSize((prev) => prev.trim() || payload.sizeLabel || '');
+        }
+        if (payload.suggestedTitle) {
+          setResTitle((prev) => prev.trim() || payload.suggestedTitle || '');
+        }
+      } catch {
+        // Non-fatal: admin can fill manually
+      } finally {
+        if (!controller.signal.aborted) setResMetaLoading(false);
+      }
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [resUrl, resourceModalOpen]);
 
   const handleResourceThumbUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -437,8 +500,8 @@ export const AdminPage: React.FC = () => {
       setResThumbError(check.reason ?? 'نوع الصورة غير مسموح (PNG / JPG / WebP فقط، يُمنع SVG).');
       return;
     }
-    if (file.size > 3 * 1024 * 1024) {
-      setResThumbError('الحد الأقصى لحجم صورة الغلاف 3 ميجابايت.');
+    if (file.size > 12 * 1024 * 1024) {
+      setResThumbError('الحد الأقصى لحجم صورة الغلاف قبل الضغط 12 ميجابايت.');
       return;
     }
     const targetFolderId = resFolderId || selectedFolderId || folders[0]?.id || '';
@@ -474,8 +537,8 @@ export const AdminPage: React.FC = () => {
       setCoverNotice(check.reason ?? 'نوع الصورة غير مسموح (PNG / JPG / WebP فقط، يُمنع SVG).');
       return;
     }
-    if (file.size > 3 * 1024 * 1024) {
-      setCoverNotice('الحد الأقصى لحجم صورة غلاف المورد 3 ميجابايت.');
+    if (file.size > 12 * 1024 * 1024) {
+      setCoverNotice('الحد الأقصى لحجم صورة غلاف المورد قبل الضغط 12 ميجابايت.');
       return;
     }
     if (isSupabaseConfigured) {
@@ -490,8 +553,10 @@ export const AdminPage: React.FC = () => {
         return;
       }
       updateFolderResourceThumbnail(resourceId, uploaded.url);
-      setCoverNotice('تم تحديث صورة غلاف المورد بنجاح.');
-      setTimeout(() => setCoverNotice(null), 3000);
+      const sizeSummary = uploaded.sizeBytes ? ` (${formatBytesLabel(uploaded.sizeBytes)})` : '';
+      const webpTag = uploaded.mimeType === 'image/webp' ? ' بصيغة WebP' : '';
+      setCoverNotice(`تم ضغط وتحديث غلاف المورد${webpTag}${sizeSummary} بنجاح ✓`);
+      setTimeout(() => setCoverNotice(null), 3500);
       return;
     }
     const reader = new FileReader();
@@ -624,6 +689,7 @@ export const AdminPage: React.FC = () => {
       title: resTitle.trim(),
       url: normalizedUrl,
       thumbnailUrl: resThumbUrl.trim() || undefined,
+      durationOrSize: resDurationOrSize.trim() || undefined,
       allowGuest: Boolean(targetFolder?.allowGuest),
     });
     setResUploading(false);
@@ -633,6 +699,7 @@ export const AdminPage: React.FC = () => {
     }
     setResTitle('');
     setResUrl('');
+    setResDurationOrSize('');
     setResThumbUrl('');
     setResThumbError(null);
     setResourceModalOpen(false);
@@ -759,6 +826,52 @@ export const AdminPage: React.FC = () => {
       orderedIds,
       `تم ترتيب العناصر تلقائياً بالترتيب الرقمي (1 ← ${orderedIds.length}) وحفظه للطلاب ✓`
     );
+  };
+
+  const handleBackfillDriveSizes = async (targets: FolderResource[]) => {
+    if (!isSupabaseConfigured || !supabase || targets.length === 0) return;
+    setBackfillingDriveSizes(true);
+    setReorderNotice(null);
+    let updatedCount = 0;
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) {
+        setReorderNotice({ ok: false, text: 'يرجى تسجيل الدخول بحساب الأدمن أولاً.' });
+        return;
+      }
+      for (const item of targets) {
+        const driveId = extractGoogleDriveFileId(item.url);
+        if (!driveId) continue;
+        const resp = await fetch('/api/admin/drive-meta', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ fileId: driveId }),
+        });
+        if (!resp.ok) continue;
+        const payload = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          sizeLabel?: string | null;
+        };
+        if (payload.ok && payload.sizeLabel) {
+          updateFolderResourceDuration(item.id, payload.sizeLabel);
+          updatedCount += 1;
+        }
+      }
+      setReorderNotice(
+        updatedCount > 0
+          ? { ok: true, text: `تم جلب وحفظ الحجم لـ ${updatedCount} ملف من Google Drive ✓` }
+          : {
+              ok: false,
+              text: 'تعذر قراءة الحجم تلقائياً — تأكد أن مشاركة الملفات على Drive مفتوحة (Anyone with the link).',
+            }
+      );
+    } finally {
+      setBackfillingDriveSizes(false);
+    }
   };
 
   const handleCreateExamInFolder = async (e: React.FormEvent) => {
@@ -1490,6 +1603,28 @@ export const AdminPage: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {(() => {
+                      const missingDriveSizes = activeResources.filter(
+                        (r) => !r.durationOrSize && Boolean(extractGoogleDriveFileId(r.url))
+                      );
+                      if (missingDriveSizes.length === 0 || !isSupabaseConfigured) return null;
+                      return (
+                        <button
+                          type="button"
+                          disabled={backfillingDriveSizes}
+                          onClick={() => void handleBackfillDriveSizes(missingDriveSizes)}
+                          title="قراءة الحجم تلقائياً (MB) من Google Drive للملفات التي لا يظهر حجمها"
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-600 hover:text-white disabled:opacity-50 dark:border-emerald-500/35 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-600 dark:hover:text-white"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          <span>
+                            {backfillingDriveSizes
+                              ? 'جاري جلب الأحجام...'
+                              : `جلب حجم Drive (${missingDriveSizes.length})`}
+                          </span>
+                        </button>
+                      );
+                    })()}
                     {activeResources.length > 1 && (
                       <button
                         type="button"
@@ -2910,18 +3045,43 @@ export const AdminPage: React.FC = () => {
                     </label>
                   )
                 ) : (
-                  <input
-                    required
-                    type="url"
-                    placeholder={
-                      resType === 'video'
-                        ? 'رابط فيديو YouTube أو Google Drive (https://drive.google.com/file/d/...)'
-                        : 'الرابط (https://...)'
-                    }
-                    value={resUrl}
-                    onChange={(e) => setResUrl(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
-                  />
+                  <div className="space-y-2.5">
+                    <input
+                      required
+                      type="url"
+                      placeholder={
+                        resType === 'video'
+                          ? 'رابط فيديو YouTube أو Google Drive (https://drive.google.com/file/d/...)'
+                          : 'الرابط (https://...)'
+                      }
+                      value={resUrl}
+                      onChange={(e) => {
+                        setResUrl(e.target.value);
+                        if (extractGoogleDriveFileId(e.target.value)) {
+                          setResDurationOrSize('');
+                        }
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                    />
+                    <div className="relative">
+                      <input
+                        type="text"
+                        placeholder={
+                          resMetaLoading
+                            ? 'جاري قراءة الحجم تلقائياً من Google Drive...'
+                            : 'الحجم أو المدة (اختياري — يُجلب تلقائياً لروابط Drive، مثل: 105 MB أو 45 دقيقة)'
+                        }
+                        value={resDurationOrSize}
+                        onChange={(e) => setResDurationOrSize(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+                      />
+                      {resMetaLoading && (
+                        <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-[#0080FF] dark:bg-sky-950/60 dark:text-sky-300">
+                          جاري القراءة...
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 )}
 
                 {/* Optional Custom Cover / Thumbnail (All resource types + auto YouTube & Google Drive thumbnail preview) */}
