@@ -90,6 +90,9 @@
 
 .etqan-math-inline {
   display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
   direction: ltr;
   unicode-bidi: isolate;
   margin-inline: 0.35em;
@@ -108,8 +111,12 @@
 
 .etqan-code-inline {
   display: inline-block;
+  max-width: 100%;
   direction: ltr;
   unicode-bidi: isolate;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   margin-inline: 0.28em;
   padding: 0.08em 0.42em;
   border-radius: 0.42rem;
@@ -876,7 +883,24 @@ html.theme-switching .app-card {
 
 .etqan-print-frame {
   width: 100%;
+  max-width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.etqan-print-frame-body {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.etqan-pdf-sheet pre {
+  max-width: 100%;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  overflow-x: hidden !important;
 }
 
 .etqan-print-frame > thead,
@@ -941,6 +965,18 @@ html.theme-switching .app-card {
   .etqan-pdf-sheet .etqan-code-inline {
     background-color: #eef5ff !important;
     color: #0b3c7d !important;
+  }
+
+  .etqan-math-inline {
+    overflow: visible !important;
+  }
+
+  .etqan-pdf-sheet pre,
+  pre.code-block {
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+    overflow: visible !important;
   }
 
   .etqan-pdf-page-break {

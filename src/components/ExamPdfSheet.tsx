@@ -137,11 +137,11 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
     : 'ورقة امتحان للتدريب (بدون إجابات)';
 
   const containerClass = preview
-    ? 'etqan-pdf-sheet mx-auto max-w-[210mm] space-y-6 print:max-w-none print:space-y-0'
+    ? 'etqan-pdf-sheet mx-auto w-full max-w-[210mm] overflow-x-hidden space-y-6 print:max-w-none print:overflow-visible print:space-y-0'
     : 'etqan-pdf-sheet hidden print:block';
 
   const sheetCardClass = preview
-    ? 'rounded-[22px] bg-white shadow-lg ring-1 ring-slate-200/80 print:rounded-none print:bg-transparent print:shadow-none print:ring-0'
+    ? 'min-w-0 overflow-hidden rounded-[22px] bg-white shadow-lg ring-1 ring-slate-200/80 print:overflow-visible print:rounded-none print:bg-transparent print:shadow-none print:ring-0'
     : '';
 
   return (
@@ -413,7 +413,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
                   {chapter.review.sqlSyntax && (
                     <pre
                       dir="ltr"
-                      className="mt-2.5 overflow-x-auto rounded-xl bg-[#0D1526] p-3 text-left font-mono text-[8.2pt] leading-relaxed"
+                      className="mt-2.5 max-w-full overflow-x-hidden whitespace-pre-wrap break-words rounded-xl bg-[#0D1526] p-3 text-left font-mono text-[8.2pt] leading-relaxed"
                     >
                       <code>{renderSqlHighlighted(chapter.review.sqlSyntax)}</code>
                     </pre>
@@ -509,7 +509,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
                         {q.codeSnippet && (
                           <pre
                             dir="ltr"
-                            className="mt-2.5 overflow-x-auto rounded-xl bg-[#0D1526] p-3 text-left font-mono text-[8.5pt] leading-relaxed text-[#e2e8f0]"
+                            className="mt-2.5 max-w-full overflow-x-hidden whitespace-pre-wrap break-words rounded-xl bg-[#0D1526] p-3 text-left font-mono text-[8.5pt] leading-relaxed text-[#e2e8f0]"
                           >
                             {q.codeLanguage && (
                               <div className="mb-1 text-[7.5pt] font-bold uppercase tracking-wider text-[#38bdf8]">
@@ -549,7 +549,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
                               return (
                                 <div
                                   key={opt.id}
-                                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[9.3pt] font-bold ${
+                                  className={`flex min-w-0 max-w-full items-start justify-between gap-2 overflow-hidden rounded-xl border px-3 py-2 text-[9.3pt] font-bold ${
                                     isCorrect
                                       ? 'border-[#10B981] bg-[#ecfdf5] text-[#065f46]'
                                       : 'border-[#dce8f5] bg-white text-[#1e293b]'
@@ -772,7 +772,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
                                 (isModelSql ? (
                                   <pre
                                     dir="ltr"
-                                    className="overflow-x-auto rounded-lg bg-[#0D1526] p-3 text-left font-mono text-[8.5pt] leading-relaxed text-[#e2e8f0]"
+                                    className="max-w-full overflow-x-hidden whitespace-pre-wrap break-words rounded-lg bg-[#0D1526] p-3 text-left font-mono text-[8.5pt] leading-relaxed text-[#e2e8f0]"
                                   >
                                     <code>{renderSqlHighlighted(modelText)}</code>
                                   </pre>
@@ -815,7 +815,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
                               </div>
                               <pre
                                 dir="ltr"
-                                className="overflow-x-auto bg-[#0D1526] p-3 text-left font-mono text-[8.8pt] leading-relaxed text-[#e2e8f0]"
+                                className="max-w-full overflow-x-hidden whitespace-pre-wrap break-words bg-[#0D1526] p-3 text-left font-mono text-[8.8pt] leading-relaxed text-[#e2e8f0]"
                               >
                                 <code>
                                   {(q.codeLanguage || 'sql').toLowerCase() === 'sql'

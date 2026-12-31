@@ -246,7 +246,7 @@ export const RichMathText: React.FC<RichMathTextProps> = ({ text, className }) =
           <pre
             key={i}
             dir="ltr"
-            className="code-block my-3 overflow-x-auto rounded-xl bg-slate-900 p-3.5 text-left font-mono text-xs leading-relaxed text-slate-100"
+            className="code-block my-2.5 max-w-full overflow-x-hidden whitespace-pre-wrap break-words rounded-xl bg-slate-900 p-3 text-left font-mono text-xs leading-relaxed text-slate-100 sm:p-3.5"
           >
             {seg.lang && (
               <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-400">
