@@ -11,6 +11,7 @@ import {
   ClipboardList,
   Clock,
   ExternalLink,
+  FileDown,
   FileText,
   Flame,
   Folder as FolderIcon,
@@ -857,6 +858,22 @@ export const SubjectDetailPage: React.FC = () => {
                             <Sparkles className="h-3.5 w-3.5 opacity-80" />
                           </Link>
                         )}
+
+                        {!isExamLockedForGuest &&
+                          (exam.allowPdfDownload || currentUser?.role === 'admin') && (
+                            <Link
+                              to={`/exam/${exam.id}/pdf`}
+                              className="touch-target flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-sky-200 bg-sky-50/85 px-5 py-2.5 font-heading text-sm font-extrabold text-[#0B3C7D] transition hover:border-[#0080FF] hover:bg-[#0080FF] hover:text-white dark:border-sky-500/35 dark:bg-sky-950/35 dark:text-sky-200 dark:hover:border-sky-400 dark:hover:bg-sky-600 dark:hover:text-white"
+                            >
+                              <FileDown className="h-4 w-4" />
+                              <span>
+                                تحميل الامتحان PDF (بالحل أو بدونه)
+                                {!exam.allowPdfDownload && currentUser?.role === 'admin'
+                                  ? ' · معاينة أدمن'
+                                  : ''}
+                              </span>
+                            </Link>
+                          )}
 
                         {lastCompleted && (
                           <Link

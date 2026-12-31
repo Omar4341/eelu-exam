@@ -140,6 +140,45 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
     return Array.from(tags);
   }, [orderedQuestions]);
 
+  // Per-chapter indices & live answered counts so both filtered-chapter mode and ALL mode show exact progress
+  const unitProgressMap = useMemo(() => {
+    const map = new Map<string, { indices: number[]; total: number; answered: number }>();
+    orderedQuestions.forEach((q, idx) => {
+      const tag = q.unitTag?.trim();
+      if (!tag) return;
+      let entry = map.get(tag);
+      if (!entry) {
+        entry = { indices: [], total: 0, answered: 0 };
+        map.set(tag, entry);
+      }
+      entry.indices.push(idx);
+      entry.total += 1;
+      if (isQuestionAnswered(localAnswers[q.id]?.payload)) {
+        entry.answered += 1;
+      }
+    });
+    return map;
+  }, [orderedQuestions, localAnswers]);
+
+  const scopedIndices = useMemo(() => {
+    if (selectedUnit === 'ALL') {
+      return orderedQuestions.map((_, i) => i);
+    }
+    return unitProgressMap.get(selectedUnit)?.indices ?? orderedQuestions.map((_, i) => i);
+  }, [orderedQuestions, selectedUnit, unitProgressMap]);
+
+  const scopedPos = useMemo(() => {
+    const pos = scopedIndices.indexOf(currentIndex);
+    return pos >= 0 ? pos : 0;
+  }, [scopedIndices, currentIndex]);
+
+  const nextUnitAfterSelected = useMemo(() => {
+    if (selectedUnit === 'ALL') return null;
+    const idx = unitTags.indexOf(selectedUnit);
+    if (idx < 0 || idx >= unitTags.length - 1) return null;
+    return unitTags[idx + 1];
+  }, [selectedUnit, unitTags]);
+
   const examStudyGuide = useMemo(
     () => (studyGuides ?? []).find((g) => g.examId === examId && g.isPublished),
     [studyGuides, examId]
@@ -155,6 +194,19 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
   }, [examStudyGuide]);
 
   const currentQuestion = orderedQuestions[currentIndex];
+  const currentUnitTag = currentQuestion?.unitTag?.trim() ?? '';
+  const currentUnitStats = currentUnitTag ? unitProgressMap.get(currentUnitTag) ?? null : null;
+  const posInCurrentUnit = currentUnitStats ? currentUnitStats.indices.indexOf(currentIndex) : -1;
+  const prevQuestionUnitTag = currentIndex > 0 ? orderedQuestions[currentIndex - 1]?.unitTag?.trim() ?? '' : '';
+  const isChapterStartTransition =
+    selectedUnit === 'ALL' &&
+    Boolean(currentUnitTag) &&
+    currentIndex > 0 &&
+    posInCurrentUnit === 0 &&
+    prevQuestionUnitTag !== currentUnitTag;
+  const isLastInSelectedChapter =
+    selectedUnit !== 'ALL' && scopedPos === scopedIndices.length - 1;
+
   const currentUnitReview = useMemo(() => {
     const tag = currentQuestion?.unitTag?.trim();
     if (!tag) return null;
@@ -529,35 +581,77 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             {syncState === 'offline_local' && <p>إجاباتك محفوظة على هذا الجهاز. هنحاول رفعها عند رجوع الاتصال.</p>}
           </div>
         )}
-        {/* Unit Filter Pills */}
+        {/* Unit Filter Pills (Shows Live Progress per Chapter + Active Chapter Indicator) */}
         {unitTags.length > 0 && (
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             <Layers className="h-3.5 w-3.5 text-slate-400" />
             <button
               type="button"
               onClick={() => handleUnitSelect('ALL')}
-              className={`rounded-full border px-3 py-1 text-[11px] font-extrabold transition sm:text-xs ${
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold transition sm:text-xs ${
                 selectedUnit === 'ALL'
                   ? 'border-[#0E335D] bg-[#0E335D] text-white dark:border-[#0080FF] dark:bg-[#0080FF]'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
               }`}
             >
-              كل الوحدات
-            </button>
-            {unitTags.map((unit) => (
-              <button
-                key={unit}
-                type="button"
-                onClick={() => handleUnitSelect(unit)}
-                className={`rounded-full border px-3 py-1 text-[11px] font-extrabold transition sm:text-xs ${
-                  selectedUnit === unit
-                    ? 'border-[#0E335D] bg-[#0E335D] text-white dark:border-[#0080FF] dark:bg-[#0080FF]'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+              <span>كل الوحدات</span>
+              <span
+                className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
+                  selectedUnit === 'ALL'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                 }`}
               >
-                {unit}
-              </button>
-            ))}
+                {answeredCount}/{orderedQuestions.length}
+              </span>
+            </button>
+            {unitTags.map((unit) => {
+              const stat = unitProgressMap.get(unit);
+              const done = Boolean(stat && stat.total > 0 && stat.answered >= stat.total);
+              const isSelected = selectedUnit === unit;
+              const isActiveInAll = selectedUnit === 'ALL' && currentUnitTag === unit;
+
+              return (
+                <button
+                  key={unit}
+                  type="button"
+                  onClick={() => handleUnitSelect(unit)}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold transition sm:text-xs ${
+                    isSelected
+                      ? 'border-[#0E335D] bg-[#0E335D] text-white shadow-xs dark:border-[#0080FF] dark:bg-[#0080FF]'
+                      : isActiveInAll
+                        ? 'border-[#0080FF] bg-blue-50/95 text-[#0B3C7D] ring-2 ring-[#0080FF]/20 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-200'
+                        : done
+                          ? 'border-emerald-300 bg-emerald-50/90 text-emerald-800 hover:bg-emerald-100/80 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-emerald-300'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                  }`}
+                >
+                  {done && (
+                    <Check
+                      className={`h-3 w-3 shrink-0 ${
+                        isSelected ? 'text-[#4BF7A1]' : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    />
+                  )}
+                  <span>{unit}</span>
+                  {stat && (
+                    <span
+                      className={`rounded-full px-1.5 font-mono text-[10px] ${
+                        isSelected
+                          ? 'bg-white/20 text-white'
+                          : done
+                            ? 'bg-emerald-200/70 text-emerald-900 dark:bg-emerald-900/60 dark:text-emerald-200'
+                            : isActiveInAll
+                              ? 'bg-[#0080FF]/15 text-[#0066CC] dark:bg-sky-400/25 dark:text-sky-200'
+                              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
+                      {stat.answered}/{stat.total}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -671,15 +765,55 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
           </div>
         ) : (
         <div className="app-card rounded-3xl p-4 sm:p-5 lg:p-6">
+          {/* Chapter Boundary Milestone Banner (in "كل الوحدات" mode when crossing into a new chapter) */}
+          {isChapterStartTransition && currentUnitStats && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-200/90 bg-gradient-to-l from-blue-50 via-sky-50/90 to-emerald-50/70 px-3.5 py-2 text-xs font-extrabold text-[#0B3C7D] dark:border-sky-500/35 dark:from-sky-950/50 dark:via-blue-950/40 dark:to-emerald-950/30 dark:text-sky-200">
+              <div className="flex flex-wrap items-center gap-2">
+                {prevQuestionUnitTag && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/90 px-2.5 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                    <CheckCircle2 className="h-3 w-3" />
+                    انتهى {prevQuestionUnitTag}
+                  </span>
+                )}
+                <span>
+                  بداية قسم جديد: <strong>{currentUnitTag}</strong> ({currentUnitStats.total} سؤال)
+                </span>
+              </div>
+              <span className="font-mono text-[11px] text-[#0080FF] dark:text-sky-300">
+                سؤال 1 من {currentUnitStats.total}
+              </span>
+            </div>
+          )}
+
           {/* Card Header */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#10B981] font-mono text-sm font-black text-white shadow-xs">
-                {currentIndex + 1}
+                {selectedUnit !== 'ALL' ? scopedPos + 1 : currentIndex + 1}
               </span>
               <div>
-                <div className="font-heading text-sm font-black text-slate-900 dark:text-white">
-                  سؤال {currentIndex + 1} من {orderedQuestions.length}
+                <div className="flex flex-wrap items-center gap-1.5 font-heading text-sm font-black text-slate-900 dark:text-white">
+                  {selectedUnit !== 'ALL' ? (
+                    <>
+                      <span>
+                        سؤال {scopedPos + 1} من {scopedIndices.length} في الشابتر
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-400">
+                        (#{currentIndex + 1} من {orderedQuestions.length})
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        سؤال {currentIndex + 1} من {orderedQuestions.length}
+                      </span>
+                      {currentUnitStats && posInCurrentUnit >= 0 && unitTags.length > 1 && (
+                        <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-extrabold text-[#0066CC] dark:bg-sky-500/15 dark:text-sky-300">
+                          {posInCurrentUnit + 1}/{currentUnitStats.total} في الشابتر
+                        </span>
+                      )}
+                    </>
+                  )}
                 </div>
                 <div className="text-[11px] font-semibold text-slate-500">
                   {QUESTION_TYPE_AR[currentQuestion.questionType]}
@@ -1567,38 +1701,74 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             </div>
           )}
 
-          {/* Bottom Navigation inside Centered Card */}
-          <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5 dark:border-slate-800">
+          {/* End-of-Chapter Notice when solving a filtered chapter */}
+          {isLastInSelectedChapter && currentUnitStats && (
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/85 px-3.5 py-2.5 text-xs font-extrabold text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/35 dark:text-emerald-200">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>
+                  وصلت لآخر سؤال في <strong>{selectedUnit}</strong> — أجبت على{' '}
+                  <span className="font-mono">
+                    {currentUnitStats.answered}/{currentUnitStats.total}
+                  </span>
+                </span>
+              </div>
+              {nextUnitAfterSelected ? (
+                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                  جاهز تدخل على {nextUnitAfterSelected}؟
+                </span>
+              ) : (
+                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                  ده آخر شابتر في الامتحان!
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Bottom Navigation inside Centered Card (Scoped to Selected Chapter OR Full Exam with Boundary Labels) */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800">
             <button
               type="button"
-              disabled={currentIndex === 0}
-              onClick={() => goToQuestion(currentIndex - 1)}
-              className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
+              disabled={scopedPos === 0}
+              onClick={() => {
+                if (scopedPos > 0) goToQuestion(scopedIndices[scopedPos - 1]);
+              }}
+              className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
             >
               <ChevronRight className="h-4 w-4" />
               السابق
             </button>
 
-            {currentIndex < orderedQuestions.length - 1 ? (
+            {scopedPos < scopedIndices.length - 1 ? (
               <button
                 type="button"
-                onClick={() => goToQuestion(currentIndex + 1)}
-                className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-6 py-2.5 text-sm font-extrabold text-white hover:bg-[#059669]"
+                onClick={() => goToQuestion(scopedIndices[scopedPos + 1])}
+                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#10B981] px-6 py-2.5 text-sm font-extrabold text-white hover:bg-[#059669]"
               >
                 {(() => {
-                  const nextQ = orderedQuestions[currentIndex + 1];
+                  const nextQ = orderedQuestions[scopedIndices[scopedPos + 1]];
                   const nextTag = nextQ?.unitTag?.trim();
                   const curTag = currentQuestion.unitTag?.trim();
-                  if (
-                    nextTag &&
-                    nextTag !== curTag &&
-                    unitReviewMap.has(nextTag.toLowerCase()) &&
-                    !seenUnitReviews[nextTag.toLowerCase()]
-                  ) {
-                    return `التالي: مراجعة ${nextTag}`;
+                  if (selectedUnit === 'ALL' && nextTag && nextTag !== curTag) {
+                    if (
+                      unitReviewMap.has(nextTag.toLowerCase()) &&
+                      !seenUnitReviews[nextTag.toLowerCase()]
+                    ) {
+                      return `التالي: مراجعة ${nextTag}`;
+                    }
+                    return `التالي: بداية ${nextTag}`;
                   }
                   return 'التالي';
                 })()}
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            ) : selectedUnit !== 'ALL' && nextUnitAfterSelected ? (
+              <button
+                type="button"
+                onClick={() => handleUnitSelect(nextUnitAfterSelected)}
+                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0080FF] px-5 py-2.5 text-sm font-extrabold text-white shadow-xs transition hover:bg-[#0861C5]"
+              >
+                <span>انتقل إلى {nextUnitAfterSelected}</span>
                 <ChevronLeft className="h-4 w-4" />
               </button>
             ) : (
@@ -1607,7 +1777,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 onClick={() => {
                   setConfirmSubmitOpen(true);
                 }}
-                className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-6 py-2.5 text-sm font-extrabold text-white hover:bg-[#059669]"
+                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#10B981] px-6 py-2.5 text-sm font-extrabold text-white hover:bg-[#059669]"
               >
                 إنهاء وتسليم
               </button>
@@ -1672,10 +1842,10 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 </div>
               </div>
 
-              {/* Smooth Scrollable Question Number Grid (5 cols on mobile, 8 cols on desktop) */}
-              <div data-scroll-lock-allow className="modal-scroll tickets-scroll border-t border-slate-100 px-5 py-4 sm:px-7 sm:py-5 dark:border-slate-800/90">
-                <div className="grid grid-cols-5 gap-2.5 sm:grid-cols-8 sm:gap-2.5">
-                  {orderedQuestions.map((q, idx) => {
+              {/* Smooth Scrollable Question Number Grid (Grouped by Chapter when multiple chapters exist) */}
+              <div data-scroll-lock-allow className="modal-scroll tickets-scroll space-y-4 border-t border-slate-100 px-5 py-4 sm:px-7 sm:py-5 dark:border-slate-800/90">
+                {(() => {
+                  const renderTile = (q: (typeof orderedQuestions)[number], idx: number) => {
                     const isCurrent = idx === currentIndex;
                     const ansObj = activeAttempt?.answers[q.id];
                     const fb = ansObj?.instantFeedback;
@@ -1695,10 +1865,15 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                       <button
                         key={q.id}
                         type="button"
-                        onClick={() => goToQuestion(idx)}
+                        onClick={() => {
+                          if (selectedUnit !== 'ALL' && q.unitTag && q.unitTag !== selectedUnit) {
+                            setSelectedUnit(q.unitTag);
+                          }
+                          goToQuestion(idx);
+                        }}
                         aria-label={`السؤال ${idx + 1}`}
                         aria-current={isCurrent ? 'step' : undefined}
-                        className={`flex aspect-square min-h-[48px] items-center justify-center gap-0.5 rounded-2xl border font-mono text-sm font-bold transition-all duration-150 active:scale-95 ${tileCls}`}
+                        className={`flex aspect-square min-h-[48px] cursor-pointer items-center justify-center gap-0.5 rounded-2xl border font-mono text-sm font-bold transition-all duration-150 active:scale-95 ${tileCls}`}
                       >
                         {showCheck && <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />}
                         {!isCurrent && isWrong && (
@@ -1707,8 +1882,54 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                         <span>{idx + 1}</span>
                       </button>
                     );
-                  })}
-                </div>
+                  };
+
+                  if (unitTags.length <= 1) {
+                    return (
+                      <div className="grid grid-cols-5 gap-2.5 sm:grid-cols-8 sm:gap-2.5">
+                        {orderedQuestions.map((q, idx) => renderTile(q, idx))}
+                      </div>
+                    );
+                  }
+
+                  const sections: Array<{ tag: string; items: Array<{ q: (typeof orderedQuestions)[number]; idx: number }> }> = [];
+                  orderedQuestions.forEach((q, idx) => {
+                    const tag = q.unitTag?.trim() || 'عام';
+                    const last = sections[sections.length - 1];
+                    if (!last || last.tag !== tag) {
+                      sections.push({ tag, items: [{ q, idx }] });
+                    } else {
+                      last.items.push({ q, idx });
+                    }
+                  });
+
+                  return sections.map((sec, sIdx) => {
+                    const secStat = unitProgressMap.get(sec.tag);
+                    const secDone = Boolean(secStat && secStat.total > 0 && secStat.answered >= secStat.total);
+                    return (
+                      <div key={`${sec.tag}-${sIdx}`} className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-xs font-black">
+                          <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                            <span className="inline-block h-3 w-1 rounded-full bg-[#0080FF]" />
+                            {sec.tag}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                              secDone
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                            }`}
+                          >
+                            {secStat ? `${secStat.answered}/${secStat.total}` : sec.items.length}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-5 gap-2.5 sm:grid-cols-8 sm:gap-2.5">
+                          {sec.items.map(({ q, idx }) => renderTile(q, idx))}
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
               </div>
 
               {/* Pinned Clean Legend Footer */}

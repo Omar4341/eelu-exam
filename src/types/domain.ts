@@ -195,10 +195,20 @@ export interface Exam {
   allowGuest?: boolean;
   shuffleQuestions?: boolean;
   allowInstantCheck?: boolean;
+  allowPdfDownload?: boolean;
   externalUrl?: string;
   externalButtonText?: string;
   currentVersionId: string;
   createdAt: string;
+}
+
+export interface ExamPdfBundle {
+  exam: Exam;
+  folder?: Folder;
+  includeAnswers: boolean;
+  questions: StudentQuestion[];
+  keys: Record<string, QuestionKey>;
+  unitReviews: UnitQuickReview[];
 }
 
 export type AnswerPayload =

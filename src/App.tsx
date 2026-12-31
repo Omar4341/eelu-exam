@@ -14,6 +14,7 @@ const ChapterSummaryPage = lazy(() =>
   import('./pages/ChapterSummaryPage').then((mod) => ({ default: mod.ChapterSummaryPage }))
 );
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((mod) => ({ default: mod.DashboardPage })));
+const ExamPdfPage = lazy(() => import('./pages/ExamPdfPage').then((mod) => ({ default: mod.ExamPdfPage })));
 const ExamSessionPage = lazy(() => import('./pages/ExamSessionPage').then((mod) => ({ default: mod.ExamSessionPage })));
 const LoginPage = lazy(() => import('./pages/LoginPage').then((mod) => ({ default: mod.LoginPage })));
 const ResetPasswordPage = lazy(() =>
@@ -106,6 +107,7 @@ const AppRoutes: React.FC = () => {
         <Route path="/subjects" element={<DashboardPage mode="subjects" />} />
         <Route path="/subjects/:folderId" element={<SubjectDetailPage />} />
         <Route path="/exam/:examId/summary" element={<ChapterSummaryPage />} />
+        <Route path="/exam/:examId/pdf" element={<ExamPdfPage />} />
         <Route path="/exam/:examId" element={<ExamSessionPage />} />
         <Route path="/results/:attemptId" element={<ResultsPage />} />
         <Route

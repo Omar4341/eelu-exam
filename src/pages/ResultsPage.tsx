@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Clock,
   Code2,
+  FileDown,
   FileText,
   Folder as FolderIcon,
   FolderOpen,
@@ -485,6 +486,15 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
               >
                 <MessageSquareWarning className="h-3.5 w-3.5" />
                 مشكلة في الامتحان
+              </Link>
+            )}
+            {(exam.allowPdfDownload || currentUser?.role === 'admin') && (
+              <Link
+                to={`/exam/${exam.id}/pdf?mode=solved`}
+                className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs font-extrabold text-[#0B3C7D] transition hover:bg-[#0080FF] hover:text-white dark:border-sky-500/35 dark:bg-sky-950/40 dark:text-sky-200 dark:hover:bg-sky-600 dark:hover:text-white"
+              >
+                <FileDown className="h-3.5 w-3.5" />
+                تحميل PDF
               </Link>
             )}
             <button

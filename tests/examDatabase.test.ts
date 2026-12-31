@@ -418,3 +418,59 @@ it('auto-sums total_points when equal_weight=false, allows verified admins to ed
   });
   await db.exec('set local role authenticated');
 });
+
+it('enforces admin allow_pdf_download toggle and strips answer keys when include_answers is false', async () => {
+  await append(v1, v2, [
+    {
+      ...choice,
+      options: [{ id: 'a', text: 'Physical independence' }, { id: 'b', text: 'Redundancy' }],
+      key: { correct_answer: 'a', explanation: 'شرح من المحاضرة: ده الصح عشان Physical schema بيتعدل لوحده.' },
+    },
+  ]);
+
+  // Default allow_pdf_download is false -> student MUST be rejected (42501)
+  await asUser(student);
+  await db.exec('savepoint stu_pdf_denied');
+  await expect(rpc('get_exam_pdf_bundle($1, $2)', [exam, false])).rejects.toThrow(/PDF download is not enabled/i);
+  await db.exec('rollback to savepoint stu_pdf_denied');
+  await expect(rpc('get_exam_pdf_bundle($1, $2)', [exam, true])).rejects.toThrow(/PDF download is not enabled/i);
+  await db.exec('rollback to savepoint stu_pdf_denied');
+
+  // Verified admin can ALWAYS preview/export PDF even while allow_pdf_download = false
+  await asUser(admin);
+  const adminBundle = await rpc('get_exam_pdf_bundle($1, $2)', [exam, true]);
+  expect(adminBundle.include_answers).toBe(true);
+  const adminQs = adminBundle.questions as Array<Record<string, unknown>>;
+  expect(adminQs).toHaveLength(1);
+  expect(adminQs[0].correct_answer).toBe('a');
+  expect(String(adminQs[0].explanation)).toContain('Physical schema');
+
+  // Admin enables allow_pdf_download = true
+  await db.query('update public.exams set allow_pdf_download = true where id = $1', [exam]);
+
+  // Student requests UNSOLVED PDF -> gets questions with ZERO answer keys/explanations leaked
+  await asUser(student);
+  const unsolved = await rpc('get_exam_pdf_bundle($1, $2)', [exam, false]);
+  expect(unsolved.include_answers).toBe(false);
+  const unsolvedQs = unsolved.questions as Array<Record<string, unknown>>;
+  expect(unsolvedQs).toHaveLength(1);
+  expect(unsolvedQs[0].correct_answer).toBeUndefined();
+  expect(unsolvedQs[0].explanation).toBeUndefined();
+  expect(unsolvedQs[0].grading_instructions).toBeUndefined();
+
+  // Student requests SOLVED PDF -> gets questions WITH correct_answer & explanation
+  const solved = await rpc('get_exam_pdf_bundle($1, $2)', [exam, true]);
+  expect(solved.include_answers).toBe(true);
+  const solvedQs = solved.questions as Array<Record<string, unknown>>;
+  expect(solvedQs).toHaveLength(1);
+  expect(solvedQs[0].correct_answer).toBe('a');
+  expect(String(solvedQs[0].explanation)).toContain('Physical schema');
+
+  // Guest (anon) is blocked when exam/folder allow_guest = false
+  await db.query("select set_config('fixture.user_id', '', true), set_config('fixture.aal', '', true)");
+  await db.exec('set local role anon');
+  await db.exec('savepoint anon_pdf_denied');
+  await expect(rpc('get_exam_pdf_bundle($1, $2)', [exam, false])).rejects.toThrow(/sign in required/i);
+  await db.exec('rollback to savepoint anon_pdf_denied');
+  await db.exec('set local role authenticated');
+});

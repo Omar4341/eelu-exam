@@ -1,12 +1,13 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { extractServerFileId } from './fileService';
-import { mapStudyGuideRow } from './studyGuideService';
+import { mapStudyGuideRow, normalizeUnitReviews } from './studyGuideService';
 import type {
   AnswerPayload,
   Attempt,
   AttemptAnswer,
   ChapterStudyGuide,
   Exam,
+  ExamPdfBundle,
   ExamVersion,
   Folder,
   FolderResource,
@@ -81,6 +82,7 @@ function mapExam(row: Record<string, unknown>): Exam {
     allowGuest: Boolean(row.allow_guest),
     shuffleQuestions: Boolean(row.shuffle_questions),
     allowInstantCheck: row.allow_instant_check !== false,
+    allowPdfDownload: Boolean(row.allow_pdf_download),
     externalUrl: typeof row.external_url === 'string' ? row.external_url : undefined,
     externalButtonText:
       typeof row.external_button_text === 'string' ? row.external_button_text : undefined,
@@ -595,6 +597,7 @@ export const examService = {
         allow_guest: Boolean(exam.allowGuest),
         shuffle_questions: Boolean(exam.shuffleQuestions),
         allow_instant_check: exam.allowInstantCheck !== false,
+        allow_pdf_download: Boolean(exam.allowPdfDownload),
         external_url: exam.externalUrl ?? null,
         external_button_text: exam.externalButtonText ?? null,
       },
@@ -629,6 +632,7 @@ export const examService = {
     if (patch.allowGuest !== undefined) dbPatch.allow_guest = Boolean(patch.allowGuest);
     if (patch.shuffleQuestions !== undefined) dbPatch.shuffle_questions = Boolean(patch.shuffleQuestions);
     if (patch.allowInstantCheck !== undefined) dbPatch.allow_instant_check = Boolean(patch.allowInstantCheck);
+    if (patch.allowPdfDownload !== undefined) dbPatch.allow_pdf_download = Boolean(patch.allowPdfDownload);
     if ('externalUrl' in patch) dbPatch.external_url = patch.externalUrl ?? null;
     if ('externalButtonText' in patch) dbPatch.external_button_text = patch.externalButtonText ?? null;
 
@@ -914,5 +918,73 @@ export const examService = {
       return { ok: false, error: error.message, conflict: error.code === 'PT409' };
     }
     return { ok: true };
+  },
+
+  async fetchExamPdfBundleRemote(
+    examId: string,
+    includeAnswers: boolean
+  ): Promise<{ ok: boolean; bundle?: ExamPdfBundle; code?: string; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, code: 'LOCAL_MODE', error: 'Supabase is not configured' };
+    }
+    const { data, error } = await supabase.rpc('get_exam_pdf_bundle', {
+      p_exam_id: examId,
+      p_include_answers: includeAnswers,
+    });
+    if (error) {
+      return { ok: false, code: error.code, error: error.message };
+    }
+    const raw = (data && typeof data === 'object' ? (data as Record<string, unknown>) : null);
+    if (!raw || !raw.exam || typeof raw.exam !== 'object') {
+      return { ok: false, error: 'Invalid exam PDF bundle response' };
+    }
+    const exam = mapExam(raw.exam as Record<string, unknown>);
+    const folder =
+      raw.folder && typeof raw.folder === 'object'
+        ? mapFolder(raw.folder as Record<string, unknown>)
+        : undefined;
+    const rawQuestions = Array.isArray(raw.questions)
+      ? (raw.questions as Record<string, unknown>[])
+      : [];
+    const questions: StudentQuestion[] = [];
+    const keys: Record<string, QuestionKey> = {};
+    const resolvedIncludeAnswers = Boolean(raw.include_answers);
+
+    for (const row of rawQuestions) {
+      const q = mapQuestion(row);
+      questions.push(q);
+      if (resolvedIncludeAnswers) {
+        const hasKey =
+          row.correct_answer !== undefined ||
+          row.explanation !== undefined ||
+          row.grading_instructions !== undefined ||
+          row.answer_image !== undefined;
+        if (hasKey) {
+          keys[q.id] = {
+            questionId: q.id,
+            correctAnswer: (row.correct_answer ?? null) as QuestionKey['correctAnswer'],
+            acceptedAnswers: Array.isArray(row.accepted_answers)
+              ? row.accepted_answers.map(String)
+              : undefined,
+            answerImage: typeof row.answer_image === 'string' ? row.answer_image : undefined,
+            explanation: typeof row.explanation === 'string' ? row.explanation : undefined,
+            gradingInstructions:
+              typeof row.grading_instructions === 'string' ? row.grading_instructions : undefined,
+          };
+        }
+      }
+    }
+
+    return {
+      ok: true,
+      bundle: {
+        exam,
+        folder,
+        includeAnswers: resolvedIncludeAnswers,
+        questions,
+        keys,
+        unitReviews: normalizeUnitReviews(raw.unit_reviews),
+      },
+    };
   },
 };

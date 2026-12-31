@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ModalLayer } from '../ModalLayer';
 import {
   AlertTriangle,
@@ -16,6 +17,7 @@ import {
   Copy,
   Download,
   Edit3,
+  FileDown,
   FileText,
   Filter,
   Folder as FolderIcon,
@@ -238,6 +240,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
   const [exMaxAttempts, setExMaxAttempts] = useState<number>(0);
   const [exPublished, setExPublished] = useState<boolean>(true);
   const [exAllowGuest, setExAllowGuest] = useState<boolean>(false);
+  const [exAllowPdfDownload, setExAllowPdfDownload] = useState<boolean>(false);
   const [exExternalUrl, setExExternalUrl] = useState('');
   const [exExternalBtnText, setExExternalBtnText] = useState('');
   const [exShuffle, setExShuffle] = useState(false);
@@ -372,6 +375,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setExMaxAttempts(0);
     setExPublished(true);
     setExAllowGuest(Boolean(defaultFolder?.allowGuest));
+    setExAllowPdfDownload(false);
     setExExternalUrl('');
     setExExternalBtnText('');
     setExShuffle(false);
@@ -394,6 +398,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
     setExMaxAttempts(exam.maxAttempts);
     setExPublished(exam.isPublished);
     setExAllowGuest(Boolean(exam.allowGuest));
+    setExAllowPdfDownload(Boolean(exam.allowPdfDownload));
     setExExternalUrl(exam.externalUrl ?? '');
     setExExternalBtnText(exam.externalButtonText ?? '');
     setExShuffle(Boolean(exam.shuffleQuestions));
@@ -435,6 +440,7 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
       reviewPolicy: 'after_submit' as const,
       isPublished: exPublished,
       allowGuest: exAllowGuest,
+      allowPdfDownload: exAllowPdfDownload,
       shuffleQuestions: exShuffle,
       allowInstantCheck: exInstantCheck,
       externalUrl: exExternalUrl.trim() || undefined,
@@ -1561,6 +1567,32 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                       );
                     })()}
                 </div>
+
+                <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/50">
+                  <div className="flex items-center gap-2.5">
+                    <FileDown
+                      className={`h-4 w-4 shrink-0 ${
+                        exAllowPdfDownload
+                          ? 'text-indigo-600 dark:text-indigo-400'
+                          : 'text-slate-400'
+                      }`}
+                    />
+                    <div>
+                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                        السماح بتحميل الامتحان بصيغة PDF
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        يتيح للطالب تحميل الامتحان PDF (بدون إجابات أو بالإجابات النموذجية والشرح)
+                      </div>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={exAllowPdfDownload}
+                    onChange={(e) => setExAllowPdfDownload(e.target.checked)}
+                    className="h-5 w-5 accent-indigo-600"
+                  />
+                </label>
 
                 {/* Collapsible Advanced Settings */}
                 <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700">
@@ -4434,6 +4466,25 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                         </>
                       )}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateExam(exam.id, { allowPdfDownload: !exam.allowPdfDownload })
+                      }
+                      title={
+                        exam.allowPdfDownload
+                          ? 'تحميل PDF متاح للطلاب (اضغط لإيقافه)'
+                          : 'تحميل PDF مغلق عن الطلاب (اضغط لتفعيله)'
+                      }
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold transition ${
+                        exam.allowPdfDownload
+                          ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300'
+                          : 'bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
+                      <FileDown className="h-3 w-3" />
+                      {exam.allowPdfDownload ? 'PDF متاح' : 'PDF مغلق'}
+                    </button>
                   </div>
 
                   {/* 3-Dots Context Menu */}
@@ -4477,6 +4528,14 @@ export const AdminTestsTab: React.FC<AdminTestsTabProps> = ({
                           <Download className="h-3.5 w-3.5 text-purple-600" />
                           تصدير الأسئلة (JSON)
                         </button>
+                        <Link
+                          to={`/exam/${exam.id}/pdf`}
+                          onClick={() => setOpenMenuExamId(null)}
+                          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-right text-xs font-bold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <FileDown className="h-3.5 w-3.5 text-indigo-600" />
+                          معاينة / تحميل PDF
+                        </Link>
                         <button
                           type="button"
                           onClick={() => {
