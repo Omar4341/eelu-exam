@@ -14,6 +14,7 @@ import {
   ListVideo,
   Maximize2,
   Minimize2,
+  Music2,
   Pause,
   Play,
   RotateCcw,
@@ -29,8 +30,9 @@ import {
   formatStudyMinutesAr,
   getLocalDateKey,
   playGentleStudyChime,
-  startAmbientFocusRain,
+  startAmbientFocusSound,
   type AmbientFocusController,
+  type AmbientSoundMode,
   type StudyTrackerState,
 } from '../lib/studyTracker';
 import type { Exam, FolderResource } from '../types/domain';
@@ -84,10 +86,11 @@ export const VideoStudyStudioModal: React.FC<VideoStudyStudioModalProps> = ({
   const [pomoPhase, setPomoPhase] = useState<'focus' | 'break'>('focus');
   const [pomoRemaining, setPomoRemaining] = useState(25 * 60);
   const [pomoNotice, setPomoNotice] = useState<string | null>(null);
-  const [rainOn, setRainOn] = useState(false);
+  const [ambientMode, setAmbientMode] = useState<AmbientSoundMode>('off');
+  const [ambientVolume, setAmbientVolume] = useState(0.55);
   const [copiedNote, setCopiedNote] = useState(false);
 
-  const rainRef = useRef<AmbientFocusController | null>(null);
+  const ambientRef = useRef<AmbientFocusController | null>(null);
   const tickCallbackRef = useRef(onTickSecond);
   tickCallbackRef.current = onTickSecond;
 
@@ -100,23 +103,30 @@ export const VideoStudyStudioModal: React.FC<VideoStudyStudioModalProps> = ({
   // Stop ambient audio cleanly on unmount
   useEffect(() => {
     return () => {
-      rainRef.current?.stop();
-      rainRef.current = null;
+      ambientRef.current?.stop();
+      ambientRef.current = null;
     };
   }, []);
 
-  const toggleRain = () => {
-    if (rainOn) {
-      rainRef.current?.stop();
-      rainRef.current = null;
-      setRainOn(false);
-    } else {
-      const ctrl = startAmbientFocusRain();
-      if (ctrl) {
-        rainRef.current = ctrl;
-        setRainOn(true);
-      }
+  const selectAmbientMode = (nextMode: AmbientSoundMode) => {
+    ambientRef.current?.stop();
+    ambientRef.current = null;
+    if (nextMode === 'off') {
+      setAmbientMode('off');
+      return;
     }
+    const ctrl = startAmbientFocusSound(nextMode, ambientVolume);
+    if (ctrl) {
+      ambientRef.current = ctrl;
+      setAmbientMode(nextMode);
+    } else {
+      setAmbientMode('off');
+    }
+  };
+
+  const handleAmbientVolume = (val: number) => {
+    setAmbientVolume(val);
+    ambientRef.current?.setVolume(val);
   };
 
   const switchTimerMode = (mode: TimerMode) => {
@@ -583,28 +593,67 @@ export const VideoStudyStudioModal: React.FC<VideoStudyStudioModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Optional Soft Ambient Focus Sound */}
-                  <button
-                    type="button"
-                    onClick={toggleRain}
-                    className={`flex w-full cursor-pointer items-center justify-between rounded-2xl border px-3.5 py-2.5 text-xs font-extrabold transition ${
-                      rainOn
-                        ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
-                        : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      {rainOn ? (
-                        <CloudRain className="h-4 w-4 text-sky-300" />
-                      ) : (
-                        <VolumeX className="h-4 w-4 text-slate-400" />
+                  {/* Optional Soft Ambient Focus Soundscapes (Real Raindrops + Lo-Fi Chords) */}
+                  <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900/70 p-3">
+                    <div className="flex items-center justify-between text-[11px] font-extrabold text-slate-300">
+                      <span>أصوات التركيز في الخلفية</span>
+                      {ambientMode !== 'off' && (
+                        <span className="font-mono text-[10px] text-sky-300">
+                          {Math.round(ambientVolume * 100)}%
+                        </span>
                       )}
-                      <span>صوت تركيز هادي (مطر خفيف)</span>
-                    </span>
-                    <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px]">
-                      {rainOn ? 'شغّال' : 'مغلق'}
-                    </span>
-                  </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => selectAmbientMode('off')}
+                        className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+                          ambientMode === 'off'
+                            ? 'bg-slate-700 text-white'
+                            : 'bg-slate-950/60 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <VolumeX className="h-3.5 w-3.5" />
+                        <span>مغلق</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectAmbientMode('rain')}
+                        className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+                          ambientMode === 'rain'
+                            ? 'bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50'
+                            : 'bg-slate-950/60 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <CloudRain className="h-3.5 w-3.5" />
+                        <span>مطر</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectAmbientMode('lofi')}
+                        className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+                          ambientMode === 'lofi'
+                            ? 'bg-indigo-500/30 text-indigo-200 ring-1 ring-indigo-400/50'
+                            : 'bg-slate-950/60 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <Music2 className="h-3.5 w-3.5" />
+                        <span>هادي Lo-Fi</span>
+                      </button>
+                    </div>
+                    {ambientMode !== 'off' && (
+                      <input
+                        type="range"
+                        aria-label="مستوى صوت التركيز"
+                        min={0.1}
+                        max={1}
+                        step={0.05}
+                        value={ambientVolume}
+                        onChange={(e) => handleAmbientVolume(Number(e.target.value))}
+                        className="h-1.5 w-full cursor-pointer accent-[#0080FF]"
+                      />
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -682,11 +731,26 @@ export const VideoStudyStudioModal: React.FC<VideoStudyStudioModalProps> = ({
                           {done ? <Check className="h-3.5 w-3.5" /> : idx + 1}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="line-clamp-2 text-xs font-extrabold leading-snug text-white">
+                          <div
+                            dir={
+                              /[A-Za-z]/.test(vid.title) && !/[\u0600-\u06FF]/.test(vid.title)
+                                ? 'ltr'
+                                : 'rtl'
+                            }
+                            className={`line-clamp-2 text-xs font-extrabold leading-snug text-white ${
+                              /[A-Za-z]/.test(vid.title) && !/[\u0600-\u06FF]/.test(vid.title)
+                                ? 'text-left'
+                                : 'text-right'
+                            }`}
+                          >
                             {vid.title}
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] font-bold text-slate-400">
-                            {vid.durationOrSize && <span>{vid.durationOrSize}</span>}
+                            {vid.durationOrSize && (
+                              <span dir="ltr" className="font-mono">
+                                {vid.durationOrSize}
+                              </span>
+                            )}
                             {watchedSecs >= 60 && (
                               <span className="text-sky-300">
                                 ⏱️ {formatStudyMinutesAr(watchedSecs)}
