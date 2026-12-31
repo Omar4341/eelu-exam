@@ -439,7 +439,7 @@ export const ChapterSummaryPage: React.FC = () => {
         </div>
 
         {/* Sleek Compact Gradient Hero Card */}
-        <div className="relative overflow-hidden rounded-3xl border border-blue-300/40 bg-gradient-to-bl from-[#071D3E] via-[#0B3C7D] to-[#0073E6] p-4 text-white shadow-lg sm:p-6 dark:border-sky-500/30">
+        <div className="etqan-hero-dark relative overflow-hidden rounded-3xl border border-blue-300/40 bg-gradient-to-bl from-[#071D3E] via-[#0B3C7D] to-[#0073E6] p-4 text-white shadow-lg sm:p-6 dark:border-sky-500/30">
           <div className="pointer-events-none absolute -top-16 -left-16 h-48 w-48 rounded-full bg-sky-300/20 blur-3xl" />
           <div className="pointer-events-none absolute -right-12 -bottom-16 h-44 w-44 rounded-full bg-indigo-400/20 blur-3xl" />
 

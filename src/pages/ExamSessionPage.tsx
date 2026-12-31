@@ -658,7 +658,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
         {/* Main Centered Question Card OR Per-Chapter Quick Review Gate */}
         {activeUnitReviewGate ? (
           <div className="app-card overflow-hidden rounded-3xl">
-            <div className="bg-gradient-to-l from-[#0B2A4D] via-[#0A4A94] to-[#0080FF] px-4 py-5 text-white sm:px-8 sm:py-6">
+            <div className="etqan-hero-dark bg-gradient-to-l from-[#0B2A4D] via-[#0A4A94] to-[#0080FF] px-4 py-5 text-white sm:px-8 sm:py-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold text-sky-100 backdrop-blur-sm">
                   <BookOpen className="h-3.5 w-3.5" />
