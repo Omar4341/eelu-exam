@@ -14,7 +14,6 @@ import {
   ListVideo,
   Maximize2,
   Minimize2,
-  Music2,
   Pause,
   Play,
   RotateCcw,
@@ -115,10 +114,10 @@ export const VideoStudyStudioModal: React.FC<VideoStudyStudioModalProps> = ({
       setAmbientMode('off');
       return;
     }
-    const ctrl = startAmbientFocusSound(nextMode, ambientVolume);
+    const ctrl = startAmbientFocusSound(ambientVolume);
     if (ctrl) {
       ambientRef.current = ctrl;
-      setAmbientMode(nextMode);
+      setAmbientMode('rain');
     } else {
       setAmbientMode('off');
     }
@@ -593,58 +592,35 @@ export const VideoStudyStudioModal: React.FC<VideoStudyStudioModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Optional Soft Ambient Focus Soundscapes (Real Raindrops + Lo-Fi Chords) */}
+                  {/* Optional Natural Rain Focus Sound (Zero Music) */}
                   <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900/70 p-3">
-                    <div className="flex items-center justify-between text-[11px] font-extrabold text-slate-300">
-                      <span>أصوات التركيز في الخلفية</span>
-                      {ambientMode !== 'off' && (
-                        <span className="font-mono text-[10px] text-sky-300">
-                          {Math.round(ambientVolume * 100)}%
-                        </span>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => selectAmbientMode('off')}
-                        className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-extrabold transition ${
-                          ambientMode === 'off'
-                            ? 'bg-slate-700 text-white'
-                            : 'bg-slate-950/60 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        <VolumeX className="h-3.5 w-3.5" />
-                        <span>مغلق</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => selectAmbientMode('rain')}
-                        className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+                        onClick={() => selectAmbientMode(ambientMode === 'rain' ? 'off' : 'rain')}
+                        className={`flex flex-1 cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-xs font-extrabold transition ${
                           ambientMode === 'rain'
-                            ? 'bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50'
-                            : 'bg-slate-950/60 text-slate-400 hover:text-slate-200'
+                            ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/50'
+                            : 'bg-slate-950/60 text-slate-300 hover:bg-slate-800'
                         }`}
                       >
-                        <CloudRain className="h-3.5 w-3.5" />
-                        <span>مطر</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => selectAmbientMode('lofi')}
-                        className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-extrabold transition ${
-                          ambientMode === 'lofi'
-                            ? 'bg-indigo-500/30 text-indigo-200 ring-1 ring-indigo-400/50'
-                            : 'bg-slate-950/60 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        <Music2 className="h-3.5 w-3.5" />
-                        <span>هادي Lo-Fi</span>
+                        <span className="inline-flex items-center gap-2">
+                          {ambientMode === 'rain' ? (
+                            <CloudRain className="h-4 w-4 text-sky-300" />
+                          ) : (
+                            <VolumeX className="h-4 w-4 text-slate-400" />
+                          )}
+                          <span>صوت مطر طبيعي للتركيز</span>
+                        </span>
+                        <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px]">
+                          {ambientMode === 'rain' ? `${Math.round(ambientVolume * 100)}%` : 'مغلق'}
+                        </span>
                       </button>
                     </div>
-                    {ambientMode !== 'off' && (
+                    {ambientMode === 'rain' && (
                       <input
                         type="range"
-                        aria-label="مستوى صوت التركيز"
+                        aria-label="مستوى صوت المطر"
                         min={0.1}
                         max={1}
                         step={0.05}
