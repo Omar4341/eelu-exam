@@ -152,6 +152,21 @@ export function getTextDirection(text: string): 'rtl' | 'ltr' {
   if (ARABIC_CHAR_RE.test(text)) return 'rtl';
   return /[A-Za-z]/.test(text) ? 'ltr' : 'rtl';
 }
+
+const ORIGIN_BADGE_RE = /^\[(سؤال مقالي[^\]\n]+)\]\s*\r?\n+([\s\S]+)$/;
+
+/**
+ * Separates an optional Arabic origin banner line like
+ * `[سؤال مقالي في الميدتيرم الفعلي — مُحوَّل لاختياري للتدريب السريع]\n...`
+ * from the English/Arabic question body so the badge renders RTL as a clean pill
+ * while the question body preserves its own natural LTR/RTL direction.
+ */
+export function splitPromptOriginBadge(prompt: string): { badge: string | null; body: string } {
+  if (!prompt) return { badge: null, body: '' };
+  const match = ORIGIN_BADGE_RE.exec(prompt.trimStart());
+  if (!match) return { badge: null, body: prompt };
+  return { badge: match[1].trim(), body: match[2].trimStart() };
+}
 // Matches contiguous English/Latin technical phrases (e.g. "TCP", "in-order delivery", "best-effort IP",
 // "HTTP/2", "C++", "Layer 3") while keeping trailing punctuation (.,:;!?) OUTSIDE <bdi>
 // so Arabic RTL sentence flow and punctuation never flip or scramble.

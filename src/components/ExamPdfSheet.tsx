@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { MathBlock, RichMathText, getTextDirection } from './MathBlock';
+import { MathBlock, RichMathText, getTextDirection, splitPromptOriginBadge } from './MathBlock';
 import { ProtectedImage } from './ProtectedImage';
 import { tokenizeSql } from '../lib/sqlAssistant';
 import type {
@@ -439,10 +439,13 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
               <div className="space-y-3.5">
                 {chapter.items.map(({ question: q, globalNumber }) => {
                   const key = includeAnswers ? keys[q.id] : undefined;
-                  const promptDir = getTextDirection(q.prompt);
+                  const { badge: originBadge, body: promptBody } = splitPromptOriginBadge(q.prompt);
+                  const promptDir = getTextDirection(promptBody);
                   const opts = q.options ?? [];
                   const useTwoColOpts =
-                    opts.length >= 2 && opts.length <= 6 && opts.every((o) => o.text.length <= 90);
+                    opts.length >= 2 &&
+                    opts.length <= 6 &&
+                    opts.every((o) => o.text.length <= 90 && !o.text.includes('\n'));
 
                   return (
                     <article
@@ -472,13 +475,21 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
 
                       {/* Soft Tinted Prompt Box (Exact In-Platform Feel) */}
                       <div className="rounded-xl bg-[#f8fbff] px-3.5 py-3">
+                        {originBadge && (
+                          <div
+                            dir="rtl"
+                            className="mb-2 inline-block rounded-full border border-[#fde68a] bg-[#fffbeb] px-2.5 py-0.5 text-[8pt] font-extrabold text-[#92400e]"
+                          >
+                            ★ {originBadge}
+                          </div>
+                        )}
                         <div
                           dir={promptDir}
                           className={`whitespace-pre-line font-heading text-[10.5pt] font-extrabold leading-relaxed text-[#0B1F3A] ${
                             promptDir === 'ltr' ? 'text-left' : 'text-right'
                           }`}
                         >
-                          <RichMathText text={q.prompt} />
+                          <RichMathText text={promptBody} />
                         </div>
 
                         {q.imageUrl && (
@@ -544,7 +555,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
                                       : 'border-[#dce8f5] bg-white text-[#1e293b]'
                                   }`}
                                 >
-                                  <div className="flex flex-1 items-center gap-2">
+                                  <div className="flex min-w-0 flex-1 items-start gap-2">
                                     <span
                                       className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg font-mono text-[8.5pt] font-black ${
                                         isCorrect
@@ -556,7 +567,7 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
                                     </span>
                                     <span
                                       dir={optDir}
-                                      className={`flex-1 leading-snug ${
+                                      className={`min-w-0 flex-1 whitespace-pre-line leading-snug ${
                                         optDir === 'ltr' ? 'text-left' : 'text-right'
                                       }`}
                                     >

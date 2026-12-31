@@ -31,7 +31,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AcademicBackdrop } from '../components/AcademicBackdrop';
-import { getTextDirection, MathBlock, RichMathText } from '../components/MathBlock';
+import { getTextDirection, MathBlock, RichMathText, splitPromptOriginBadge } from '../components/MathBlock';
 import { ProtectedImage } from '../components/ProtectedImage';
 import { SqlCodeEditor } from '../components/SqlCodeEditor';
 import { useApp } from '../context/AppContext';
@@ -116,6 +116,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
   const [manualReviewUnit, setManualReviewUnit] = useState<string | null>(null);
   const [hiddenCodingSolutions, setHiddenCodingSolutions] = useState<Record<string, boolean>>({});
   const [copiedCodingId, setCopiedCodingId] = useState<string | null>(null);
+  const [essayDirectionByQ, setEssayDirectionByQ] = useState<Record<string, 'rtl' | 'ltr'>>({});
 
   // Translation & on-demand AI explanation state
   const [translatedPrompts, setTranslatedPrompts] = useState<Record<string, string>>({});
@@ -390,7 +391,14 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
     if (currentQuestion.questionType === 'single_choice') {
       const idx = currentQuestion.options?.findIndex((o) => o.id === feedback.correctAnswer) ?? -1;
       const opt = currentQuestion.options?.[idx];
-      return idx >= 0 ? `${OPTION_LETTERS[idx]} — ${opt?.text}` : String(feedback.correctAnswer);
+      if (idx >= 0) {
+        const txt = opt?.text ?? '';
+        if (txt.includes('```') || txt.includes('\n')) {
+          return `الاختيار ${OPTION_LETTERS[idx]} (مظلّل بالأخضر أعلاه)`;
+        }
+        return `${OPTION_LETTERS[idx]} — ${txt}`;
+      }
+      return String(feedback.correctAnswer);
     }
     if (currentQuestion.questionType === 'multiple_choice' && Array.isArray(feedback.correctAnswer)) {
       return feedback.correctAnswer
@@ -847,17 +855,30 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
           </div>
 
           {/* Compact Soft Tinted Inner Prompt Box + "ترجمة السؤال" Button */}
+          {(() => {
+            const { badge: originBadge, body: promptBody } = splitPromptOriginBadge(currentQuestion.prompt);
+            const displayPrompt = translatedPrompts[currentQuestion.id] ?? promptBody;
+            return (
           <div className="mt-3.5 rounded-2xl bg-slate-50/90 px-4 py-3.5 sm:px-5 sm:py-4 dark:bg-slate-800/50">
+            {originBadge && (
+              <div
+                dir="rtl"
+                className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-amber-300/80 bg-amber-50 px-3 py-1 text-[11px] font-extrabold text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200"
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-300" />
+                <span>{originBadge}</span>
+              </div>
+            )}
             <h2
-              dir={getTextDirection(translatedPrompts[currentQuestion.id] ?? currentQuestion.prompt)}
-              className="font-heading text-base font-extrabold leading-relaxed text-slate-900 sm:text-[17px] dark:text-white"
+              dir={getTextDirection(displayPrompt)}
+              className="whitespace-pre-line font-heading text-base font-extrabold leading-relaxed text-slate-900 sm:text-[17px] dark:text-white"
             >
-              <RichMathText text={translatedPrompts[currentQuestion.id] ?? currentQuestion.prompt} />
+              <RichMathText text={displayPrompt} />
             </h2>
 
             <button
               type="button"
-              onClick={() => handleTranslatePrompt(currentQuestion.id, currentQuestion.prompt)}
+              onClick={() => handleTranslatePrompt(currentQuestion.id, promptBody)}
               className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
             >
               <Languages className="h-3.5 w-3.5" />
@@ -894,12 +915,17 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
               </pre>
             )}
           </div>
+            );
+          })()}
 
           {/* Answer Input Area (Smart 2-Column MCQ Grid on Desktop when options are compact + Permanent Lock on Check) */}
           <fieldset disabled={busy || checking} className="mt-3.5 min-w-0">
             {currentQuestion.questionType === 'single_choice' && (() => {
               const opts = currentQuestion.options ?? [];
-              const useTwoCols = opts.length >= 2 && opts.length <= 6 && opts.every((o) => o.text.length <= 105);
+              const useTwoCols =
+                opts.length >= 2 &&
+                opts.length <= 6 &&
+                opts.every((o) => o.text.length <= 105 && !o.text.includes('\n'));
               return (
               <div className={useTwoCols ? 'grid grid-cols-1 gap-2.5 md:grid-cols-2' : 'space-y-2.5'}>
                 {opts.map((opt, idx) => {
@@ -946,7 +972,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                         </span>
                         <span
                           dir={getTextDirection(opt.text)}
-                          className="flex-1 text-start leading-snug"
+                          className="min-w-0 flex-1 whitespace-pre-line text-start leading-snug"
                         >
                           <RichMathText text={opt.text} />
                         </span>
@@ -962,7 +988,10 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
 
             {currentQuestion.questionType === 'multiple_choice' && (() => {
               const opts = currentQuestion.options ?? [];
-              const useTwoCols = opts.length >= 2 && opts.length <= 6 && opts.every((o) => o.text.length <= 105);
+              const useTwoCols =
+                opts.length >= 2 &&
+                opts.length <= 6 &&
+                opts.every((o) => o.text.length <= 105 && !o.text.includes('\n'));
               return (
               <div className="space-y-2.5">
                 <div className={useTwoCols ? 'grid grid-cols-1 gap-2.5 md:grid-cols-2' : 'space-y-2.5'}>
@@ -1009,7 +1038,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                         </span>
                         <span
                           dir={getTextDirection(opt.text)}
-                          className="flex-1 text-start leading-snug"
+                          className="min-w-0 flex-1 whitespace-pre-line text-start leading-snug"
                         >
                           <RichMathText text={opt.text} />
                         </span>
@@ -1415,6 +1444,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
               const canInstantAiGrade =
                 !isGuest && instantCheck && Boolean(currentQuestion.aiGradingEnabled) && !isLocked;
               const hasEssayContent = Boolean(essayText.trim() || essayAttachment);
+              const essayDir: 'rtl' | 'ltr' = essayDirectionByQ[currentQuestion.id] ?? 'rtl';
 
               return (
                 <div className="space-y-3">
@@ -1426,8 +1456,8 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                           {isGuest
                             ? 'سؤال مقالي يدعم التصحيح بالـ AI (سجّل دخولك لتفعيل التصحيح الفوري)'
                             : instantCheck
-                              ? 'سؤال مقالي بتصحيح فوري بالـ AI أثناء الحل'
-                              : 'سؤال مقالي يُصحَّح تلقائياً بالـ AI فور التسليم'}
+                              ? 'سؤال مقالي بتصحيح فوري بالـ AI — تقدر تجاوب بالعربي أو بالإنجليزي عادي!'
+                              : 'سؤال مقالي يُصحَّح تلقائياً بالـ AI فور التسليم — تقدر تجاوب بالعربي أو بالإنجليزي'}
                         </span>
                       </span>
                       <span className="rounded-full bg-white/80 px-2.5 py-0.5 font-mono text-[11px] font-black text-indigo-700 dark:bg-slate-900/70 dark:text-indigo-300">
@@ -1436,9 +1466,44 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                     </div>
                   )}
 
+                  {/* Explicit RTL/LTR Direction Switcher so Arabic + English NEVER scramble */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    <span>
+                      تقدر تكتب إجابتك بالعربي أو الإنجليزي (أو الاتنين مع بعض) — اتجاه الكتابة الافتراضي من اليمين لليسار.
+                    </span>
+                    <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEssayDirectionByQ((prev) => ({ ...prev, [currentQuestion.id]: 'rtl' }))
+                        }
+                        className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                          essayDir === 'rtl'
+                            ? 'bg-[#0080FF] text-white'
+                            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        عربي (يمين ← يسار)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEssayDirectionByQ((prev) => ({ ...prev, [currentQuestion.id]: 'ltr' }))
+                        }
+                        className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                          essayDir === 'ltr'
+                            ? 'bg-[#0080FF] text-white'
+                            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        كود / EN (يسار → يمين)
+                      </button>
+                    </div>
+                  </div>
+
                   <textarea
                     rows={6}
-                    dir="auto"
+                    dir={essayDir}
                     value={essayText}
                     onChange={(e) =>
                       updateAnswer(currentQuestion.id, {
@@ -1453,12 +1518,15 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                       isGuest
                         ? 'إجابة تدريبية فقط، لا تُرسل للتصحيح.'
                         : canInstantAiGrade
-                          ? 'اكتب إجابتك هنا (نص، Relational Algebra، أو SQL) ثم اضغط «صحّح إجابتي بالـ AI الآن» للحصول على الدرجة والشرح فوراً.'
+                          ? 'ممكن تجاوب بالعربي أو الإنجليزي (أو كود SQL) — اكتب إجابتك هنا ثم اضغط «صحّح إجابتي بالـ AI الآن».'
                           : currentQuestion.aiGradingEnabled
-                            ? 'اكتب إجابتك المقالية هنا وسيتم تصحيحها تلقائياً بالذكاء الاصطناعي.'
-                            : 'اكتب إجابتك المقالية هنا ليصححها المدرّس بعد التسليم.'
+                            ? 'ممكن تجاوب بالعربي أو الإنجليزي — اكتب إجابتك المقالية هنا وسيتم تصحيحها تلقائياً بالـ AI.'
+                            : 'ممكن تجاوب بالعربي أو الإنجليزي — اكتب إجابتك المقالية هنا ليصححها المدرّس بعد التسليم.'
                     }
-                    className="w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-sm leading-relaxed focus:border-[#0080FF] focus:outline-none disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60"
+                    className={`w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-sm leading-relaxed focus:border-[#0080FF] focus:outline-none disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60 ${
+                      essayDir === 'ltr' ? 'text-left font-mono text-[13px]' : 'text-right'
+                    }`}
+                    style={{ unicodeBidi: 'embed' }}
                   />
 
                   {!isGuest && !isLocked && (
@@ -1847,8 +1915,10 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 {/* Correct Answer Pill (when wrong on objective questions) */}
                 {!isEssayAi && !feedback.isCorrect && correctAnswerDisplay && (
                   <div className="flex items-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-extrabold text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
-                    <CheckCircle2 className="h-5 w-5 text-[#0080FF]" />
-                    <span>الإجابة الصحيحة: {correctAnswerDisplay}</span>
+                    <CheckCircle2 className="h-5 w-5 shrink-0 text-[#0080FF]" />
+                    <span className="min-w-0 flex-1">
+                      الإجابة الصحيحة: <RichMathText text={correctAnswerDisplay} />
+                    </span>
                   </div>
                 )}
               </div>

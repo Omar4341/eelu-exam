@@ -26,7 +26,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { FolderCoverImage } from '../components/FolderCoverImage';
-import { getTextDirection, MathBlock, RichMathText } from '../components/MathBlock';
+import { getTextDirection, MathBlock, RichMathText, splitPromptOriginBadge } from '../components/MathBlock';
 import { ProtectedImage } from '../components/ProtectedImage';
 import { useApp } from '../context/AppContext';
 import { translateText } from '../lib/translate';
@@ -775,12 +775,28 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                     </span>
 
                     <div className="min-w-0">
-                      <div
-                        dir={getTextDirection(q.prompt)}
-                        className="font-heading text-base font-extrabold text-slate-900 dark:text-white"
-                      >
-                        {idx + 1}. <RichMathText text={q.prompt} />
-                      </div>
+                      {(() => {
+                        const { badge: originBadge, body: promptBody } = splitPromptOriginBadge(q.prompt);
+                        return (
+                          <>
+                            {originBadge && (
+                              <span
+                                dir="rtl"
+                                className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200"
+                              >
+                                <Sparkles className="h-3 w-3 shrink-0 text-amber-600 dark:text-amber-300" />
+                                <span>{originBadge}</span>
+                              </span>
+                            )}
+                            <div
+                              dir={getTextDirection(promptBody)}
+                              className="whitespace-pre-line font-heading text-base font-extrabold text-slate-900 dark:text-white"
+                            >
+                              {idx + 1}. <RichMathText text={promptBody} />
+                            </div>
+                          </>
+                        );
+                      })()}
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-bold">
                         {isCoding ? (
                           <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
@@ -856,10 +872,15 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                       </pre>
                     )}
 
-                    {/* Single / Multiple Choice 2x2 Option Grid */}
+                    {/* Single / Multiple Choice Option Grid (1-col for long or multi-line SQL options) */}
                     {(q.questionType === 'single_choice' || q.questionType === 'multiple_choice') &&
-                      q.options && (
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      q.options && (() => {
+                        const useTwoCols =
+                          q.options.length >= 2 &&
+                          q.options.length <= 6 &&
+                          q.options.every((o) => o.text.length <= 105 && !o.text.includes('\n'));
+                        return (
+                        <div className={useTwoCols ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : 'space-y-3'}>
                           {q.options.map((opt, optIdx) => {
                             const letter = OPTION_LETTERS[optIdx] ?? String(optIdx + 1);
                             const studentPicked =
@@ -889,15 +910,20 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                             return (
                               <div
                                 key={opt.id}
-                                className={`flex items-center justify-between gap-3 rounded-2xl border-2 px-4 py-3.5 text-sm font-bold ${cardCls}`}
+                                className={`flex items-start justify-between gap-3 rounded-2xl border-2 px-4 py-3.5 text-sm font-bold ${cardCls}`}
                               >
-                                <div className="flex items-center gap-3">
+                                <div className="flex min-w-0 flex-1 items-start gap-3">
                                   <span
                                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-black ${badgeStyle}`}
                                   >
                                     {letter}
                                   </span>
-                                  <RichMathText text={opt.text} />
+                                  <span
+                                    dir={getTextDirection(opt.text)}
+                                    className="min-w-0 flex-1 whitespace-pre-line text-start leading-snug"
+                                  >
+                                    <RichMathText text={opt.text} />
+                                  </span>
                                 </div>
                                 {isRightOption && (
                                   <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
@@ -909,7 +935,8 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                             );
                           })}
                         </div>
-                      )}
+                        );
+                      })()}
 
                     {/* True / False Side-by-Side Cards */}
                     {q.questionType === 'true_false' && (

@@ -811,13 +811,15 @@ export const examService = {
     if (!isSupabaseConfigured || !supabase) {
       return { ok: false, error: 'التصحيح التلقائي بالذكاء الاصطناعي يتطلب الاتصال بالخادم.' };
     }
-    try {
-      const { data: sess } = await supabase.auth.getSession();
-      const token = sess.session?.access_token;
-      if (!token) return { ok: false, error: 'يرجى تسجيل الدخول أولاً.' };
+    const { data: sess } = await supabase.auth.getSession();
+    const token = sess.session?.access_token;
+    if (!token) return { ok: false, error: 'يرجى تسجيل الدخول أولاً.' };
 
+    // Up to 2 attempts: safely handles transient mobile/edge connection drops
+    // because the server RPC `apply_instant_ai_essay_grade` is strictly idempotent.
+    for (let attemptIdx = 0; attemptIdx < 2; attemptIdx += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 45_000);
+      const timer = setTimeout(() => controller.abort(), 30_000);
       try {
         const res = await fetch(
           `/api/attempts/${encodeURIComponent(attemptId)}/grade-essay-instant`,
@@ -842,28 +844,38 @@ export const examService = {
           feedback?: InstantCheckFeedback;
           error?: string;
         };
-        if (!res.ok || data.ok !== true || !data.feedback) {
+        if (res.ok && data.ok === true && data.feedback) {
           return {
-            ok: false,
-            error: data.error ?? 'تعذر تصحيح السؤال بالذكاء الاصطناعي حالياً. حاول مرة أخرى.',
+            ok: true,
+            locked: data.locked !== false,
+            alreadyLocked: Boolean(data.alreadyLocked),
+            rawScore: data.rawScore,
+            maxPoints: data.maxPoints,
+            weightedScore: data.weightedScore,
+            graderFeedback: data.graderFeedback,
+            feedback: data.feedback,
           };
         }
+        // Only retry on transient 502/503/504 gateway errors; return deterministic 4xx immediately
+        if (attemptIdx === 0 && [502, 503, 504].includes(res.status)) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
         return {
-          ok: true,
-          locked: data.locked !== false,
-          alreadyLocked: Boolean(data.alreadyLocked),
-          rawScore: data.rawScore,
-          maxPoints: data.maxPoints,
-          weightedScore: data.weightedScore,
-          graderFeedback: data.graderFeedback,
-          feedback: data.feedback,
+          ok: false,
+          error: data.error ?? 'تعذر تصحيح السؤال بالذكاء الاصطناعي حالياً. حاول مرة أخرى.',
         };
+      } catch {
+        if (attemptIdx === 0) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+        return { ok: false, error: 'تعذر الاتصال بخدمة التصحيح الذكي. تأكد من الإنترنت وحاول مجدداً.' };
       } finally {
         clearTimeout(timer);
       }
-    } catch {
-      return { ok: false, error: 'تعذر الاتصال بخدمة التصحيح الذكي. تأكد من الإنترنت وحاول مجدداً.' };
     }
+    return { ok: false, error: 'تعذر الاتصال بخدمة التصحيح الذكي. تأكد من الإنترنت وحاول مجدداً.' };
   },
 
   async gradeAiEssaysRemote(attemptId: string): Promise<{

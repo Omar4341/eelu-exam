@@ -836,7 +836,7 @@ STRICT GRADING RULES (FOLLOW CAREFULLY):
 1. CASE INSENSITIVITY: Completely ignore uppercase vs lowercase differences (e.g. "LION", "lion", "Lion", "SELECT", "select", "VARCHAR", "varchar" are 100% identical and receive FULL credit).
 2. LENIENT SPELLING & MINOR TYPOS: Do NOT be overly strict on spelling or minor typos! If the student clearly means the correct word/term/concept with a minor spelling mistake (for example writing "LIONE" instead of "LION", or minor Arabic hamza/taa-marbuta/spelling slips), STILL COUNT IT AS CORRECT (award FULL rawPoints), and mention the spelling/pronunciation correction kindly in Arabic inside "feedback" (e.g., "إجابتك صحيحة وتم احتساب الدرجة كاملة! ملاحظة بسيطة في الكتابة/النطق: الصحيح «LION» بدل «LIONE».").
 3. SEMANTIC, CODE, SQL, RELATIONAL ALGEBRA & MATH EQUIVALENCE:
-   - Text/Conceptual answers: Judge based on understanding and correctness of meaning (Arabic or English), not exact literal wording. Award fair partial credit for multi-point answers.
+   - Text/Conceptual answers: Judge based on understanding and correctness of meaning (Arabic, Egyptian Arabic, English, or mixed Arabic+English), not exact literal wording. Award fair partial credit for multi-point answers.
    - SQL & DDL answers: Judge logical equivalence! Treat \`NUMERIC(p,d)\` and \`DECIMAL(p,d)\` as equivalent, \`INT\` and \`INTEGER\` as equivalent, \`ISNULL(a, b)\` and \`COALESCE(a, b)\` as equivalent, \`INNER JOIN\` / \`JOIN\` / comma-join \`WHERE\` as equivalent, \`EXCEPT\` and \`MINUS\` as equivalent, inline \`PRIMARY KEY\` vs table-level \`PRIMARY KEY (...)\` as equivalent, optional \`AS\` aliases, optional trailing semicolons, whitespace/newlines, and reasonable \`VARCHAR\` sizes (when not explicitly fixed by the prompt) as 100% valid for FULL credit. Note small syntax tips kindly using backticks (\`...\`).
    - Relational Algebra answers: Accept BOTH Unicode symbols (\`Π\`, \`π\`, \`σ\`, \`⋈\`, \`ρ\`) AND ASCII/text equivalents (\`PI\`, \`Project\`, \`SIGMA\`, \`Select\`, \`JOIN\`, \`RENAME\`, single or double quotes around string literals) as 100% equivalent.
    - Programming / Code answers: Judge logic, algorithm correctness, and expected output. Accept any valid equivalent implementation (different variable names, loop style, spacing, or minor syntax punctuation slips) for full or near-full credit, and note small syntax tips kindly using backticks (\`...\`).
@@ -1668,11 +1668,11 @@ export async function handleAiGradeEssayInstant(
 
   const aiRes = await callGemini(
     {
-      model: EXTRACT_MODEL,
-      fallbackModel: FAST_MODEL,
+      model: FAST_MODEL,
+      fallbackModel: EXTRACT_MODEL,
       systemPrompt: GRADE_ESSAY_SYSTEM_PROMPT,
       contents: [{ role: 'user', parts }],
-      thinkingLevel: 'LOW',
+      thinkingLevel: 'MINIMAL',
       maxOutputTokens: 512,
       jsonMode: true,
     },
