@@ -225,6 +225,10 @@ export interface InstantCheckFeedback {
   // Only authenticated feedback can include an answer or explanation.
   correctAnswer?: QuestionKey['correctAnswer'];
   explanation?: string;
+  // Instant AI essay grading details (authenticated only)
+  score?: number;
+  maxPoints?: number;
+  aiFeedback?: string;
 }
 
 export interface AttemptAnswer {

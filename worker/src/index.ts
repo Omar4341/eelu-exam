@@ -3,6 +3,7 @@ import {
   handleAiExplainQuestion,
   handleAiExtractQuestions,
   handleAiExtractStudyGuide,
+  handleAiGradeEssayInstant,
   handleAiGradeEssays,
   handleAiRefineDefinition,
   handleAiSupportChat,
@@ -1056,6 +1057,17 @@ export function createWorkerHandler(deps: WorkerDeps = {}) {
       if (aiGradeMatch && request.method === 'POST') {
         return handleAiGradeEssays(
           decodeURIComponent(aiGradeMatch[1]),
+          request,
+          env,
+          rateLimiter,
+          fetchFn
+        );
+      }
+
+      const aiInstantEssayMatch = /^\/api\/attempts\/([^/]+)\/grade-essay-instant$/.exec(pathname);
+      if (aiInstantEssayMatch && request.method === 'POST') {
+        return handleAiGradeEssayInstant(
+          decodeURIComponent(aiInstantEssayMatch[1]),
           request,
           env,
           rateLimiter,

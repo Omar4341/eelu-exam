@@ -127,15 +127,27 @@ function mapQuestion(row: Record<string, unknown>): StudentQuestion {
 }
 
 function mapAttemptAnswer(row: Record<string, unknown>): AttemptAnswer {
+  const autoRaw =
+    row.auto_raw_score !== null && row.auto_raw_score !== undefined && Number.isFinite(Number(row.auto_raw_score))
+      ? Number(row.auto_raw_score)
+      : null;
+  const manualRaw =
+    row.manual_raw_score !== null && row.manual_raw_score !== undefined && Number.isFinite(Number(row.manual_raw_score))
+      ? Number(row.manual_raw_score)
+      : null;
+  const weighted =
+    row.weighted_score !== null && row.weighted_score !== undefined && Number.isFinite(Number(row.weighted_score))
+      ? Number(row.weighted_score)
+      : null;
   return {
     questionId: String(row.question_id),
     payload: (row.answer_payload as AnswerPayload) ?? { type: 'single_choice', optionId: null },
     clientSeq: Number(row.client_seq ?? 0),
     locked: Boolean(row.locked),
     instantFeedback: (row.instant_feedback as InstantCheckFeedback | undefined) ?? undefined,
-    autoRawScore: typeof row.auto_raw_score === 'number' ? row.auto_raw_score : null,
-    manualRawScore: typeof row.manual_raw_score === 'number' ? row.manual_raw_score : null,
-    weightedScore: typeof row.weighted_score === 'number' ? row.weighted_score : null,
+    autoRawScore: autoRaw,
+    manualRawScore: manualRaw,
+    weightedScore: weighted,
     graderFeedback: typeof row.grader_feedback === 'string' ? row.grader_feedback : undefined,
     gradedBy: typeof row.graded_by === 'string' ? row.graded_by : undefined,
     gradedAt: typeof row.graded_at === 'string' ? row.graded_at : undefined,
@@ -778,6 +790,80 @@ export const examService = {
       ok: true,
       totalPoints: Number.isFinite(parsedTotal) && parsedTotal >= 0 ? parsedTotal : undefined,
     };
+  },
+
+  async gradeEssayInstantRemote(
+    attemptId: string,
+    questionId: string,
+    payload: AnswerPayload,
+    clientSeq: number
+  ): Promise<{
+    ok: boolean;
+    locked?: boolean;
+    alreadyLocked?: boolean;
+    rawScore?: number;
+    maxPoints?: number;
+    weightedScore?: number;
+    graderFeedback?: string;
+    feedback?: InstantCheckFeedback;
+    error?: string;
+  }> {
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, error: 'التصحيح التلقائي بالذكاء الاصطناعي يتطلب الاتصال بالخادم.' };
+    }
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) return { ok: false, error: 'يرجى تسجيل الدخول أولاً.' };
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 45_000);
+      try {
+        const res = await fetch(
+          `/api/attempts/${encodeURIComponent(attemptId)}/grade-essay-instant`,
+          {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ questionId, payload, clientSeq }),
+          }
+        );
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          locked?: boolean;
+          alreadyLocked?: boolean;
+          rawScore?: number;
+          maxPoints?: number;
+          weightedScore?: number;
+          graderFeedback?: string;
+          feedback?: InstantCheckFeedback;
+          error?: string;
+        };
+        if (!res.ok || data.ok !== true || !data.feedback) {
+          return {
+            ok: false,
+            error: data.error ?? 'تعذر تصحيح السؤال بالذكاء الاصطناعي حالياً. حاول مرة أخرى.',
+          };
+        }
+        return {
+          ok: true,
+          locked: data.locked !== false,
+          alreadyLocked: Boolean(data.alreadyLocked),
+          rawScore: data.rawScore,
+          maxPoints: data.maxPoints,
+          weightedScore: data.weightedScore,
+          graderFeedback: data.graderFeedback,
+          feedback: data.feedback,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بخدمة التصحيح الذكي. تأكد من الإنترنت وحاول مجدداً.' };
+    }
   },
 
   async gradeAiEssaysRemote(attemptId: string): Promise<{

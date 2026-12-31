@@ -474,3 +474,133 @@ it('enforces admin allow_pdf_download toggle and strips answer keys when include
   await db.exec('rollback to savepoint anon_pdf_denied');
   await db.exec('set local role authenticated');
 });
+
+it('grades an AI essay live via service_role apply_instant_ai_essay_grade and preserves score on submit_attempt', async () => {
+  const liveExamId = crypto.randomUUID();
+  const liveV1 = crypto.randomUUID();
+  const liveV2 = crypto.randomUUID();
+  const qMcqId = crypto.randomUUID();
+  const qEssayId = crypto.randomUUID();
+
+  await asUser(admin);
+  await rpc('admin_create_exam($1, $2, $3, $4)', [
+    admin,
+    liveExamId,
+    liveV1,
+    JSON.stringify({
+      folder_id: folder,
+      title: 'Midterm Live AI Essay',
+      is_published: true,
+      max_attempts: 0,
+      equal_weight: false,
+      total_points: 10,
+      allow_instant_check: true,
+    }),
+  ]);
+  await rpc('admin_append_exam_questions($1, $2, $3, $4, $5)', [
+    admin,
+    liveExamId,
+    liveV1,
+    liveV2,
+    JSON.stringify([
+      {
+        id: qMcqId,
+        question_type: 'single_choice',
+        prompt: 'MCQ 1',
+        raw_points: 1,
+        options: [{ id: 'a', text: 'Right' }, { id: 'b', text: 'Wrong' }],
+        key: { correct_answer: 'a' },
+      },
+      {
+        id: qEssayId,
+        question_type: 'essay',
+        prompt: 'Write CREATE TABLE works',
+        raw_points: 2,
+        ai_grading_enabled: true,
+        key: {
+          correct_answer: 'CREATE TABLE works (...);',
+          grading_instructions: 'Accept NUMERIC or DECIMAL',
+          explanation: 'شرح من المحاضرة',
+        },
+      },
+    ]),
+  ]);
+
+  await asUser(student);
+  const started = await rpc('start_attempt($1)', [liveExamId]);
+  const attemptId = started.attempt_id as string;
+
+  // Student MUST NOT be able to invoke service_role-only apply_instant_ai_essay_grade directly
+  await db.exec('savepoint stu_instant_ai_denied');
+  await expect(
+    rpc('apply_instant_ai_essay_grade($1, $2, $3, $4, $5, $6, $7, $8)', [
+      attemptId,
+      qEssayId,
+      JSON.stringify({ type: 'essay', text: 'CREATE TABLE works (...)' }),
+      1,
+      2,
+      'cheat',
+      'CREATE TABLE works (...);',
+      'شرح من المحاضرة',
+    ])
+  ).rejects.toThrow(/permission denied/i);
+  await db.exec('rollback to savepoint stu_instant_ai_denied');
+
+  // Worker (service_role) grades the essay live while attempt is still in_progress (clamping score 99 -> 2)
+  await db.exec('set local role service_role');
+  const firstGrade = await rpc('apply_instant_ai_essay_grade($1, $2, $3, $4, $5, $6, $7, $8)', [
+    attemptId,
+    qEssayId,
+    JSON.stringify({ type: 'essay', text: 'create table works (person_name varchar(30))' }),
+    1,
+    99,
+    'إجابة ممتازة! استخدام VARCHAR و Composite PK صحيح تماماً.',
+    'CREATE TABLE works (...);',
+    'شرح من المحاضرة',
+  ]);
+  expect(firstGrade).toMatchObject({
+    ok: true,
+    locked: true,
+    already_locked: false,
+    raw_score: 2,
+    max_points: 2,
+    weighted_score: 2,
+  });
+  expect((firstGrade.feedback as Record<string, unknown>).isCorrect).toBe(true);
+  expect((firstGrade.feedback as Record<string, unknown>).correctAnswer).toBe('CREATE TABLE works (...);');
+
+  // Second call is idempotent and does NOT overwrite the locked score
+  const secondGrade = await rpc('apply_instant_ai_essay_grade($1, $2, $3, $4, $5, $6, $7, $8)', [
+    attemptId,
+    qEssayId,
+    JSON.stringify({ type: 'essay', text: 'wrong overwrite' }),
+    2,
+    0,
+    'should not overwrite',
+    null,
+    null,
+  ]);
+  expect(secondGrade).toMatchObject({
+    ok: true,
+    locked: true,
+    already_locked: true,
+    raw_score: 2,
+  });
+
+  // Student submits attempt answering MCQ correctly -> final score = 3/3, status = 'graded', needs_manual_grading = false!
+  await db.exec('set local role authenticated');
+  await asUser(student);
+  const sub = await rpc('submit_attempt($1, $2, $3)', [
+    attemptId,
+    JSON.stringify({
+      [qMcqId]: { type: 'single_choice', optionId: 'a' },
+    }),
+    3,
+  ]);
+  expect(sub).toMatchObject({
+    status: 'graded',
+    score: 3,
+    max_score: 3,
+    needs_manual_grading: false,
+  });
+});

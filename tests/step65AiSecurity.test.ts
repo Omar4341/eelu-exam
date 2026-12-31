@@ -810,4 +810,228 @@ describe('Step 6.5 Security — Server-Side Gemini AI (Support Chat, Translation
     );
     expect(afterSubmitRes.status).toBe(200);
   });
+
+  it('grades an AI essay LIVE in-exam via /api/attempts/:id/grade-essay-instant with ownership, instant-check, and lenient SQL/RA prompt', async () => {
+    const studentJwt = makeFakeJwt({ sub: STUDENT_ID, aal: 'aal1' });
+    const otherJwt = makeFakeJwt({ sub: '44444444-4444-4444-8444-444444444444', aal: 'aal1' });
+    const attemptId = '11111111-2222-4333-8444-555555555555';
+    const examId = '22222222-3333-4444-8555-666666666666';
+    const essayQId = '33333333-4444-4555-8666-777777777777';
+
+    let allowInstantCheck = true;
+    const appliedRpcBodies: Array<Record<string, unknown>> = [];
+    const geminiBodies: Array<Record<string, unknown>> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const auth = ((init?.headers ?? {}) as Record<string, string>).Authorization ?? '';
+
+      if (url.endsWith('/auth/v1/user')) {
+        if (auth === `Bearer ${studentJwt}`) {
+          return new Response(JSON.stringify({ id: STUDENT_ID, email: 'stu@etqan.test' }), { status: 200 });
+        }
+        if (auth === `Bearer ${otherJwt}`) {
+          return new Response(JSON.stringify({ id: '44444444-4444-4444-8444-444444444444', email: 'other@etqan.test' }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ error: 'invalid' }), { status: 401 });
+      }
+      if (url.includes('/rest/v1/user_roles')) {
+        return new Response(JSON.stringify([{ role: 'student' }]), { status: 200 });
+      }
+      if (url.endsWith('/rest/v1/rpc/soc_check_ban')) {
+        return new Response(JSON.stringify({ banned: false }), { status: 200 });
+      }
+      if (url.includes(`/rest/v1/attempts?id=eq.${attemptId}`)) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: attemptId,
+              exam_id: examId,
+              user_id: STUDENT_ID,
+              status: 'in_progress',
+              ends_at: null,
+              question_order: [essayQId],
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes(`/rest/v1/exams?id=eq.${examId}`)) {
+        return new Response(JSON.stringify([{ id: examId, allow_instant_check: allowInstantCheck }]), { status: 200 });
+      }
+      if (url.includes(`/rest/v1/questions?id=eq.${essayQId}`)) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: essayQId,
+              exam_id: examId,
+              question_type: 'essay',
+              prompt: "Write a Relational Algebra expression for employees who work for 'BigBank'.",
+              code_snippet: 'works(person_name, company_name, salary)',
+              code_language: 'sql',
+              math_latex: null,
+              image_url: null,
+              raw_points: 2,
+              ai_grading_enabled: true,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/rest/v1/attempt_answers?')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes(`/rest/v1/question_keys?question_id=eq.${essayQId}`)) {
+        return new Response(
+          JSON.stringify([
+            {
+              question_id: essayQId,
+              correct_answer: "$\\Pi_{\\text{person\\_name}}(\\sigma_{\\text{company\\_name}='\\text{BigBank}'}(\\text{works}))$",
+              grading_instructions: 'Accept PI/SIGMA ASCII equivalents',
+              answer_image: null,
+              explanation: 'نطبق Select ثم Project على works.',
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+        geminiBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        score: 2,
+                        feedback: 'ممتاز! تعبير الـ Relational Algebra صحيح تماماً باستخدام PI و SIGMA.',
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/rest/v1/rpc/apply_instant_ai_essay_grade')) {
+        const rpcBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        appliedRpcBodies.push(rpcBody);
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            locked: true,
+            already_locked: false,
+            raw_score: 2,
+            max_points: 2,
+            weighted_score: 2,
+            grader_feedback: rpcBody.p_feedback,
+            feedback: {
+              isCorrect: true,
+              score: 2,
+              maxPoints: 2,
+              aiFeedback: rpcBody.p_feedback,
+              correctAnswer: rpcBody.p_model_answer,
+              explanation: rpcBody.p_explanation,
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ error: `unexpected ${url}` }), { status: 404 });
+    };
+
+    const worker = createWorkerHandler({
+      fetchFn: mockFetch,
+      rateLimiterFactory: () => new InMemoryTestRateLimiter(),
+    });
+    const env = createBaseEnv();
+
+    // 1. Unauthenticated -> 401
+    const unauth = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/attempts/${attemptId}/grade-essay-instant`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId: essayQId, payload: { type: 'essay', text: 'PI(works)' }, clientSeq: 1 }),
+      }),
+      env
+    );
+    expect(unauth.status).toBe(401);
+
+    // 2. Empty essay text -> 400 EMPTY_ANSWER (does not call Gemini!)
+    const emptyRes = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/attempts/${attemptId}/grade-essay-instant`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentJwt}` },
+        body: JSON.stringify({ questionId: essayQId, payload: { type: 'essay', text: '   ' }, clientSeq: 1 }),
+      }),
+      env
+    );
+    expect(emptyRes.status).toBe(400);
+    expect(geminiBodies).toHaveLength(0);
+
+    // 3. Cross-student -> 403 FORBIDDEN
+    const cross = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/attempts/${attemptId}/grade-essay-instant`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${otherJwt}` },
+        body: JSON.stringify({ questionId: essayQId, payload: { type: 'essay', text: 'PI_person_name(SIGMA(works))' }, clientSeq: 1 }),
+      }),
+      env
+    );
+    expect(cross.status).toBe(403);
+
+    // 4. Instant check disabled on exam -> 403 FORBIDDEN
+    allowInstantCheck = false;
+    const disabledRes = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/attempts/${attemptId}/grade-essay-instant`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentJwt}` },
+        body: JSON.stringify({ questionId: essayQId, payload: { type: 'essay', text: 'PI_person_name(SIGMA(works))' }, clientSeq: 1 }),
+      }),
+      env
+    );
+    expect(disabledRes.status).toBe(403);
+    expect(geminiBodies).toHaveLength(0);
+
+    // 5. Valid in-progress student submission -> 200 live AI grade + model answer + explanation
+    allowInstantCheck = true;
+    const okRes = await worker.fetch(
+      new Request(`${STAGING_ORIGIN}/api/attempts/${attemptId}/grade-essay-instant`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentJwt}` },
+        body: JSON.stringify({
+          questionId: essayQId,
+          payload: { type: 'essay', text: "PI_person_name(SIGMA_company_name='BigBank'(works))" },
+          clientSeq: 2,
+        }),
+      }),
+      env
+    );
+    expect(okRes.status).toBe(200);
+    const bodyText = await okRes.text();
+    expect(bodyText).not.toContain('gemini');
+    const json = JSON.parse(bodyText) as {
+      ok: boolean;
+      locked: boolean;
+      rawScore: number;
+      maxPoints: number;
+      feedback: { isCorrect: boolean; score: number; aiFeedback: string; correctAnswer: string; explanation: string };
+    };
+    expect(json.ok).toBe(true);
+    expect(json.locked).toBe(true);
+    expect(json.rawScore).toBe(2);
+    expect(json.feedback.isCorrect).toBe(true);
+    expect(json.feedback.aiFeedback).toContain('Relational Algebra');
+    expect(json.feedback.correctAnswer).toContain('BigBank');
+    expect(json.feedback.explanation).toContain('Select');
+    expect(appliedRpcBodies[0]?.p_raw_score).toBe(2);
+
+    const sysPrompt = JSON.stringify(geminiBodies[0].systemInstruction);
+    expect(sysPrompt).toContain('SQL & DDL');
+    expect(sysPrompt).toContain('Relational Algebra');
+  });
 });

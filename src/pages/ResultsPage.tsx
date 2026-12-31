@@ -1090,6 +1090,36 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                       </div>
                     )}
 
+                    {q.questionType === 'essay' &&
+                      typeof key?.correctAnswer === 'string' &&
+                      key.correctAnswer.trim() && (() => {
+                        const modelStr = key.correctAnswer.trim();
+                        const isModelSql =
+                          /^(CREATE|SELECT|ALTER|INSERT|UPDATE|DELETE|WITH|DROP)\b/i.test(modelStr);
+                        return (
+                          <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3.5 dark:border-emerald-800/70 dark:bg-emerald-950/30">
+                            <div className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300">
+                              الحل النموذجي (Model Answer):
+                            </div>
+                            {isModelSql ? (
+                              <pre
+                                dir="ltr"
+                                className="overflow-x-auto rounded-xl border border-emerald-500/40 bg-[#0D1526] p-3.5 text-left font-mono text-xs leading-relaxed text-emerald-200"
+                              >
+                                <code>{modelStr}</code>
+                              </pre>
+                            ) : (
+                              <div
+                                dir={getTextDirection(modelStr)}
+                                className="whitespace-pre-line text-sm leading-relaxed font-semibold text-emerald-950 dark:text-emerald-100"
+                              >
+                                <RichMathText text={modelStr} />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                     {key?.answerImage && (
                       <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3.5 dark:border-emerald-800/70 dark:bg-emerald-950/30">
                         <div className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300">

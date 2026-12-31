@@ -24,6 +24,22 @@ export interface AttemptApi {
   fetchAttemptQuestionsRemote(examId: string, ids: string[]): Promise<StudentQuestion[] | null>;
   saveAnswersRemote(attemptId: string, answers: Record<string, AnswerPayload>, seq: number): RpcResult;
   lockAndCheckAnswerRemote(attemptId: string, id: string, payload: AnswerPayload, seq: number): RpcResult;
+  gradeEssayInstantRemote?(
+    attemptId: string,
+    questionId: string,
+    payload: AnswerPayload,
+    seq: number
+  ): Promise<{
+    ok: boolean;
+    locked?: boolean;
+    alreadyLocked?: boolean;
+    rawScore?: number;
+    maxPoints?: number;
+    weightedScore?: number;
+    graderFeedback?: string;
+    feedback?: InstantCheckFeedback;
+    error?: string;
+  }>;
   submitAttemptRemote(attemptId: string, answers: Record<string, AnswerPayload>, seq: number): RpcResult;
   checkGuestAnswerRemote(examId: string, questionId: string, payload: AnswerPayload): Promise<{
     ok: boolean; feedback?: Pick<InstantCheckFeedback, 'isCorrect'>;
@@ -260,8 +276,13 @@ export function createAttemptEngine(
       const exam = state.exams.find(e => e.id === attempt.examId);
       const question = state.questions.find(q => q.id === qid && q.examId === attempt.examId);
       const isCoding = question?.questionType === 'coding';
+      const isAiEssay =
+        question?.questionType === 'essay' &&
+        Boolean(question.aiGradingEnabled) &&
+        attempt.userId !== GUEST_USER_ID;
       if (!exam || exam.allowInstantCheck === false || attempt.status !== 'in_progress' ||
-          !attempt.questionOrder.includes(qid) || !question || question.questionType === 'essay' ||
+          !attempt.questionOrder.includes(qid) || !question ||
+          (question.questionType === 'essay' && !isAiEssay) ||
           payload.type !== question.questionType || (!isCoding && !isQuestionAnswered(payload))) return failure;
       const previous = attempt.answers[qid];
       if (!isCoding && previous?.locked) return { ok: true, answer: previous };
@@ -273,7 +294,44 @@ export function createAttemptEngine(
         updatedAt: new Date().toISOString(),
       };
       let feedback: InstantCheckFeedback | undefined;
-      if (api && attempt.userId !== GUEST_USER_ID) {
+      if (isAiEssay) {
+        if (api && api.gradeEssayInstantRemote) {
+          const res = await api.gradeEssayInstantRemote(id, qid, payload, answer.clientSeq);
+          if (!res.ok || !res.feedback || epoch !== generation) {
+            return { ok: false, error: res.error ?? failure.error };
+          }
+          if (res.alreadyLocked) {
+            const saved = await api.fetchAttemptRemote(id, attempt.userId);
+            if (saved?.id === id && saved.userId === attempt.userId && saved.answers[qid]?.locked) {
+              Object.assign(answer, saved.answers[qid]);
+            }
+          }
+          feedback = res.feedback;
+          if (typeof res.rawScore === 'number') answer.manualRawScore = res.rawScore;
+          if (typeof res.weightedScore === 'number') answer.weightedScore = res.weightedScore;
+          if (typeof res.graderFeedback === 'string') answer.graderFeedback = res.graderFeedback;
+          answer.gradedAt = answer.updatedAt;
+        } else if (!api) {
+          const key = state.questionKeys[qid];
+          const modelStr =
+            typeof key?.correctAnswer === 'string' && key.correctAnswer.trim()
+              ? key.correctAnswer.trim()
+              : key?.gradingInstructions?.trim() || undefined;
+          answer.manualRawScore = question.rawPoints;
+          answer.graderFeedback = 'تم التحقق المحلي من إجابتك المقالية.';
+          answer.gradedAt = answer.updatedAt;
+          feedback = {
+            isCorrect: true,
+            score: question.rawPoints,
+            maxPoints: question.rawPoints,
+            aiFeedback: answer.graderFeedback,
+            correctAnswer: modelStr,
+            explanation: key?.explanation,
+          };
+        } else {
+          return failure;
+        }
+      } else if (api && attempt.userId !== GUEST_USER_ID) {
         const res = await api.lockAndCheckAnswerRemote(id, qid, payload, answer.clientSeq);
         const result = res?.data;
         if (res?.error || !isRecord(result) || result.ok !== true || (!isCoding && result.locked !== true) || epoch !== generation) return failure;

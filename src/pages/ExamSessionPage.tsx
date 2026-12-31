@@ -1408,60 +1408,112 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 );
               })()}
 
-            {currentQuestion.questionType === 'essay' && (
-              <div className="space-y-3">
-                <textarea
-                  rows={6}
-                  value={currentPayload.type === 'essay' ? currentPayload.text : ''}
-                  onChange={(e) =>
-                    updateAnswer(currentQuestion.id, {
-                      type: 'essay',
-                      text: e.target.value,
-                      attachmentDataUrl:
-                        currentPayload.type === 'essay'
-                          ? currentPayload.attachmentDataUrl
-                          : undefined,
-                      attachmentName:
-                        currentPayload.type === 'essay' ? currentPayload.attachmentName : undefined,
-                    })
-                  }
-                  placeholder={isGuest ? 'إجابة تدريبية فقط، لا تُرسل للتصحيح.' : 'اكتب إجابتك المقالية هنا ليصححها المدرّس بعد التسليم.'}
-                  className="w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-sm leading-relaxed focus:border-[#0080FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                />
-                {!isGuest && <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-slate-300 p-3 dark:border-slate-700">
-                  <div className="text-xs text-slate-500">
-                    إرفاق صورة للحل (PNG/JPG/WebP حتى 3MB — يُمنع SVG)
-                  </div>
-                  <label className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-blue-50 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300">
-                    <Upload className="h-4 w-4" />
-                    {uploading ? 'جارٍ رفع الصورة…' : 'رفع صورة'}
-                    <input
-                      type="file"
-                      disabled={uploading}
-                      accept="image/png,image/jpeg,image/webp"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) handleEssayImageUpload(currentQuestion.id, f);
-                      }}
-                    />
-                  </label>
-                </div>}
-                {uploadError && <p className="text-xs font-bold text-rose-600">{uploadError}</p>}
-                {currentPayload.type === 'essay' && currentPayload.attachmentDataUrl && (
-                  <div className="rounded-2xl border border-slate-200 p-2 dark:border-slate-700">
-                    <div className="mb-1 text-xs font-bold text-emerald-700">
-                      تم إرفاق: {currentPayload.attachmentName}
+            {currentQuestion.questionType === 'essay' && (() => {
+              const essayText = currentPayload.type === 'essay' ? currentPayload.text : '';
+              const essayAttachment =
+                currentPayload.type === 'essay' ? currentPayload.attachmentDataUrl : undefined;
+              const canInstantAiGrade =
+                !isGuest && instantCheck && Boolean(currentQuestion.aiGradingEnabled) && !isLocked;
+              const hasEssayContent = Boolean(essayText.trim() || essayAttachment);
+
+              return (
+                <div className="space-y-3">
+                  {currentQuestion.aiGradingEnabled && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200/90 bg-indigo-50/80 px-3.5 py-2 text-xs font-extrabold text-indigo-900 dark:border-indigo-800/70 dark:bg-indigo-950/35 dark:text-indigo-200">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                        <span>
+                          {isGuest
+                            ? 'سؤال مقالي يدعم التصحيح بالـ AI (سجّل دخولك لتفعيل التصحيح الفوري)'
+                            : instantCheck
+                              ? 'سؤال مقالي بتصحيح فوري بالـ AI أثناء الحل'
+                              : 'سؤال مقالي يُصحَّح تلقائياً بالـ AI فور التسليم'}
+                        </span>
+                      </span>
+                      <span className="rounded-full bg-white/80 px-2.5 py-0.5 font-mono text-[11px] font-black text-indigo-700 dark:bg-slate-900/70 dark:text-indigo-300">
+                        {currentQuestion.rawPoints} {currentQuestion.rawPoints === 1 ? 'درجة' : 'درجات'}
+                      </span>
                     </div>
-                    <ProtectedImage
-                      src={currentPayload.attachmentDataUrl}
-                      alt="مرفق إجابة المقالي"
-                      className="max-h-48 rounded-xl object-contain"
-                    />
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
+
+                  <textarea
+                    rows={6}
+                    dir="auto"
+                    value={essayText}
+                    onChange={(e) =>
+                      updateAnswer(currentQuestion.id, {
+                        type: 'essay',
+                        text: e.target.value,
+                        attachmentDataUrl: essayAttachment,
+                        attachmentName:
+                          currentPayload.type === 'essay' ? currentPayload.attachmentName : undefined,
+                      })
+                    }
+                    placeholder={
+                      isGuest
+                        ? 'إجابة تدريبية فقط، لا تُرسل للتصحيح.'
+                        : canInstantAiGrade
+                          ? 'اكتب إجابتك هنا (نص، Relational Algebra، أو SQL) ثم اضغط «صحّح إجابتي بالـ AI الآن» للحصول على الدرجة والشرح فوراً.'
+                          : currentQuestion.aiGradingEnabled
+                            ? 'اكتب إجابتك المقالية هنا وسيتم تصحيحها تلقائياً بالذكاء الاصطناعي.'
+                            : 'اكتب إجابتك المقالية هنا ليصححها المدرّس بعد التسليم.'
+                    }
+                    className="w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-sm leading-relaxed focus:border-[#0080FF] focus:outline-none disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-900/60"
+                  />
+
+                  {!isGuest && !isLocked && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-slate-300 p-3 dark:border-slate-700">
+                      <div className="text-xs text-slate-500">
+                        إرفاق صورة للحل (PNG/JPG/WebP حتى 3MB — يُمنع SVG)
+                      </div>
+                      <label className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-blue-50 px-3.5 py-2 text-xs font-extrabold text-[#0080FF] hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300">
+                        <Upload className="h-4 w-4" />
+                        {uploading ? 'جارٍ رفع الصورة…' : 'رفع صورة'}
+                        <input
+                          type="file"
+                          disabled={uploading}
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleEssayImageUpload(currentQuestion.id, f);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  )}
+                  {uploadError && <p className="text-xs font-bold text-rose-600">{uploadError}</p>}
+                  {essayAttachment && (
+                    <div className="rounded-2xl border border-slate-200 p-2 dark:border-slate-700">
+                      <div className="mb-1 text-xs font-bold text-emerald-700">
+                        تم إرفاق: {currentPayload.type === 'essay' ? currentPayload.attachmentName : ''}
+                      </div>
+                      <ProtectedImage
+                        src={essayAttachment}
+                        alt="مرفق إجابة المقالي"
+                        className="max-h-48 rounded-xl object-contain"
+                      />
+                    </div>
+                  )}
+
+                  {canInstantAiGrade && (
+                    <button
+                      type="button"
+                      disabled={!hasEssayContent || checking || uploading || busy}
+                      onClick={() => void handleConfirmAndLock(currentQuestion.id)}
+                      className="touch-target inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-[#0080FF] to-indigo-600 px-5 py-3 font-heading text-sm font-extrabold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <Sparkles className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`} />
+                      <span>
+                        {checking
+                          ? 'جارٍ تصحيح إجابتك بالذكاء الاصطناعي…'
+                          : 'صحّح إجابتي بالـ AI الآن'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
             {currentQuestion.questionType === 'coding' && (() => {
               const codeVal = currentPayload.type === 'coding' ? currentPayload.code : '';
               const hasWrittenCode = codeVal.trim().length > 0;
@@ -1574,7 +1626,11 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
           </fieldset>
 
           {checking && currentQuestion.questionType !== 'coding' && (
-            <p role="status" className="mt-4 text-sm">جارٍ تثبيت الإجابة…</p>
+            <p role="status" className="mt-4 text-sm font-bold text-[#0080FF] dark:text-sky-400">
+              {currentQuestion.questionType === 'essay'
+                ? 'جارٍ تقييم إجابتك المقالية بالذكاء الاصطناعي…'
+                : 'جارٍ تثبيت الإجابة…'}
+            </p>
           )}
           {checkError && !isLocked && (
             <p role="alert" className="mt-4 text-sm text-rose-600">
@@ -1592,114 +1648,212 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             </p>
           )}
 
-          {/* Instant Feedback Block (Matches Reference Screenshot 6!) */}
-          {isLocked && feedback && (
-            <div className="mt-4 space-y-2.5">
-              {/* Green Correct / Red Wrong Banner */}
-              <div
-                className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm font-extrabold ${
-                  feedback.isCorrect
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
-                    : 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200'
-                }`}
-              >
-                {feedback.isCorrect ? (
-                  <>
-                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                    <span>إجابة صحيحة! أحسنت</span>
-                  </>
-                ) : (
-                  <>
-                    <XCircle className="h-5 w-5 text-rose-500" />
-                    <span>إجابة خاطئة</span>
-                  </>
-                )}
-              </div>
+          {/* Instant Feedback Block (Objective + Live AI Essay Grading!) */}
+          {isLocked && feedback && (() => {
+            const isEssayAi = currentQuestion.questionType === 'essay';
+            const essayScore =
+              typeof feedback.score === 'number'
+                ? feedback.score
+                : typeof currentServerAnswer?.manualRawScore === 'number'
+                  ? currentServerAnswer.manualRawScore
+                  : null;
+            const essayMax =
+              typeof feedback.maxPoints === 'number'
+                ? feedback.maxPoints
+                : currentQuestion.rawPoints;
+            const isEssayPartial =
+              isEssayAi && essayScore !== null && essayScore > 0 && essayScore < essayMax;
+            const aiFeedbackText =
+              feedback.aiFeedback?.trim() || currentServerAnswer?.graderFeedback?.trim() || '';
+            const essayModelAnswer =
+              isEssayAi && typeof feedback.correctAnswer === 'string'
+                ? feedback.correctAnswer.trim()
+                : '';
+            const isModelSql =
+              /^(CREATE|SELECT|ALTER|INSERT|UPDATE|DELETE|WITH|DROP)\b/i.test(essayModelAnswer);
 
-              {/* Warm Amber "شرح التصحيح" Card (Stored OR On-Demand AI Bilingual Explanation) */}
-              {(() => {
-                const activeExplanation =
-                  feedback.explanation?.trim() || aiExplanations[currentQuestion.id]?.trim() || '';
-                if (activeExplanation) {
-                  return (
-                    <div className="overflow-hidden rounded-2xl border border-amber-300/80 bg-amber-50/80 dark:border-amber-800/70 dark:bg-amber-950/25">
-                      <div className="flex items-center justify-between gap-2 border-b border-amber-200/80 bg-amber-100/60 px-4 py-2.5 text-xs font-black text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
-                        <span className="inline-flex items-center gap-2">
-                          <FileText className="h-4 w-4 text-amber-700 dark:text-amber-400" />
-                          <span>شرح التصحيح</span>
-                        </span>
-                        {!feedback.explanation?.trim() && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 dark:bg-amber-900/60 dark:text-amber-200">
-                            <Sparkles className="h-3 w-3" />
-                            <span>شرح ذكي</span>
-                          </span>
-                        )}
-                      </div>
-                      <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
-                        <div
-                          dir={getTextDirection(translatedExplanations[currentQuestion.id] ?? activeExplanation)}
-                          className="whitespace-pre-line"
-                        >
-                          <RichMathText
-                            text={translatedExplanations[currentQuestion.id] ?? activeExplanation}
-                          />
-                        </div>
+            return (
+              <div className="mt-4 space-y-2.5">
+                {/* Green Correct / Amber Partial / Red Wrong Banner */}
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-sm font-extrabold ${
+                    feedback.isCorrect
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
+                      : isEssayPartial
+                        ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200'
+                        : 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    {feedback.isCorrect ? (
+                      <>
+                        <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                        <span>إجابة صحيحة! أحسنت</span>
+                      </>
+                    ) : isEssayPartial ? (
+                      <>
+                        <Sparkles className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                        <span>إجابة صحيحة جزئياً — أحسنت المحاولة</span>
+                      </>
+                    ) : (
+                      <>
+                        <XCircle className="h-5 w-5 text-rose-500" />
+                        <span>إجابة خاطئة</span>
+                      </>
+                    )}
+                  </span>
+
+                  {isEssayAi && essayScore !== null && (
+                    <span className="rounded-full bg-white/90 px-3 py-1 font-mono text-xs font-black text-slate-900 shadow-xs dark:bg-slate-900/80 dark:text-white">
+                      الدرجة: {essayScore} / {essayMax}
+                    </span>
+                  )}
+                </div>
+
+                {/* Live AI Essay Feedback Card */}
+                {isEssayAi && aiFeedbackText && (
+                  <div className="overflow-hidden rounded-2xl border border-indigo-200 bg-indigo-50/85 dark:border-indigo-800/70 dark:bg-indigo-950/35">
+                    <div className="flex items-center gap-2 border-b border-indigo-200/80 bg-indigo-100/60 px-4 py-2 text-xs font-black text-indigo-950 dark:border-indigo-800/60 dark:bg-indigo-950/60 dark:text-indigo-200">
+                      <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <span>تقييم وملاحظات الـ AI</span>
+                    </div>
+                    <div
+                      dir={getTextDirection(aiFeedbackText)}
+                      className="whitespace-pre-line p-4 text-sm leading-relaxed font-semibold text-indigo-950 dark:text-indigo-100"
+                    >
+                      <RichMathText text={aiFeedbackText} />
+                    </div>
+                  </div>
+                )}
+
+                {/* Essay Model Solution Card */}
+                {isEssayAi && essayModelAnswer && (
+                  <div className="overflow-hidden rounded-2xl border border-emerald-300/80 bg-emerald-50/75 dark:border-emerald-700/70 dark:bg-emerald-950/25">
+                    <div className="flex items-center justify-between gap-2 border-b border-emerald-200/80 bg-emerald-100/60 px-4 py-2 text-xs font-black text-emerald-950 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-200">
+                      <span className="inline-flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>الحل النموذجي (Model Answer)</span>
+                      </span>
+                      {isModelSql && (
                         <button
                           type="button"
-                          onClick={() =>
-                            handleTranslateExplanation(currentQuestion.id, activeExplanation)
-                          }
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3.5 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(essayModelAnswer);
+                            setCopiedCodingId(currentQuestion.id);
+                            window.setTimeout(() => setCopiedCodingId(null), 1600);
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
                         >
-                          <Languages className="h-3.5 w-3.5" />
-                          <span>
-                            {translatingTarget === `exp_${currentQuestion.id}`
-                              ? 'جاري الترجمة...'
-                              : translatedExplanations[currentQuestion.id]
-                                ? 'عرض النص الأصلي'
-                                : 'ترجمة التصحيح'}
-                          </span>
+                          <Copy className="h-3 w-3" />
+                          <span>{copiedCodingId === currentQuestion.id ? 'تم النسخ ✓' : 'نسخ'}</span>
                         </button>
-                      </div>
-                    </div>
-                  );
-                }
-                if (!isGuest && activeAttempt) {
-                  return (
-                    <div className="space-y-1.5">
-                      <button
-                        type="button"
-                        disabled={aiExplainLoading === currentQuestion.id}
-                        onClick={() => void handleRequestAiExplanation(currentQuestion.id)}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50/90 px-3.5 py-2 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60 dark:border-amber-700/80 dark:bg-amber-950/35 dark:text-amber-200 dark:hover:bg-amber-950/60"
-                      >
-                        <Sparkles className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                        <span>
-                          {aiExplainLoading === currentQuestion.id
-                            ? 'جاري تحضير شرح التصحيح...'
-                            : 'اشرحلي التصحيح بالـ AI'}
-                        </span>
-                      </button>
-                      {aiExplainError[currentQuestion.id] && (
-                        <p className="text-xs font-bold text-rose-600 dark:text-rose-400">
-                          {aiExplainError[currentQuestion.id]}
-                        </p>
                       )}
                     </div>
-                  );
-                }
-                return null;
-              })()}
+                    <div className="p-3.5">
+                      {isModelSql ? (
+                        <pre
+                          dir="ltr"
+                          className="overflow-x-auto rounded-xl border border-slate-700 bg-[#0D1526] p-3.5 text-left font-mono text-xs leading-relaxed text-emerald-200 sm:text-[13px]"
+                        >
+                          <code>{essayModelAnswer}</code>
+                        </pre>
+                      ) : (
+                        <div
+                          dir={getTextDirection(essayModelAnswer)}
+                          className="whitespace-pre-line text-sm leading-relaxed font-semibold text-emerald-950 dark:text-emerald-100"
+                        >
+                          <RichMathText text={essayModelAnswer} />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
 
-              {/* Correct Answer Pill (when wrong) */}
-              {!feedback.isCorrect && correctAnswerDisplay && (
-                <div className="flex items-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-extrabold text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
-                  <CheckCircle2 className="h-5 w-5 text-[#0080FF]" />
-                  <span>الإجابة الصحيحة: {correctAnswerDisplay}</span>
-                </div>
-              )}
-            </div>
-          )}
+                {/* Warm Amber "شرح التصحيح" Card (Stored OR On-Demand AI Bilingual Explanation) */}
+                {(() => {
+                  const activeExplanation =
+                    feedback.explanation?.trim() || aiExplanations[currentQuestion.id]?.trim() || '';
+                  if (activeExplanation) {
+                    return (
+                      <div className="overflow-hidden rounded-2xl border border-amber-300/80 bg-amber-50/80 dark:border-amber-800/70 dark:bg-amber-950/25">
+                        <div className="flex items-center justify-between gap-2 border-b border-amber-200/80 bg-amber-100/60 px-4 py-2.5 text-xs font-black text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
+                          <span className="inline-flex items-center gap-2">
+                            <FileText className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                            <span>شرح التصحيح</span>
+                          </span>
+                          {!feedback.explanation?.trim() && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 dark:bg-amber-900/60 dark:text-amber-200">
+                              <Sparkles className="h-3 w-3" />
+                              <span>شرح ذكي</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-3 p-4 text-sm leading-relaxed font-medium text-amber-950 dark:text-amber-100">
+                          <div
+                            dir={getTextDirection(translatedExplanations[currentQuestion.id] ?? activeExplanation)}
+                            className="whitespace-pre-line"
+                          >
+                            <RichMathText
+                              text={translatedExplanations[currentQuestion.id] ?? activeExplanation}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleTranslateExplanation(currentQuestion.id, activeExplanation)
+                            }
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3.5 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
+                          >
+                            <Languages className="h-3.5 w-3.5" />
+                            <span>
+                              {translatingTarget === `exp_${currentQuestion.id}`
+                                ? 'جاري الترجمة...'
+                                : translatedExplanations[currentQuestion.id]
+                                  ? 'عرض النص الأصلي'
+                                  : 'ترجمة التصحيح'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (!isGuest && activeAttempt) {
+                    return (
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          disabled={aiExplainLoading === currentQuestion.id}
+                          onClick={() => void handleRequestAiExplanation(currentQuestion.id)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50/90 px-3.5 py-2 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60 dark:border-amber-700/80 dark:bg-amber-950/35 dark:text-amber-200 dark:hover:bg-amber-950/60"
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                          <span>
+                            {aiExplainLoading === currentQuestion.id
+                              ? 'جاري تحضير شرح التصحيح...'
+                              : 'اشرحلي التصحيح بالـ AI'}
+                          </span>
+                        </button>
+                        {aiExplainError[currentQuestion.id] && (
+                          <p className="text-xs font-bold text-rose-600 dark:text-rose-400">
+                            {aiExplainError[currentQuestion.id]}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
+
+                {/* Correct Answer Pill (when wrong on objective questions) */}
+                {!isEssayAi && !feedback.isCorrect && correctAnswerDisplay && (
+                  <div className="flex items-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-extrabold text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
+                    <CheckCircle2 className="h-5 w-5 text-[#0080FF]" />
+                    <span>الإجابة الصحيحة: {correctAnswerDisplay}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* End-of-Chapter Notice when solving a filtered chapter */}
           {isLastInSelectedChapter && currentUnitStats && (

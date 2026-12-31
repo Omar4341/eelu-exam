@@ -744,26 +744,35 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
                           })()}
 
                         {/* 5. Essay */}
-                        {q.questionType === 'essay' && (
-                          includeAnswers ? (
+                        {q.questionType === 'essay' && (() => {
+                          const modelText =
+                            typeof key?.correctAnswer === 'string' && key.correctAnswer.trim()
+                              ? key.correctAnswer.trim()
+                              : key?.gradingInstructions?.trim() || '';
+                          const isModelSql =
+                            /^(CREATE|SELECT|ALTER|INSERT|UPDATE|DELETE|WITH|DROP)\b/i.test(modelText);
+
+                          return includeAnswers ? (
                             <div className="space-y-2 rounded-xl border border-[#10B981] bg-[#ecfdf5] p-3">
                               <div className="text-[8.5pt] font-black text-[#047857]">
                                 الحل النموذجي:
                               </div>
-                              {(key?.gradingInstructions || typeof key?.correctAnswer === 'string') && (
-                                <div
-                                  dir={getTextDirection(
-                                    key?.gradingInstructions || String(key?.correctAnswer ?? '')
-                                  )}
-                                  className="whitespace-pre-line text-[9pt] leading-relaxed font-semibold text-[#064e3b]"
-                                >
-                                  <RichMathText
-                                    text={
-                                      key?.gradingInstructions || String(key?.correctAnswer ?? '')
-                                    }
-                                  />
-                                </div>
-                              )}
+                              {modelText &&
+                                (isModelSql ? (
+                                  <pre
+                                    dir="ltr"
+                                    className="overflow-x-auto rounded-lg bg-[#0D1526] p-3 text-left font-mono text-[8.5pt] leading-relaxed text-[#e2e8f0]"
+                                  >
+                                    <code>{renderSqlHighlighted(modelText)}</code>
+                                  </pre>
+                                ) : (
+                                  <div
+                                    dir={getTextDirection(modelText)}
+                                    className="whitespace-pre-line text-[9pt] leading-relaxed font-semibold text-[#064e3b]"
+                                  >
+                                    <RichMathText text={modelText} />
+                                  </div>
+                                ))}
                               {key?.answerImage && (
                                 <ProtectedImage
                                   src={key.answerImage}
@@ -779,8 +788,8 @@ export const ExamPdfSheet: React.FC<ExamPdfSheetProps> = ({
                               <div className="border-b border-dotted border-[#cbd5e1]" />
                               <div className="border-b border-dotted border-[#cbd5e1]" />
                             </div>
-                          )
-                        )}
+                          );
+                        })()}
 
                         {/* 6. Coding (SSMS SQL Practice Box) */}
                         {q.questionType === 'coding' && (
