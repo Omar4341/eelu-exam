@@ -393,31 +393,31 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
   );
 
   return (
-    <div className="relative min-h-screen bg-[#D8ECFA] pb-16 dark:bg-[#0B111E]">
+    <div className="relative min-h-screen bg-[#D8ECFA] pb-8 dark:bg-[#0B111E]">
       <AcademicBackdrop subtle />
       {/* Clean Distraction-Free Top Bar (Sits cleanly below any active urgent top bar) */}
       <header
         style={{ top: 'var(--urgent-bar-h, 0px)' }}
         className="sticky z-30 border-b border-[#B9D7EE]/85 bg-[#E6F3FC]/92 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
       >
-        <div className="mx-auto max-w-5xl px-4 py-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+        <div className="mx-auto max-w-5xl px-4 py-2 sm:py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleSaveAndExit}
                 disabled={savingToExit || isSubmitting || uploading || pendingLocks.size > 0}
                 title={isGuest ? 'الخروج من التدريب' : 'حفظ التقدم والعودة للرئيسية'}
                 aria-label="العودة للرئيسية"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-[#0080FF] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
               >
                 <ArrowRight className="h-4 w-4" />
               </button>
               <div>
-                <h1 className="font-heading text-base font-black text-slate-900 sm:text-lg dark:text-white">
+                <h1 className="font-heading text-sm font-black text-slate-900 sm:text-base dark:text-white">
                   {exam.title}
                 </h1>
-                <div className="text-xs font-semibold text-slate-500">
+                <div className="text-[11px] font-semibold text-slate-500">
                   {currentUser?.fullName ?? 'طالب'}
                 </div>
               </div>
@@ -426,7 +426,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             <div className="flex flex-wrap items-center gap-2">
               {remainingSeconds !== null && (
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 font-mono text-xs font-extrabold ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono text-xs font-extrabold ${
                     remainingSeconds < 300
                       ? 'bg-rose-100 text-rose-700'
                       : 'bg-blue-50 text-[#0080FF] dark:bg-blue-950/60 dark:text-blue-300'
@@ -441,7 +441,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 type="button"
                 disabled={busy || syncState === 'syncing' || uploading}
                 onClick={() => void syncNow()}
-                className={`touch-target inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-extrabold transition ${
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-extrabold transition ${
                   saved
                     ? 'border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
@@ -463,7 +463,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
               <button
                 type="button"
                 onClick={() => setQuestionMapOpen(true)}
-                className="touch-target inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 font-mono text-xs font-extrabold text-slate-800 transition hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-sky-500/50 dark:hover:bg-slate-700"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 font-mono text-xs font-extrabold text-slate-800 transition hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-sky-500/50 dark:hover:bg-slate-700"
               >
                 <LayoutGrid className="h-3.5 w-3.5 text-[#0080FF] dark:text-sky-400" />
                 <span>
@@ -476,7 +476,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 onClick={() => {
                   setConfirmSubmitOpen(true);
                 }}
-                className="touch-target inline-flex items-center gap-1.5 rounded-full bg-[#10B981] px-5 py-2 font-heading text-xs font-extrabold text-white shadow-sm transition hover:bg-[#059669] sm:text-sm"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#10B981] px-4 py-1.5 font-heading text-xs font-extrabold text-white shadow-sm transition hover:bg-[#059669] sm:text-sm"
               >
                 <Flag className="h-3.5 w-3.5" />
                 <span>إنهاء وتسليم</span>
@@ -485,7 +485,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
           </div>
 
           {/* Slim Progress Bar + Last Saved Time */}
-          <div className="mt-3 flex items-center gap-3">
+          <div className="mt-2 flex items-center gap-3">
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
               <div
                 className="h-full rounded-full bg-[#10B981] transition-all duration-300"
@@ -506,8 +506,8 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
         </div>
       </header>
 
-      {/* Centered Single-Column Exam Workspace */}
-      <div className="relative z-10 mx-auto mt-6 max-w-3xl space-y-5 px-4">
+      {/* Centered Responsive Exam Workspace (Fits cleanly inside desktop viewport without excess scrolling) */}
+      <div className="relative z-10 mx-auto mt-3 max-w-4xl space-y-3 px-4 sm:mt-4">
         {isGuest && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
             <span>
@@ -531,12 +531,12 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
         )}
         {/* Unit Filter Pills */}
         {unitTags.length > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Layers className="h-4 w-4 text-slate-400" />
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <Layers className="h-3.5 w-3.5 text-slate-400" />
             <button
               type="button"
               onClick={() => handleUnitSelect('ALL')}
-              className={`rounded-full border px-4 py-1.5 text-xs font-extrabold transition ${
+              className={`rounded-full border px-3 py-1 text-[11px] font-extrabold transition sm:text-xs ${
                 selectedUnit === 'ALL'
                   ? 'border-[#0E335D] bg-[#0E335D] text-white dark:border-[#0080FF] dark:bg-[#0080FF]'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
@@ -549,7 +549,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 key={unit}
                 type="button"
                 onClick={() => handleUnitSelect(unit)}
-                className={`rounded-full border px-4 py-1.5 text-xs font-extrabold transition ${
+                className={`rounded-full border px-3 py-1 text-[11px] font-extrabold transition sm:text-xs ${
                   selectedUnit === unit
                     ? 'border-[#0E335D] bg-[#0E335D] text-white dark:border-[#0080FF] dark:bg-[#0080FF]'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
@@ -670,24 +670,24 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             </div>
           </div>
         ) : (
-        <div className="app-card rounded-3xl p-6 sm:p-8">
+        <div className="app-card rounded-3xl p-4 sm:p-5 lg:p-6">
           {/* Card Header */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#10B981] font-mono text-base font-black text-white shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#10B981] font-mono text-sm font-black text-white shadow-xs">
                 {currentIndex + 1}
               </span>
               <div>
                 <div className="font-heading text-sm font-black text-slate-900 dark:text-white">
                   سؤال {currentIndex + 1} من {orderedQuestions.length}
                 </div>
-                <div className="text-xs font-semibold text-slate-500">
+                <div className="text-[11px] font-semibold text-slate-500">
                   {QUESTION_TYPE_AR[currentQuestion.questionType]}
                 </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {currentUnitReview && (
                 <button
                   type="button"
@@ -705,18 +705,18 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                 </span>
               )}
               {currentQuestion.unitTag && (
-                <span className="rounded-full bg-slate-100 px-3.5 py-1 text-xs font-extrabold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-extrabold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                   {currentQuestion.unitTag}
                 </span>
               )}
             </div>
           </div>
 
-          {/* Soft Tinted Inner Prompt Box + "ترجمة السؤال" Button */}
-          <div className="mt-6 rounded-2xl bg-slate-50/90 p-5 sm:p-6 dark:bg-slate-800/50">
+          {/* Compact Soft Tinted Inner Prompt Box + "ترجمة السؤال" Button */}
+          <div className="mt-3.5 rounded-2xl bg-slate-50/90 px-4 py-3.5 sm:px-5 sm:py-4 dark:bg-slate-800/50">
             <h2
               dir={getTextDirection(translatedPrompts[currentQuestion.id] ?? currentQuestion.prompt)}
-              className="font-heading text-lg font-extrabold leading-relaxed text-slate-900 sm:text-xl dark:text-white"
+              className="font-heading text-base font-extrabold leading-relaxed text-slate-900 sm:text-[17px] dark:text-white"
             >
               <RichMathText text={translatedPrompts[currentQuestion.id] ?? currentQuestion.prompt} />
             </h2>
@@ -724,7 +724,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             <button
               type="button"
               onClick={() => handleTranslatePrompt(currentQuestion.id, currentQuestion.prompt)}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3.5 py-1.5 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
+              className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/70 bg-white px-3 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
             >
               <Languages className="h-3.5 w-3.5" />
               <span>
@@ -740,7 +740,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
               <ProtectedImage
                 src={currentQuestion.imageUrl}
                 alt="صورة السؤال"
-                className="mt-4 max-h-72 rounded-xl border border-slate-200 object-contain dark:border-slate-700"
+                className="mt-3 max-h-60 rounded-xl border border-slate-200 object-contain dark:border-slate-700"
               />
             )}
 
@@ -749,10 +749,10 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             {currentQuestion.codeSnippet && (
               <pre
                 dir="ltr"
-                className="code-block mt-4 overflow-x-auto rounded-2xl bg-slate-900 p-4 text-left font-mono text-xs leading-relaxed text-slate-100 sm:text-sm"
+                className="code-block mt-3 overflow-x-auto rounded-2xl bg-slate-900 p-3.5 text-left font-mono text-xs leading-relaxed text-slate-100 sm:text-sm"
               >
                 {currentQuestion.codeLanguage && (
-                  <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-sky-400">
                     {currentQuestion.codeLanguage}
                   </div>
                 )}
@@ -761,11 +761,14 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             )}
           </div>
 
-          {/* Answer Input Area (Single-Column Stacked Options + Permanent Lock on Check) */}
-          <fieldset disabled={busy || checking} className="mt-6 min-w-0">
-            {currentQuestion.questionType === 'single_choice' && (
-              <div className="space-y-3">
-                {currentQuestion.options?.map((opt, idx) => {
+          {/* Answer Input Area (Smart 2-Column MCQ Grid on Desktop when options are compact + Permanent Lock on Check) */}
+          <fieldset disabled={busy || checking} className="mt-3.5 min-w-0">
+            {currentQuestion.questionType === 'single_choice' && (() => {
+              const opts = currentQuestion.options ?? [];
+              const useTwoCols = opts.length >= 2 && opts.length <= 6 && opts.every((o) => o.text.length <= 105);
+              return (
+              <div className={useTwoCols ? 'grid grid-cols-1 gap-2.5 md:grid-cols-2' : 'space-y-2.5'}>
+                {opts.map((opt, idx) => {
                   const selected =
                     currentPayload.type === 'single_choice' && currentPayload.optionId === opt.id;
                   const isCorrectOpt = isLocked && (feedback?.correctAnswer === opt.id || (selected && feedback?.isCorrect));
@@ -799,15 +802,20 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                           true // Instant check & permanent lock!
                         )
                       }
-                      className={`touch-target flex w-full items-center justify-between gap-3 rounded-2xl border-2 p-4 text-right text-sm font-bold transition disabled:cursor-default ${cardCls}`}
+                      className={`touch-target flex h-full w-full items-center justify-between gap-2.5 rounded-xl border-2 px-3.5 py-2.5 sm:py-3 text-right text-sm font-bold transition disabled:cursor-default ${cardCls}`}
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-1 items-center gap-2.5">
                         <span
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-black ${badgeCls}`}
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-black ${badgeCls}`}
                         >
                           {OPTION_LETTERS[idx] ?? idx + 1}
                         </span>
-                        <RichMathText text={opt.text} />
+                        <span
+                          dir={getTextDirection(opt.text)}
+                          className="flex-1 text-start leading-snug"
+                        >
+                          <RichMathText text={opt.text} />
+                        </span>
                       </div>
                       {isCorrectOpt && <Check className="h-5 w-5 shrink-0 text-emerald-600" />}
                       {isWrongSelected && <X className="h-5 w-5 shrink-0 text-rose-500" />}
@@ -815,11 +823,16 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                   );
                 })}
               </div>
-            )}
+              );
+            })()}
 
-            {currentQuestion.questionType === 'multiple_choice' && (
-              <div className="space-y-3">
-                {currentQuestion.options?.map((opt, idx) => {
+            {currentQuestion.questionType === 'multiple_choice' && (() => {
+              const opts = currentQuestion.options ?? [];
+              const useTwoCols = opts.length >= 2 && opts.length <= 6 && opts.every((o) => o.text.length <= 105);
+              return (
+              <div className="space-y-2.5">
+                <div className={useTwoCols ? 'grid grid-cols-1 gap-2.5 md:grid-cols-2' : 'space-y-2.5'}>
+                {opts.map((opt, idx) => {
                   const selectedIds =
                     currentPayload.type === 'multiple_choice' ? currentPayload.optionIds : [];
                   const checked = selectedIds.includes(opt.id);
@@ -848,11 +861,11 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                           optionIds: nextIds,
                         });
                       }}
-                      className={`touch-target flex w-full items-center justify-between gap-3 rounded-2xl border-2 p-4 text-right text-sm font-bold transition disabled:cursor-default ${cardCls}`}
+                      className={`touch-target flex h-full w-full items-center justify-between gap-2.5 rounded-xl border-2 px-3.5 py-2.5 sm:py-3 text-right text-sm font-bold transition disabled:cursor-default ${cardCls}`}
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-1 items-center gap-2.5">
                         <span
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-black ${
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-black ${
                             checked
                               ? 'bg-[#0080FF] text-white'
                               : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
@@ -860,29 +873,36 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                         >
                           {checked ? '✓' : OPTION_LETTERS[idx] ?? idx + 1}
                         </span>
-                        <RichMathText text={opt.text} />
+                        <span
+                          dir={getTextDirection(opt.text)}
+                          className="flex-1 text-start leading-snug"
+                        >
+                          <RichMathText text={opt.text} />
+                        </span>
                       </div>
                       {isCorrectOpt && <Check className="h-5 w-5 shrink-0 text-emerald-600" />}
                     </button>
                   );
                 })}
+                </div>
 
                 {instantCheck && !isLocked && (
                   <button
                     type="button"
                     disabled={!isQuestionAnswered(currentPayload)}
                     onClick={() => handleConfirmAndLock(currentQuestion.id)}
-                    className="touch-target mt-2 w-full rounded-2xl bg-[#0080FF] py-3 font-heading text-sm font-extrabold text-white transition hover:bg-[#0861C5] disabled:opacity-40"
+                    className="touch-target mt-1 w-full rounded-xl bg-[#0080FF] py-2.5 font-heading text-sm font-extrabold text-white transition hover:bg-[#0861C5] disabled:opacity-40"
                   >
                     تأكيد الإجابة والتحقق الفوري
                   </button>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {/* True / False: Instant Lock & Check on Click! */}
             {currentQuestion.questionType === 'true_false' && (
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-3">
                 {[
                   { value: true, label: 'صح', icon: Check },
                   { value: false, label: 'خطأ', icon: X },
@@ -913,7 +933,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
                           true // Instant check & permanent lock!
                         )
                       }
-                      className={`touch-target flex items-center justify-center gap-2 rounded-2xl border-2 py-5 font-heading text-lg font-black transition disabled:cursor-default ${cls}`}
+                      className={`touch-target flex items-center justify-center gap-2 rounded-xl border-2 py-3.5 sm:py-4 font-heading text-base sm:text-lg font-black transition disabled:cursor-default ${cls}`}
                     >
                       <span>{item.label}</span>
                       <Icon className="h-5 w-5" />
@@ -1430,7 +1450,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
             </p>
           )}
           {!isLocked && !checking && currentQuestion.questionType !== 'essay' && currentQuestion.questionType !== 'coding' && (
-            <p className="mt-5 text-xs font-bold text-slate-500 dark:text-slate-400">
+            <p className="mt-3 text-[11px] font-bold text-slate-500 dark:text-slate-400">
               {!instantCheck ? 'يمكنك تعديل الإجابة حتى التسليم.'
                 : ['single_choice', 'true_false'].includes(currentQuestion.questionType)
                   ? 'يتم التحقق من الإجابة وتثبيتها فور اختيارها.'
@@ -1440,7 +1460,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
 
           {/* Instant Feedback Block (Matches Reference Screenshot 6!) */}
           {isLocked && feedback && (
-            <div className="mt-6 space-y-3">
+            <div className="mt-4 space-y-2.5">
               {/* Green Correct / Red Wrong Banner */}
               <div
                 className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm font-extrabold ${
@@ -1548,7 +1568,7 @@ const ExamWorkspace: React.FC<{ examId: string }> = ({ examId }) => {
           )}
 
           {/* Bottom Navigation inside Centered Card */}
-          <div className="mt-8 flex items-center justify-between border-t border-slate-100 pt-5 dark:border-slate-800">
+          <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5 dark:border-slate-800">
             <button
               type="button"
               disabled={currentIndex === 0}
