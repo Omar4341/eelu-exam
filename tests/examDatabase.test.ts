@@ -604,3 +604,114 @@ it('grades an AI essay live via service_role apply_instant_ai_essay_grade and pr
     needs_manual_grading: false,
   });
 });
+
+it('allows terminated attempts with coding+essay questions to be reviewed by students and graded by admins without losing terminated status', async () => {
+  const termExamId = crypto.randomUUID();
+  const termVerId = crypto.randomUUID();
+  const qChoiceId = crypto.randomUUID();
+  const qCodingId = crypto.randomUUID();
+  const qEssayId = crypto.randomUUID();
+
+  await asUser(admin);
+  await rpc('admin_create_exam($1, $2, $3, $4)', [
+    admin,
+    termExamId,
+    termVerId,
+    JSON.stringify({
+      folder_id: folder,
+      title: 'Terminated Coding + Essay Exam',
+      is_published: true,
+      max_attempts: 0,
+      equal_weight: false,
+      total_points: 10,
+      review_policy: 'after_submit',
+    }),
+  ]);
+  await rpc('admin_append_exam_questions($1, $2, $3, $4, $5)', [
+    admin,
+    termExamId,
+    termVerId,
+    crypto.randomUUID(),
+    JSON.stringify([
+      {
+        id: qChoiceId,
+        question_type: 'single_choice',
+        prompt: 'MCQ',
+        raw_points: 4,
+        key: { correct_answer: 'a', explanation: 'MCQ explanation' },
+      },
+      {
+        id: qCodingId,
+        question_type: 'coding',
+        prompt: 'Write SQL',
+        raw_points: 0,
+        code_language: 'sql',
+        key: { correct_answer: 'SELECT 1;' },
+      },
+      {
+        id: qEssayId,
+        question_type: 'essay',
+        prompt: 'Explain normalization',
+        raw_points: 6,
+        key: { correct_answer: '1NF, 2NF, 3NF' },
+      },
+    ]),
+  ]);
+
+  await asUser(student);
+  const started = await rpc('start_attempt($1)', [termExamId]);
+  const attId = started.attempt_id as string;
+  await rpc('save_attempt_answers($1, $2, $3)', [
+    attId,
+    JSON.stringify({
+      [qChoiceId]: { type: 'single_choice', optionId: 'a' },
+      [qCodingId]: { type: 'coding', code: 'SELECT 1;' },
+      [qEssayId]: { type: 'essay', text: 'Normalization removes redundancy.' },
+    }),
+    1,
+  ]);
+
+  // Admin terminates the in-progress attempt (must NOT divide by zero on coding raw_points=0!)
+  await asUser(admin);
+  const terminated = await rpc('terminate_attempt($1)', [attId]);
+  expect(terminated).toMatchObject({
+    ok: true,
+    attempt_id: attId,
+    status: 'terminated',
+    score: 4,
+    max_score: 10,
+    needs_manual_grading: true,
+  });
+
+  // Student receives a notification linking to /results/<attId> (readable by student under RLS)
+  await asUser(student);
+  const notifs = await db.query<{ title: string; link: string }>(
+    `select title, link from public.notifications where user_id = $1 and link = $2`,
+    [student, `/results/${attId}`]
+  );
+  expect(notifs.rows.length).toBeGreaterThanOrEqual(1);
+  expect(notifs.rows[0].title).toContain('إنهاء');
+
+  // Student can now read review keys for their terminated attempt
+  const reviewKeys = await db.query<{ question_id: string; explanation: string | null }>(
+    `select question_id, explanation from public.get_attempt_review_keys($1)`,
+    [attId]
+  );
+  expect(reviewKeys.rows.map((r) => r.question_id).sort()).toEqual([qChoiceId, qCodingId, qEssayId].sort());
+
+  // Admin grades the essay on the terminated attempt -> score becomes 10/10 AND status stays 'terminated'!
+  await asUser(admin);
+  const graded = await rpc('grade_essay_answer($1, $2, $3, $4, $5)', [
+    attId,
+    qEssayId,
+    6,
+    'ممتاز',
+    'تصحيح محاولة مُنهاة إدارياً',
+  ]);
+  expect(graded).toMatchObject({
+    ok: true,
+    score: 10,
+    status: 'terminated',
+    needs_manual_grading: false,
+  });
+});

@@ -1913,7 +1913,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           score: regraded.score,
           maxScore: regraded.maxScore,
           needsManualGrading: regraded.needsManualGrading,
-          status: regraded.needsManualGrading ? 'submitted' : 'graded',
+          status:
+            attempt.status === 'terminated'
+              ? 'terminated'
+              : regraded.needsManualGrading
+                ? 'submitted'
+                : 'graded',
           answers: regraded.answers,
         };
 
@@ -1951,7 +1956,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const now = new Date().toISOString();
       if (isSupabaseConfigured) {
         void platformService.terminateAttempt(attemptId).then((res) => {
-          if (res.ok) void refreshAuditLogs();
+          if (res.ok) {
+            void refreshAuditLogs();
+            commitState((prev) => ({
+              ...prev,
+              attempts: prev.attempts.map((a) =>
+                a.id === attemptId
+                  ? {
+                      ...a,
+                      status: 'terminated',
+                      submittedAt: res.submittedAt ?? a.submittedAt ?? now,
+                      score: res.score ?? a.score ?? 0,
+                      maxScore: res.maxScore ?? a.maxScore,
+                      needsManualGrading: res.needsManualGrading ?? a.needsManualGrading,
+                    }
+                  : a
+              ),
+            }));
+          }
         });
       }
       commitState((prev) => {
@@ -1971,6 +1993,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   status: 'terminated',
                   submittedAt: now,
                   score: graded?.score ?? 0,
+                  maxScore: graded?.maxScore ?? a.maxScore,
                   needsManualGrading: graded?.needsManualGrading ?? false,
                   answers: graded?.answers ?? a.answers,
                 }

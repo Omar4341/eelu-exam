@@ -191,10 +191,11 @@ export const AdminPage: React.FC = () => {
       manualRawScore: number | null;
       submittedAt: string | null;
       isEmptyAnswer: boolean;
+      isTerminated: boolean;
     }> = [];
 
     for (const att of attempts) {
-      if (att.status !== 'submitted' && att.status !== 'graded') continue;
+      if (att.status !== 'submitted' && att.status !== 'graded' && att.status !== 'terminated') continue;
       const exam = exams.find((e) => e.id === att.examId);
       if (!exam) continue;
       const student = users.find((u) => u.userId === att.userId);
@@ -207,6 +208,8 @@ export const AdminPage: React.FC = () => {
         const manualRawScore = ans?.manualRawScore ?? null;
         // Skip only if attempt is already fully graded and this question has no record
         if (att.status === 'graded' && !ans) continue;
+        // For terminated attempts, skip blank untouched essays that weren't flagged for manual grading
+        if (att.status === 'terminated' && !att.needsManualGrading && manualRawScore === null && !answerText.trim() && !attachmentDataUrl) continue;
         items.push({
           attemptId: att.id,
           examId: exam.id,
@@ -220,6 +223,7 @@ export const AdminPage: React.FC = () => {
           manualRawScore,
           submittedAt: att.submittedAt,
           isEmptyAnswer: !answerText.trim() && !attachmentDataUrl,
+          isTerminated: att.status === 'terminated',
         });
       }
     }
@@ -2312,12 +2316,17 @@ export const AdminPage: React.FC = () => {
                 return (
                   <div key={key} className="app-card space-y-4 rounded-3xl p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-heading text-sm font-black text-slate-900 dark:text-white">
                           {item.studentName}
                         </span>
-                        <span className="mx-2 text-slate-400">•</span>
+                        <span className="text-slate-400">•</span>
                         <span className="text-xs font-bold text-[#0080FF]">{item.examTitle}</span>
+                        {item.isTerminated && (
+                          <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[10px] font-extrabold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
+                            تم إنهاؤه إدارياً
+                          </span>
+                        )}
                       </div>
                       <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-800">
                         الدرجة الخام: {item.rawPoints}

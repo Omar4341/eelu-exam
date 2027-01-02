@@ -675,7 +675,7 @@ export const SubjectDetailPage: React.FC = () => {
                     );
                 const active = userAttempts.find((a) => a.status === 'in_progress');
                 const completedList = userAttempts.filter(
-                  (a) => a.status === 'graded' || a.status === 'submitted'
+                  (a) => a.status === 'graded' || a.status === 'submitted' || a.status === 'terminated'
                 );
                 const lastCompleted = completedList[0];
                 const examGuide =
@@ -882,7 +882,8 @@ export const SubjectDetailPage: React.FC = () => {
                           >
                             <Trophy className="h-4 w-4 text-amber-500" />
                             <span>
-                              عرض آخر نتيجة ({lastPct !== null ? `${lastPct}%` : 'بانتظار التصحيح'})
+                              عرض آخر نتيجة ({lastPct !== null ? `${lastPct}%` : 'بانتظار التصحيح'}
+                              {lastCompleted.status === 'terminated' ? ' · مُنهى إدارياً' : ''})
                             </span>
                           </Link>
                         )}

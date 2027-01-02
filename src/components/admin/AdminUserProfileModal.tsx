@@ -362,11 +362,19 @@ export const AdminUserProfileModal: React.FC<{
                       <div className="font-extrabold text-slate-900 dark:text-white">
                         {exam?.title ?? 'اختبار'}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                        المحاولة #{att.attemptNumber} •{' '}
-                        {att.status === 'in_progress'
-                          ? 'قيد الحل حالياً'
-                          : `${att.score ?? 0} / ${att.maxScore}`}
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span>المحاولة #{att.attemptNumber}</span>
+                        <span>•</span>
+                        <span>
+                          {att.status === 'in_progress'
+                            ? 'قيد الحل حالياً'
+                            : `${att.score ?? 0} / ${att.maxScore}`}
+                        </span>
+                        {att.status === 'terminated' && (
+                          <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
+                            تم إنهاؤه إدارياً
+                          </span>
+                        )}
                       </div>
                     </div>
 

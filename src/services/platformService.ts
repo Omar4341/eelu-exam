@@ -185,14 +185,34 @@ export const platformService = {
     return { ok: true };
   },
 
-  async terminateAttempt(attemptId: string): Promise<{ ok: boolean; error?: string }> {
+  async terminateAttempt(attemptId: string): Promise<{
+    ok: boolean;
+    error?: string;
+    score?: number;
+    maxScore?: number;
+    needsManualGrading?: boolean;
+    submittedAt?: string;
+  }> {
     if (!isSupabaseConfigured || !supabase) return { ok: true };
-    const { error } = await supabase.rpc('terminate_attempt', {
+    const { data, error } = await supabase.rpc('terminate_attempt', {
       p_attempt_id: attemptId,
     });
     if (error) {
       return { ok: false, error: mapPlatformError(error.message) };
     }
-    return { ok: true };
+    const row = (data ?? {}) as Record<string, unknown>;
+    return {
+      ok: true,
+      score: typeof row.score === 'number' ? row.score : row.score != null ? Number(row.score) : undefined,
+      maxScore:
+        typeof row.max_score === 'number'
+          ? row.max_score
+          : row.max_score != null
+            ? Number(row.max_score)
+            : undefined,
+      needsManualGrading:
+        typeof row.needs_manual_grading === 'boolean' ? row.needs_manual_grading : undefined,
+      submittedAt: typeof row.submitted_at === 'string' ? row.submitted_at : undefined,
+    };
   },
 };

@@ -19,6 +19,7 @@ import {
   LayoutGrid,
   MessageSquareWarning,
   RotateCcw,
+  ShieldAlert,
   Sparkles,
   Target,
   Trophy,
@@ -166,7 +167,7 @@ interface ResultDetails {
 
 const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
   const navigate = useNavigate();
-  const { currentUser, isGuest, attempts, exams, folders, getQuestionsForExam, getReviewKeyForAttempt } =
+  const { currentUser, isGuest, attempts, exams, folders, users, getQuestionsForExam, getReviewKeyForAttempt, gradeEssayAnswer } =
     useApp();
   const [reviewFilter, setReviewFilter] = useState<'all' | 'correct' | 'wrong' | 'pending'>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -176,14 +177,22 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
   const [aiExplanations, setAiExplanations] = useState<Record<string, string>>({});
   const [aiExplainLoading, setAiExplainLoading] = useState<string | null>(null);
   const [aiExplainError, setAiExplainError] = useState<Record<string, string>>({});
+  const [inlineGrades, setInlineGrades] = useState<Record<string, { score: string; feedback: string }>>({});
+  const [inlineSavedQId, setInlineSavedQId] = useState<string | null>(null);
   const [animatedPct, setAnimatedPct] = useState<number>(0);
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>('all');
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
 
   const userId = currentUser?.userId;
   const admin = currentUser?.role === 'admin';
-  const cached = attemptId ? attempts.find(a => a.id === attemptId &&
-    (admin || a.userId === (userId ?? 'guest')) && (a.status === 'graded' || a.status === 'submitted')) : undefined;
+  const cached = attemptId
+    ? attempts.find(
+        (a) =>
+          a.id === attemptId &&
+          (admin || a.userId === (userId ?? 'guest')) &&
+          (a.status === 'graded' || a.status === 'submitted' || a.status === 'terminated')
+      )
+    : undefined;
   const [detail, setDetail] = useState<ResultDetails | null>(null);
   const [aiGradingPending, setAiGradingPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -198,8 +207,15 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
     async function load(id: string, owner: string) {
       let attempt = await examService.fetchAttemptRemote(id, owner);
       if (cancelled) return;
-      if (!attempt || attempt.id !== id || attempt.userId !== owner ||
-          (attempt.status !== 'submitted' && attempt.status !== 'graded') || attempt.score === null) {
+      if (
+        !attempt ||
+        attempt.id !== id ||
+        attempt.userId !== owner ||
+        (attempt.status !== 'submitted' &&
+          attempt.status !== 'graded' &&
+          attempt.status !== 'terminated') ||
+        attempt.score === null
+      ) {
         setFailed(true);
         return;
       }
@@ -229,7 +245,11 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
       }
 
       const policy = exams.find(e => e.id === attempt!.examId)?.reviewPolicy;
-      const allowed = policy === 'after_submit' || (policy === 'after_grading' && attempt.status === 'graded');
+      const allowed =
+        policy === 'after_submit' ||
+        (policy === 'after_grading' &&
+          (attempt.status === 'graded' ||
+            (attempt.status === 'terminated' && !attempt.needsManualGrading)));
       const keys = allowed ? await examService.fetchAttemptReviewKeysRemote(id).catch(() => null) : {};
       if (!cancelled) setDetail({ attempt, keys: keys ?? {}, keysUnavailable: keys === null });
     }
@@ -379,31 +399,43 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
         : 0;
     const timeTaken = formatDurationArabic(attempt.startedAt, attempt.submittedAt);
 
-    const ringStroke = attempt.needsManualGrading
-      ? '#FACC15'
-      : pct >= 60
-        ? '#4BF7A1'
-        : '#FB7185';
-    const badgeCls = attempt.needsManualGrading
-      ? 'bg-amber-400/20 text-amber-200 border-amber-300/30'
-      : pct >= 60
-        ? 'bg-[#4BF7A1]/20 text-[#4BF7A1] border-[#4BF7A1]/30'
-        : 'bg-rose-400/20 text-rose-200 border-rose-300/30';
+    const isTerminated = attempt.status === 'terminated';
+    const attemptOwner = admin ? users.find((u) => u.userId === attempt.userId) : null;
+
+    const ringStroke = isTerminated
+      ? '#FB7185'
+      : attempt.needsManualGrading
+        ? '#FACC15'
+        : pct >= 60
+          ? '#4BF7A1'
+          : '#FB7185';
+    const badgeCls = isTerminated
+      ? 'bg-rose-400/25 text-rose-100 border-rose-300/45'
+      : attempt.needsManualGrading
+        ? 'bg-amber-400/20 text-amber-200 border-amber-300/30'
+        : pct >= 60
+          ? 'bg-[#4BF7A1]/20 text-[#4BF7A1] border-[#4BF7A1]/30'
+          : 'bg-rose-400/20 text-rose-200 border-rose-300/30';
 
     const ringRadius = 64;
     const ringCircumference = 2 * Math.PI * ringRadius;
     const ringOffset = ringCircumference * (1 - Math.min(100, Math.max(0, animatedPct)) / 100);
 
-    const statusMessage = isPracticeOnlyCodingExam
-      ? 'تدريب عملي على كتابة كود SQL بدون درجات — افتح أي سؤال بالأسفل لمقارنة كودك بالحل النموذجي والشرح'
-      : attempt.needsManualGrading
-      ? isGuest ? 'درجتك للأسئلة الموضوعية فقط. الإجابات المقالية للتدريب ولا تُرسل للمدرّس.'
-        : 'تم استلام إجاباتك بنجاح، وهي بانتظار تصحيح الأسئلة المقالية من المدرّس'
-      : pct >= 85
-        ? 'أداء استثنائي! استمر على هذا المستوى الرائع'
-        : pct >= 60
-          ? 'نتيجة جيدة جداً! راجع تفاصيل الأسئلة لرفع مستواك أكثر'
-          : 'لا بأس — راجع أخطاءك بالأسفل وجرّب المحاولة مجدداً';
+    const statusMessage = isTerminated
+      ? attempt.needsManualGrading
+        ? 'تم إنهاء هذا الامتحان إدارياً وتصحيح الأسئلة الموضوعية المحفوظة — وما زالت هناك أسئلة مقالية بانتظار التصحيح.'
+        : 'تم إنهاء هذا الامتحان إدارياً واعتماد الدرجة بناءً على الإجابات المحفوظة حتى لحظة الإغلاق.'
+      : isPracticeOnlyCodingExam
+        ? 'تدريب عملي على كتابة كود SQL بدون درجات — افتح أي سؤال بالأسفل لمقارنة كودك بالحل النموذجي والشرح'
+        : attempt.needsManualGrading
+          ? isGuest
+            ? 'درجتك للأسئلة الموضوعية فقط. الإجابات المقالية للتدريب ولا تُرسل للمدرّس.'
+            : 'تم استلام إجاباتك بنجاح، وهي بانتظار تصحيح الأسئلة المقالية من المدرّس'
+          : pct >= 85
+            ? 'أداء استثنائي! استمر على هذا المستوى الرائع'
+            : pct >= 60
+              ? 'نتيجة جيدة جداً! راجع تفاصيل الأسئلة لرفع مستواك أكثر'
+              : 'لا بأس — راجع أخطاءك بالأسفل وجرّب المحاولة مجدداً';
 
     const toggleExpand = (qId: string) => {
       setExpandedIds((prev) => ({ ...prev, [qId]: !prev[qId] }));
@@ -457,13 +489,48 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
           </div>
         )}
 
+        {/* Terminated-by-Admin Notice Banner */}
+        {isTerminated && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-300/90 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-950 dark:border-rose-500/40 dark:bg-rose-950/40 dark:text-rose-100">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <span>
+                <strong>تم إنهاء الامتحان إدارياً:</strong> تم إغلاق هذه المحاولة بواسطة إدارة المنصة وتصحيح الإجابات المحفوظة حتى لحظة الإغلاق.
+              </span>
+            </div>
+            {admin && attempt.needsManualGrading && (
+              <Link
+                to="/admin"
+                className="rounded-lg bg-rose-600 px-3 py-1 text-[11px] font-extrabold text-white transition hover:bg-rose-700"
+              >
+                فتح طابور التصحيح
+              </Link>
+            )}
+          </div>
+        )}
+
         {/* Top Action Bar */}
         <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4">
           <div>
-            <h1 className="font-heading text-lg font-black text-slate-900 dark:text-white">
-              نتائج الاختبار
-            </h1>
-            <p className="text-xs font-semibold text-slate-500">{exam.title}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-heading text-lg font-black text-slate-900 dark:text-white">
+                نتائج الاختبار
+              </h1>
+              {isTerminated && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-extrabold text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
+                  <ShieldAlert className="h-3 w-3" />
+                  <span>تم إنهاؤه إدارياً</span>
+                </span>
+              )}
+            </div>
+            <p className="text-xs font-semibold text-slate-500">
+              {exam.title}
+              {attemptOwner && attemptOwner.userId !== userId && (
+                <span className="mr-2 font-extrabold text-[#0080FF] dark:text-sky-400">
+                  · الطالب: {attemptOwner.fullName} ({attemptOwner.email})
+                </span>
+              )}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -575,7 +642,14 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-extrabold ${badgeCls}`}
                 >
-                  {attempt.needsManualGrading ? (
+                  {isTerminated ? (
+                    <>
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      {attempt.needsManualGrading
+                        ? 'تم إنهاء الامتحان إدارياً · بانتظار المقالي'
+                        : 'تم إنهاء الامتحان إدارياً'}
+                    </>
+                  ) : attempt.needsManualGrading ? (
                     <>
                       <Hourglass className="h-3.5 w-3.5" />
                       {isGuest ? 'المقالي للتدريب' : 'بانتظار تصحيح المقالي'}
@@ -1116,6 +1190,82 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                         <RichMathText text={ans.graderFeedback} />
                       </div>
                     )}
+
+                    {/* Inline Admin Essay Grading Box (works on submitted, graded, AND terminated attempts!) */}
+                    {admin && q.questionType === 'essay' && (() => {
+                      const draft = inlineGrades[q.id] ?? {
+                        score:
+                          ans?.manualRawScore !== null && ans?.manualRawScore !== undefined
+                            ? String(ans.manualRawScore)
+                            : '',
+                        feedback: ans?.graderFeedback ?? '',
+                      };
+                      return (
+                        <div className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 dark:border-indigo-800/70 dark:bg-indigo-950/30">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-black text-indigo-900 dark:text-indigo-200">
+                              تصحيح الأدمن لهذا السؤال (من {q.rawPoints} درجة خام)
+                            </span>
+                            {inlineSavedQId === q.id && (
+                              <span className="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                                تم حفظ الدرجة ✓
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                            <input
+                              type="number"
+                              min={0}
+                              max={q.rawPoints}
+                              step={0.5}
+                              value={draft.score}
+                              onChange={(e) =>
+                                setInlineGrades((prev) => ({
+                                  ...prev,
+                                  [q.id]: { ...draft, score: e.target.value },
+                                }))
+                              }
+                              placeholder={`الدرجة (0–${q.rawPoints})`}
+                              className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#0080FF] focus:outline-none sm:col-span-3 dark:border-indigo-700 dark:bg-slate-900 dark:text-white"
+                            />
+                            <input
+                              type="text"
+                              value={draft.feedback}
+                              onChange={(e) =>
+                                setInlineGrades((prev) => ({
+                                  ...prev,
+                                  [q.id]: { ...draft, feedback: e.target.value },
+                                }))
+                              }
+                              placeholder="ملاحظة للطالب (اختياري)..."
+                              className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#0080FF] focus:outline-none sm:col-span-6 dark:border-indigo-700 dark:bg-slate-900 dark:text-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const parsed = Number(draft.score);
+                                if (!Number.isFinite(parsed)) return;
+                                const clamped = Math.max(0, Math.min(q.rawPoints, parsed));
+                                gradeEssayAnswer(
+                                  attempt.id,
+                                  q.id,
+                                  clamped,
+                                  draft.feedback.trim(),
+                                  isTerminated ? 'تصحيح محاولة مُنهاة إدارياً' : 'تصحيح مقالي'
+                                );
+                                setInlineSavedQId(q.id);
+                                window.setTimeout(() => {
+                                  setInlineSavedQId((prev) => (prev === q.id ? null : prev));
+                                }, 2500);
+                              }}
+                              className="cursor-pointer rounded-xl bg-indigo-600 px-3 py-2 text-xs font-extrabold text-white transition hover:bg-indigo-700 sm:col-span-3"
+                            >
+                              حفظ الدرجة
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {q.questionType === 'essay' &&
                       typeof key?.correctAnswer === 'string' &&
@@ -1663,6 +1813,13 @@ const ResultView: React.FC<{ attemptId?: string }> = ({ attemptId }) => {
                                   <span className="inline-flex items-center gap-1.5 text-[#0080FF] dark:text-sky-400">
                                     <span className="h-1.5 w-1.5 rounded-full bg-[#0080FF] dark:bg-sky-400" />
                                     قيد الحل
+                                  </span>
+                                ) : att.status === 'terminated' ? (
+                                  <span className="inline-flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                                    {att.needsManualGrading
+                                      ? 'تم إنهاؤه إدارياً · بانتظار المقالي'
+                                      : `تم إنهاؤه إدارياً (${pct ?? 0}%)`}
                                   </span>
                                 ) : att.needsManualGrading ? (
                                   <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
